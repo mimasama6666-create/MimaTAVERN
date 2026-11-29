@@ -2056,3 +2056,25 @@ html[data-mima-theme="midnight"][data-mima-effective-mode="night"] #mima-local-f
 @layer mima-builtins {
   .session-drawer #compat-open { width:100%; min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:center; line-height:1.3; }
 }
+
+/* R37: the mobile story shell uses one visual-viewport coordinate system at
+   rest as well as during focus/pinch. The old normal-state auto width could
+   remain the layout viewport when embedded iOS WebViews displayed a narrower
+   visual viewport without reporting a non-1 VisualViewport.scale.
+   Restrict only structural tracks; artwork/pseudo-elements remain unclipped. */
+@media (max-width:700px) {
+  html:not(.mima-viewport-zoomed):not(.mima-composer-keyboard)
+  body:not(.mima-reading-mode) > .app-shell {
+    position:fixed;
+    left:calc(var(--mima-viewport-left,0px) / var(--mima-ui-scale,1));
+    top:calc(var(--mima-viewport-top,0px) / var(--mima-ui-scale,1));
+    width:calc(var(--mima-viewport-width,100vw) / var(--mima-ui-scale,1));
+    height:calc(var(--mima-viewport-height,100dvh) / var(--mima-ui-scale,1));
+    max-width:none;
+    margin:0;
+    grid-template-columns:minmax(0,1fr);
+  }
+  body:not(.mima-reading-mode) > .app-shell > :is(.topbar,#story-chat-box,.composer-shell) {
+    min-width:0;max-width:100%;
+  }
+}
