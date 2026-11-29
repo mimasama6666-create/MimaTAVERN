@@ -7,9 +7,8 @@
  const dependencies={root:new Set(),body:new Set()},attributeDependencies=new Set(),variableDependencies=new Set();let broadClassDependency=false,paintSelectors=[],lastMatches='',colorDependency=false,probeHost=null,probeSelectors=[];
  const probeObserver=new ResizeObserver(()=>{if(matchesKey()!==lastMatches){dirty=true;schedule();}});
  const geometryOf=new WeakMap(),sheetCache=new WeakMap(),invalidSheets=new WeakSet();let cachedCss='';
- let restingBodyPaintFrame=null;
  const proxies=new Map();
- const ignoredClass=/^mima-(?:keyboard-|composer-keyboard$|viewport-zoomed$|settings-paint-guard$|editor-open$|atl-editing$)/;
+ const ignoredClass=/^mima-(?:keyboard-|composer-keyboard$|settings-paint-guard$|editor-open$|atl-editing$)/;
  const styleOf=(el,pseudo)=>{stats.styleReads++;return getComputedStyle(el,pseudo);};
  function layers(value,delimiter=','){const out=[];let at=0,depth=0,quote='';for(let i=0;i<value.length;i++){const c=value[i];if(c==='\\'){i++;continue;}if(quote){if(c===quote)quote='';}else if(c==='"'||c==="'")quote=c;else if('([{'.includes(c))depth++;else if(')]}'.includes(c))depth--;else if(c===delimiter&&!depth){out.push(value.slice(at,i).trim());at=i+1;}}out.push(value.slice(at).trim());return out;}
  function authoredBackground(target){
@@ -215,55 +214,25 @@
  function updateGeometry(){
   geometryFrame=0;if(!backing)return;stats.geometryUpdates++;
   const bs=getComputedStyle(body),size=boxSize(bs,body),z=zoomOf(body);let linear=new DOMMatrix(bs.transform==='none'?undefined:bs.transform);
-  // The artwork is measured in the stable physical screen frame, not the
-  // temporary keyboard/accessory viewport height. Some iOS WebViews report a
-  // narrower visible width even at scale 1; match the story shell in that case.
-  const v=window.visualViewport,scale=Number(v?.scale)>0?Number(v.scale):1;
-  const visibleWidth=Number(v?.width)>0?Number(v.width):innerWidth;
-  const canvasWidth=Math.abs(scale-1)>.001?innerWidth:Math.min(innerWidth,visibleWidth);
-  const viewportLeft=Number(v?.offsetLeft)||0,viewportTop=Number(v?.offsetTop)||0;
   if(!linear.is2D)return;linear=new DOMMatrix().scale(z).multiply(linear);
   const bodyFrame=frameFor(body.getBoundingClientRect(),size,linear),fixedBlock=bs.transform!=='none'||bs.filter!=='none'||bs.perspective!=='none'||/layout|paint|strict|content/.test(bs.contain)||/(?:transform|filter|perspective)/.test(bs.willChange);
-  backing.style.transform='none';backing.style.width=canvasWidth+'px';
-  const br=backing.getBoundingClientRect(),backSize=boxSize(getComputedStyle(backing),backing),basis=fixedBlock?linear:new DOMMatrix().scale(z),backFrame=frameFor(br,backSize,basis);
-  const composerFocused=!!document.activeElement?.matches?.('#story-input,#director-note,#mima-compose-expanded-input');
-  const accessoryActive=root.classList.contains('mima-composer-keyboard')||composerFocused||(Math.abs(scale-1)<.001&&Number(v?.height)>0&&innerHeight-Number(v.height)>70);
-  // Remember the authored body's resting dimensions. A custom deliberately
-  // short body must not be stretched to full-screen simply by this fix.
-  if(!restingBodyPaintFrame||Math.abs(restingBodyPaintFrame.layoutWidth-innerWidth)>2){
-   restingBodyPaintFrame={layoutWidth:innerWidth,height:accessoryActive?Math.max(size.height,backSize.height/z):size.height};
-  }else if(!accessoryActive){restingBodyPaintFrame.height=size.height;}
-  // A visual viewport can pan without pinch zoom (iOS caret and accessory bar).
-  // Compensate its origin while preserving artwork dimensions; never rebuild
-  // the image or use the keyboard-obscured visualViewport.height as its height.
-  const view=new DOMMatrix([1/scale,0,0,1/scale,viewportLeft,viewportTop]);
-  const inverse=backFrame.inverse().multiply(view);
+  backing.style.transform='none';backing.style.width=innerWidth+'px';
+  const br=backing.getBoundingClientRect(),backSize=boxSize(getComputedStyle(backing),backing),basis=fixedBlock?linear:new DOMMatrix().scale(z),backFrame=frameFor(br,backSize,basis),inverse=backFrame.inverse();
   backing.style.transformOrigin='0 0';backing.style.transform=[inverse.a,inverse.b,inverse.c,inverse.d,inverse.e,inverse.f].every(Number.isFinite)&&!inverse.isIdentity?inverse.toString():'none';
   const plane=(node,frame,width,height)=>{node.style.left='0px';node.style.top='0px';node.style.right='auto';node.style.bottom='auto';node.style.width=Math.max(0,width)+'px';node.style.height=Math.max(0,height)+'px';node.style.transformOrigin='0 0';if(frame.a===1&&frame.b===0&&frame.c===0&&frame.d===1){node.style.left=frame.e+'px';node.style.top=frame.f+'px';node.style.transform='none';}else node.style.transform=frame.toString();};
   if(surface){
-   const contract=surface.hasAttribute('data-mima-canvas-contract');surface.style.fontSize=contract?'1rem':'inherit';if(contract){surface.style.padding='0';surface.style.borderWidth='0';}
-   const bodyFillsLayout=Math.abs(size.width*z-innerWidth)<2;
-   const surfaceWidth=contract?canvasWidth:(bodyFillsLayout&&canvasWidth<innerWidth-1?canvasWidth/z:size.width);
-   const surfaceHeight=contract?backSize.height:(accessoryActive?Math.max(size.height,restingBodyPaintFrame.height):size.height||backSize.height/z);
-   plane(surface,contract?new DOMMatrix():bodyFrame,surfaceWidth,surfaceHeight);
+   const contract=surface.hasAttribute('data-mima-canvas-contract');surface.style.fontSize=contract?'1rem':'inherit';if(contract){surface.style.padding='0';surface.style.borderWidth='0';}plane(surface,contract?new DOMMatrix():bodyFrame,contract?innerWidth:size.width,contract?backSize.height:(size.height||backSize.height/z));
    if(!contract){surface.style.boxSizing='border-box';for(const side of ['Top','Right','Bottom','Left']){surface.style['padding'+side]=bs['padding'+side];surface.style['border'+side+'Width']=bs['border'+side+'Width'];surface.style['border'+side+'Style']='solid';surface.style['border'+side+'Color']='transparent';}}
   }
   for(const proxy of proxies.values()){
    const info=geometryOf.get(proxy);if(!info)continue;
    const local=info.position!=='fixed'&&(bs.position!=='static'||fixedBlock),frame=local?bodyFrame.translate(body.clientLeft,body.clientTop):new DOMMatrix().translate(info.position==='fixed'?0:-scrollX,info.position==='fixed'?0:-scrollY).scale(z);
-   plane(proxy.parentElement,frame,local?body.clientWidth:canvasWidth/z,local?Math.max(body.clientHeight,backSize.height/z):backSize.height/z);
+   plane(proxy.parentElement,frame,local?body.clientWidth:innerWidth/z,local?body.clientHeight:backSize.height/z);
    proxy.style.zIndex='auto';
   }
  }
  function scheduleGeometry(){if(backing&&!geometryFrame)geometryFrame=requestAnimationFrame(updateGeometry);}
  const sizeObserver=new ResizeObserver(scheduleGeometry);sizeObserver.observe(body);window.addEventListener('resize',scheduleGeometry,{passive:true});window.addEventListener('scroll',scheduleGeometry,{passive:true});
- // The keyboard/accessory height is not an artwork input. Width, pinch scale
- // and visual-viewport origin are geometry inputs, without reselecting CSS.
- function visualGeometryKey(){const v=window.visualViewport;return [v?.scale||1,v?.width||innerWidth,v?.offsetLeft||0,v?.offsetTop||0].join(':');}
- let lastVisualGeometry=visualGeometryKey();
- function visualGeometryChanged(){const key=visualGeometryKey();if(key!==lastVisualGeometry){lastVisualGeometry=key;scheduleGeometry();}}
- window.visualViewport?.addEventListener('resize',visualGeometryChanged,{passive:true});
- window.visualViewport?.addEventListener('scroll',visualGeometryChanged,{passive:true});
  function sync(){
   consume(observer.takeRecords());if(!dirty)return;dirty=false;if(frame){cancelAnimationFrame(frame);frame=0;}
   sourceRules();observeAppearance();
