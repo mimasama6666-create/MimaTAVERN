@@ -155,7 +155,15 @@
  }
  function syncMotion(){body.getAnimations();for(const {original,animation}of backgroundAnimations){if(original.playState==='paused'&&animation.playState!=='paused')animation.pause();else if(original.playState==='running'&&animation.playState==='paused')animation.play();if(original.currentTime!==null)animation.currentTime=original.currentTime;}}
  function ensureBacking(){if(backing?.isConnected)return backing;backing=document.createElement('div');backing.id='mima-keyboard-theme-underlay';backing.setAttribute('aria-hidden','true');body.prepend(backing);return backing;}
- const transparent=color=>/^(?:transparent|rgba\([^)]*,\s*0(?:\.0*)?\))$/.test(color);
+ // Computed colors can be rgb(), color(), lab(), etc. Their alpha is either
+ // the final legacy comma component or the top-level slash component.
+ function colorAlpha(color){
+  if(color==='transparent')return 0;const start=color.indexOf('(');if(start<0)return 1;
+  const args=color.slice(start+1,-1),slash=layers(args,'/'),comma=layers(args);
+  const alpha=slash.length>1?slash.at(-1):comma.length===4?comma[3]:null;
+  if(alpha===null)return 1;const value=alpha.trim();return value.endsWith('%')?Number(value.slice(0,-1))/100:Number(value);
+ }
+ const transparent=color=>colorAlpha(color)===0;
  function decorationKind(css,side){
   if(css.display==='none'||css.visibility!=='visible'||Number(css.opacity)===0||!['""',"''"].includes(css.content)||css.backgroundImage==='none'&&transparent(css.backgroundColor)||!['fixed','absolute'].includes(css.position))return null;
   const z=css.zIndex==='auto'?0:Number(css.zIndex);
@@ -239,7 +247,7 @@
  }).join(', ');}
  function updateRootFrame(){
   const source=root.getAttribute('data-mima-canvas-source'),v=window.visualViewport;
-  if(!root.hasAttribute('data-mima-canvas-ready')||!['contract','body-root','shell-root'].includes(source)||!v||Math.abs((v.scale||1)-1)>.001||root.clientWidth>=900){if(rootPaintKey)clearRootFrame();return;}
+  if(!root.hasAttribute('data-mima-canvas-ready')||!root.hasAttribute('data-mima-shell-wallpaper')&&!['contract','body-root','shell-root'].includes(source)||!v||Math.abs((v.scale||1)-1)>.001||root.clientWidth>=900){if(rootPaintKey)clearRootFrame();return;}
   const width=root.clientWidth,height=root.clientHeight,left=Number(v.offsetLeft)||0,top=Number(v.offsetTop)||0;
   const viewWidth=Math.min(width,Number(v.width)||width),viewHeight=Number(v.height)||height;
   if(!(width>0&&height>0&&viewWidth>0&&viewHeight>0))return;
@@ -255,7 +263,7 @@
   root.setAttribute('data-mima-root-paint-frame','');rootPaintKey=key;
  }
  function updateGeometry(){
-  geometryFrame=0;const mobile=root.clientWidth<900;if(mobile!==shellViewportActive){shellViewportActive=mobile;dirty=true;schedule();}if(root.getAttribute('data-mima-canvas-source')==='shell-root'){copyShellPaint(getComputedStyle(shell));syncBackgroundAnimations();}updateRootFrame();if(!backing)return;stats.geometryUpdates++;
+  geometryFrame=0;const mobile=root.clientWidth<900;if(mobile!==shellViewportActive){shellViewportActive=mobile;dirty=true;schedule();}if(root.hasAttribute('data-mima-shell-wallpaper')){copyShellPaint(getComputedStyle(shell));syncBackgroundAnimations();}updateRootFrame();if(!backing)return;stats.geometryUpdates++;
   const bs=getComputedStyle(body),size=boxSize(bs,body),z=zoomOf(body);let linear=new DOMMatrix(bs.transform==='none'?undefined:bs.transform);
   // The artwork is measured in the stable physical screen frame, not the
   // temporary keyboard/accessory viewport height. Some iOS WebViews report a
@@ -319,6 +327,12 @@
   }
   if(changed&&rootPaintKey)clearRootFrame();
  }
+ function selectShellWallpaper(html,bs,css){
+  // Artwork ownership is independent of the body's decoration/compositing path.
+  // An explicit root/body image or root contract still owns its original paint.
+  const selected=!!(shellViewportActive&&html.getPropertyValue('--mima-keyboard-root-contract').trim()!=='1'&&css&&colorAlpha(css.backgroundColor)===1&&/url\(|image-set\(/i.test(css.backgroundImage)&&css.display!=='none'&&authoredBackground(shell)&&!/url\(|image-set\(/i.test(html.backgroundImage+bs.backgroundImage));
+  root.toggleAttribute('data-mima-shell-wallpaper',selected);if(selected)copyShellPaint(css);return selected;
+ }
  function sync(){
   consume(observer.takeRecords());if(!dirty)return;dirty=false;if(frame){cancelAnimationFrame(frame);frame=0;}
   sourceRules();observeAppearance();
@@ -332,8 +346,10 @@
    for(const row of backgroundAnimations)row.animation.cancel();backgroundAnimations=[];
    backing?.remove();backing=null;surface=null;proxies.clear();grouped=false;lastPaint='';
    root.removeAttribute('data-mima-canvas-overlay');
-   for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
-   const contract=styleOf(root).getPropertyValue('--mima-keyboard-root-contract').trim()==='1';
+   const html=styleOf(root),contract=html.getPropertyValue('--mima-keyboard-root-contract').trim()==='1';
+   // Keep structural selector truth without a new body child, while retaining
+   // the selected wallpaper on the real document root.
+   if(!selectShellWallpaper(html,styleOf(body),shell?styleOf(shell):null))for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
    root.setAttribute('data-mima-canvas-source',contract?'contract':'body-native');
    root.setAttribute('data-mima-canvas-ready','');lastMatches=matchesKey();stats.syncs++;updateRootFrame();scheduleGeometry();return;
   }
@@ -355,7 +371,7 @@
   // animations and partial-body paint in their existing rendering path.
   const rect=body.getBoundingClientRect(),z=zoomOf(body);
   const fullBody=Math.abs(rect.left)<2&&Math.abs(rect.top)<2&&Math.abs(rect.width-innerWidth)<2&&Math.abs(rect.height-root.clientHeight)<2&&Math.abs(z-1)<.001;
-  const opaqueColor=/^rgb\(/.test(bs.backgroundColor);
+  const opaqueColor=colorAlpha(bs.backgroundColor)===1;
   const transparentBody=transparent(bs.backgroundColor);
   const plainBox=['Top','Right','Bottom','Left'].every(side=>!parseFloat(bs['padding'+side])&&!parseFloat(bs['border'+side+'Width']));
   const animatedBody=body.getAnimations().some(a=>a.effect?.target===body&&a.effect.getKeyframes().some(f=>Object.keys(f).some(k=>/^background/.test(k))));
@@ -366,11 +382,9 @@
     if(root.style.getPropertyValue('--mima-kb-canvas-'+name)!==value)root.style.setProperty('--mima-kb-canvas-'+name,value);
    }
   }
-  // Explicit root/body artwork and complex native paint retain precedence.
-  // This projection owns only the otherwise empty area behind the shell.
-  if(shellViewportActive&&!contract&&!nativePaint&&!bodyContext&&shellCss&&/^rgb\(/.test(shellCss.backgroundColor)&&/url\(|image-set\(/i.test(shellCss.backgroundImage)&&shellCss.display!=='none'&&authoredBackground(shell)&&!/url\(|image-set\(/i.test(html.backgroundImage+bs.backgroundImage)){
-   source='shell-root';copyShellPaint(shellCss);
-  }
+  const shellPaint=selectShellWallpaper(html,bs,shellCss);
+  // Preserve the body's native paint decision; it no longer revokes wallpaper.
+  if(shellPaint&&!nativePaint&&!bodyContext)source='shell-root';
   syncPseudos(!nativePaint);
   // A negative pseudo outside a body stacking context paints BEFORE the body's
   // background. Keep that compositing order instead of moving it above the art.
@@ -381,21 +395,22 @@
   // Root canvas paint alone does not provide a content layer behind native
   // keyboard chrome. Keep the opaque shell wallpaper on the existing large
   // viewport backing as well. Its lifetime follows the theme, never focus.
-  const shellPaint=source==='shell-root';
-  grouped=!nativePaint&&(source==='body'||shellPaint);
+  let backingZ=bodyContext?'-2':'0';
+  if(shellPaint&&nativePaint)backingZ=bodyContext?String(Math.min(-2,...['before','after'].map(side=>{const z=Number(styleOf(body,'::'+side).zIndex);return Number.isFinite(z)&&z<0?z-1:-2;}))):'-1';
+  grouped=shellPaint||!nativePaint&&source==='body';
   if(grouped){
    if(!surface){surface=document.createElement('div');surface.className='mima-theme-canvas-surface';ensureBacking().append(surface);}
    surface.style.font='inherit';
    for(const n of [...surface.style])if(/^background(?:-|$)/.test(n))surface.style.removeProperty(n);
    if(!shellPaint&&!contract&&inlineBackground)surface.style.cssText+=inlineBackground;
-   ensureBacking().style.zIndex=bodyContext?'-2':'0';
+   ensureBacking().style.zIndex=backingZ;
    // This is the bottom wallpaper, below even negative body decorations.
    surface.style.zIndex=shellPaint?'-20':bodyContext?'-1':'1';
    surface.toggleAttribute('data-mima-canvas-contract',contract);
    surface.toggleAttribute('data-mima-canvas-shell',shellPaint);
-   if(!shellPaint)source+='-layered';root.setAttribute('data-mima-canvas-overlay','');
-  }else{surface?.remove();surface=null;if(backing)backing.style.zIndex=bodyContext?'-2':'0';if(!proxies.size&&!probeHost){backing?.remove();backing=null;root.removeAttribute('data-mima-canvas-overlay');}}
-  if(!['body-root','shell-root'].includes(source))for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
+   if(source==='body')source+='-layered';root.setAttribute('data-mima-canvas-overlay','');
+  }else{surface?.remove();surface=null;if(backing)backing.style.zIndex=backingZ;if(!proxies.size&&!probeHost){backing?.remove();backing=null;root.removeAttribute('data-mima-canvas-overlay');}}
+  if(!shellPaint&&!['body-root','shell-root'].includes(source))for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
   // Commit the selected paint owner before geometry can copy its values.
   root.setAttribute('data-mima-canvas-source',source);updateGeometry();if(!shellPaint)syncBackgroundAnimations();if(surface&&!contract&&!shellPaint)reconcileBackground(surface,bs);root.setAttribute('data-mima-canvas-ready','');updateRootFrame();scheduleGeometry();
  }

@@ -1639,7 +1639,8 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
   background-blend-mode:var(--mima-keyboard-root-blend-mode,normal)!important;
  }
  html[data-mima-canvas-ready][data-mima-canvas-source="body-root"],
- html[data-mima-canvas-ready][data-mima-canvas-source="shell-root"] {
+ html[data-mima-canvas-ready][data-mima-canvas-source="shell-root"],
+ html[data-mima-canvas-ready][data-mima-shell-wallpaper] {
   background-image:var(--mima-kb-canvas-image)!important;
   background-color:var(--mima-kb-canvas-color)!important;
   background-size:var(--mima-kb-canvas-size)!important;
