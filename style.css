@@ -1219,7 +1219,9 @@ html #compat-lab.in-chat .compat-main{height: calc(100% - calc(70px * var(--mima
 /* R19 iOS keyboard regression: the scaled story shell must follow the VISUAL
    viewport origin as well as its size. The document is not the composer scroll
    surface; chat-box retains its own independent scroll position. */
-html.mima-composer-keyboard,
+/* Keep the root canvas in the same overflow mode as message editing.
+   Body and the fixed shell still own scrolling and keyboard-safe geometry. */
+html.mima-composer-keyboard{overscroll-behavior:none}
 html.mima-composer-keyboard body{overflow:hidden;overscroll-behavior:none}
 html:is(.mima-composer-keyboard,.mima-viewport-zoomed) .app-shell{
   position:fixed;
