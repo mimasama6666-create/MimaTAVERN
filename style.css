@@ -1673,6 +1673,15 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
   background-origin:var(--mima-keyboard-root-origin,padding-box)!important;background-clip:var(--mima-keyboard-root-clip,border-box)!important;
   background-blend-mode:var(--mima-keyboard-root-blend-mode,normal)!important;
  }
+ /* The shell plane receives only the selected wallpaper. Keep these normal
+    declarations so its copied background animation can run over them. */
+ #mima-keyboard-theme-underlay>.mima-theme-canvas-surface[data-mima-canvas-shell]{
+  background-image:var(--mima-kb-canvas-image);background-color:var(--mima-kb-canvas-color);
+  background-size:var(--mima-kb-canvas-size);background-position:var(--mima-kb-canvas-position);
+  background-repeat:var(--mima-kb-canvas-repeat);background-attachment:var(--mima-kb-canvas-attachment);
+  background-origin:var(--mima-kb-canvas-origin);background-clip:var(--mima-kb-canvas-clip);
+  background-blend-mode:var(--mima-kb-canvas-blend-mode);
+ }
  html.mima-settings-paint-guard #mima-keyboard-theme-underlay *{animation-play-state:paused!important}
 }
 
