@@ -2319,8 +2319,7 @@ function mimaConfirmBulkDeletion({title,items,hidden=0,consequence=''}){
    const dialog=document.createElement('dialog');dialog.className='mima-bulk-delete-dialog';
    const heading=document.createElement('h3');heading.textContent=title;
    const explanation=document.createElement('p');explanation.textContent=`确定永久删除以下 ${items.length} 项吗？${hidden?`其中 ${hidden} 项当前被筛选或折叠隐藏。`:''}`;
-   const losses=stages.presentation?.losses||[];if(losses.length){const warning=document.createElement('p');warning.className='helper';warning.textContent='样式检查：'+losses.map(x=>x.reason+(x.name?'（'+x.name+'）':'')).join('；');body.appendChild(warning);}
-      const tip=document.createElement('p');tip.className='helper';tip.textContent=consequence||'删除不可撤销，其他未选项目保持不变。';
+   const tip=document.createElement('p');tip.className='helper';tip.textContent=consequence||'删除不可撤销，其他未选项目保持不变。';
    const details=document.createElement('details');details.open=true;
    const summary=document.createElement('summary');summary.textContent=`查看完整删除名单（${items.length} 项）`;
    const list=document.createElement('ol');list.className='mima-bulk-delete-names';

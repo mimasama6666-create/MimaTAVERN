@@ -51,6 +51,9 @@ function viewport(){
  const v=window.visualViewport,root=doc.documentElement,r=root.style;
  const height=Math.max(1,v?.height||innerHeight),width=Math.max(1,v?.width||innerWidth);
  const top=v?.offsetTop||0,left=v?.offsetLeft||0;
+ // Page magnification and the IME are separate states. Width and height of
+ // the app must share one visual viewport whenever the page is magnified.
+ root.classList.toggle('mima-viewport-zoomed',Math.abs((v?.scale||1)-1)>.001);
  // Only a numerical viewport transition can demonstrate a keyboard geometry
  // transition. A duplicate/stale resize/scroll event is never close evidence.
  const viewportMoved=lastViewport.height!==undefined &&
@@ -178,6 +181,8 @@ for(const modal of doc.querySelectorAll('.modal')){
  }).observe(modal,{attributes:true,attributeFilter:['class','hidden']});
 }
 doc.addEventListener('keydown',event=>{
+ // A native modal owns Escape/Tab ahead of the settings sheet behind it.
+ if(doc.activeElement?.closest?.('dialog[open]'))return;
  const modal=stack.filter(visible).at(-1);if(!modal)return;
  if(event.key==='Escape'){
   event.preventDefault();event.stopPropagation();

@@ -8,7 +8,7 @@
  const probeObserver=new ResizeObserver(()=>{if(matchesKey()!==lastMatches){dirty=true;schedule();}});
  const geometryOf=new WeakMap(),sheetCache=new WeakMap(),invalidSheets=new WeakSet();let cachedCss='';
  const proxies=new Map();
- const ignoredClass=/^mima-(?:keyboard-|composer-keyboard$|settings-paint-guard$|editor-open$|atl-editing$)/;
+ const ignoredClass=/^mima-(?:keyboard-|composer-keyboard$|viewport-zoomed$|settings-paint-guard$|editor-open$|atl-editing$)/;
  const styleOf=(el,pseudo)=>{stats.styleReads++;return getComputedStyle(el,pseudo);};
  function layers(value,delimiter=','){const out=[];let at=0,depth=0,quote='';for(let i=0;i<value.length;i++){const c=value[i];if(c==='\\'){i++;continue;}if(quote){if(c===quote)quote='';}else if(c==='"'||c==="'")quote=c;else if('([{'.includes(c))depth++;else if(')]}'.includes(c))depth--;else if(c===delimiter&&!depth){out.push(value.slice(at,i).trim());at=i+1;}}out.push(value.slice(at).trim());return out;}
  function authoredBackground(target){
@@ -217,7 +217,11 @@
   if(!linear.is2D)return;linear=new DOMMatrix().scale(z).multiply(linear);
   const bodyFrame=frameFor(body.getBoundingClientRect(),size,linear),fixedBlock=bs.transform!=='none'||bs.filter!=='none'||bs.perspective!=='none'||/layout|paint|strict|content/.test(bs.contain)||/(?:transform|filter|perspective)/.test(bs.willChange);
   backing.style.transform='none';backing.style.width=innerWidth+'px';
-  const br=backing.getBoundingClientRect(),backSize=boxSize(getComputedStyle(backing),backing),basis=fixedBlock?linear:new DOMMatrix().scale(z),backFrame=frameFor(br,backSize,basis),inverse=backFrame.inverse();
+  const br=backing.getBoundingClientRect(),backSize=boxSize(getComputedStyle(backing),backing),basis=fixedBlock?linear:new DOMMatrix().scale(z),backFrame=frameFor(br,backSize,basis);
+  // Keep the permanent artwork in physical screen coordinates while the page
+  // magnifies its controls/text. The IME never supplies the artwork's size.
+  const v=window.visualViewport,s=v?.scale||1,view=Math.abs(s-1)>.001?new DOMMatrix([1/s,0,0,1/s,v.offsetLeft,v.offsetTop]):new DOMMatrix();
+  const inverse=backFrame.inverse().multiply(view);
   backing.style.transformOrigin='0 0';backing.style.transform=[inverse.a,inverse.b,inverse.c,inverse.d,inverse.e,inverse.f].every(Number.isFinite)&&!inverse.isIdentity?inverse.toString():'none';
   const plane=(node,frame,width,height)=>{node.style.left='0px';node.style.top='0px';node.style.right='auto';node.style.bottom='auto';node.style.width=Math.max(0,width)+'px';node.style.height=Math.max(0,height)+'px';node.style.transformOrigin='0 0';if(frame.a===1&&frame.b===0&&frame.c===0&&frame.d===1){node.style.left=frame.e+'px';node.style.top=frame.f+'px';node.style.transform='none';}else node.style.transform=frame.toString();};
   if(surface){
@@ -233,6 +237,12 @@
  }
  function scheduleGeometry(){if(backing&&!geometryFrame)geometryFrame=requestAnimationFrame(updateGeometry);}
  const sizeObserver=new ResizeObserver(scheduleGeometry);sizeObserver.observe(body);window.addEventListener('resize',scheduleGeometry,{passive:true});window.addEventListener('scroll',scheduleGeometry,{passive:true});
+ // Height-only IME notifications do not change permanent artwork geometry.
+ function visualGeometryKey(){const v=window.visualViewport,s=v?.scale||1;return Math.abs(s-1)>.001?[s,v.offsetLeft,v.offsetTop].join(':'):'unzoomed';}
+ let lastVisualGeometry=visualGeometryKey();
+ function visualGeometryChanged(){const key=visualGeometryKey();if(key!==lastVisualGeometry){lastVisualGeometry=key;scheduleGeometry();}}
+ window.visualViewport?.addEventListener('resize',visualGeometryChanged,{passive:true});
+ window.visualViewport?.addEventListener('scroll',visualGeometryChanged,{passive:true});
  function sync(){
   consume(observer.takeRecords());if(!dirty)return;dirty=false;if(frame){cancelAnimationFrame(frame);frame=0;}
   sourceRules();observeAppearance();
