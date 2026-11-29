@@ -1223,7 +1223,7 @@ html #compat-lab.in-chat .compat-main{height: calc(100% - calc(70px * var(--mima
    surface; chat-box retains its own independent scroll position. */
 html.mima-composer-keyboard,
 html.mima-composer-keyboard body{overflow:hidden;overscroll-behavior:none}
-html.mima-composer-keyboard .app-shell{
+html:is(.mima-composer-keyboard,.mima-viewport-zoomed) .app-shell{
   position:fixed;
   top:calc(var(--mima-viewport-top,0px) / var(--mima-ui-scale,1));
   left:calc(var(--mima-viewport-left,0px) / var(--mima-ui-scale,1));
@@ -1531,7 +1531,7 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 .editor-save-status[data-kind="error"]{color:var(--danger);background:color-mix(in srgb,var(--danger) 9%,var(--panel-solid,#fff));border-color:color-mix(in srgb,var(--danger) 26%,var(--line))}
 .editor-actions #editor-save{min-height: calc(calc(44px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale,1));min-width: calc(calc(88px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale,1))}
 .editor-actions #editor-save:disabled{opacity:.67;cursor:progress}
-#mima-editor-save-notice,#mima-toast{position:fixed;z-index:2100;left:50%;top:calc(var(--mima-viewport-top,0px) + 18px);bottom:auto;transform:translateX(-50%);max-width: min(90vw, calc(450px * var(--mima-component-unit)));width:max-content;min-width: calc(155px * var(--mima-component-unit));background:var(--panel-solid,#fff);color:var(--text);border:1px solid var(--line);box-shadow: rgba(32, 25, 34, 0.2) 0px calc(9px * var(--mima-component-unit)) calc(28px * var(--mima-component-unit));padding-top: calc(13px * var(--mima-component-unit)); padding-right: calc(19px * var(--mima-component-unit)); padding-bottom: calc(13px * var(--mima-component-unit)); padding-left: calc(19px * var(--mima-component-unit));border-top-left-radius: calc(17px * var(--mima-component-unit)); border-top-right-radius: calc(17px * var(--mima-component-unit)); border-bottom-right-radius: calc(17px * var(--mima-component-unit)); border-bottom-left-radius: calc(17px * var(--mima-component-unit));font-size: calc(14px * var(--mima-component-unit));font-weight:650;line-height:1.5;text-align:center;overflow-wrap:anywhere;pointer-events:none;transition:opacity .18s,transform .18s}
+#mima-editor-save-notice,#mima-toast{position:fixed;z-index:2100;left:calc(var(--mima-viewport-left,0px) + var(--mima-viewport-width,100vw) / 2);top:calc(var(--mima-viewport-top,0px) + 18px);bottom:auto;transform:translateX(-50%);max-width: min(90vw, calc(var(--mima-viewport-width,100vw) - 24px), calc(450px * var(--mima-component-unit)));width:max-content;min-width: calc(155px * var(--mima-component-unit));background:var(--panel-solid,#fff);color:var(--text);border:1px solid var(--line);box-shadow: rgba(32, 25, 34, 0.2) 0px calc(9px * var(--mima-component-unit)) calc(28px * var(--mima-component-unit));padding-top: calc(13px * var(--mima-component-unit)); padding-right: calc(19px * var(--mima-component-unit)); padding-bottom: calc(13px * var(--mima-component-unit)); padding-left: calc(19px * var(--mima-component-unit));border-top-left-radius: calc(17px * var(--mima-component-unit)); border-top-right-radius: calc(17px * var(--mima-component-unit)); border-bottom-right-radius: calc(17px * var(--mima-component-unit)); border-bottom-left-radius: calc(17px * var(--mima-component-unit));font-size: calc(14px * var(--mima-component-unit));font-weight:650;line-height:1.5;text-align:center;overflow-wrap:anywhere;pointer-events:none;transition:opacity .18s,transform .18s}
 #mima-toast{opacity:0}
 #mima-editor-save-notice{opacity:0;transform: translate(-50%, calc(-7px * var(--mima-component-unit)))}
 #mima-editor-save-notice.visible{opacity:1;transform:translate(-50%,0)}
@@ -1646,6 +1646,17 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
   background-clip:var(--mima-keyboard-root-clip,border-box)!important;
   background-blend-mode:var(--mima-keyboard-root-blend-mode,normal)!important;
  }
+ html[data-mima-canvas-ready][data-mima-canvas-source="body-root"] {
+  background-image:var(--mima-kb-canvas-image)!important;
+  background-color:var(--mima-kb-canvas-color)!important;
+  background-size:var(--mima-kb-canvas-size)!important;
+  background-position:var(--mima-kb-canvas-position)!important;
+  background-repeat:var(--mima-kb-canvas-repeat)!important;
+  background-attachment:var(--mima-kb-canvas-attachment)!important;
+  background-origin:var(--mima-kb-canvas-origin)!important;
+  background-clip:var(--mima-kb-canvas-clip)!important;
+  background-blend-mode:var(--mima-kb-canvas-blend-mode)!important;
+ }
  html[data-mima-canvas-ready]:not([data-mima-canvas-source="body-native"]) body{background:none!important}
  html[data-mima-canvas-ready][data-mima-canvas-before] body::before,
  html[data-mima-canvas-ready][data-mima-canvas-after] body::after{visibility:hidden!important}
@@ -1695,7 +1706,7 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 
 /* V5.89: appearance features are separate panes, not one endless page. */
 #settings-content [data-appearance-panel][hidden]{display:none!important}
-#settings-modal .settings-content .mima-appearance-subnav{display:flex;overflow-x:auto;scrollbar-width:thin;row-gap: calc(4px * var(--mima-component-unit)); column-gap: calc(4px * var(--mima-component-unit));padding-top: calc(4px * var(--mima-component-unit)); padding-right: calc(1px * var(--mima-component-unit)); padding-bottom: calc(8px * var(--mima-component-unit)); padding-left: calc(1px * var(--mima-component-unit));margin-top: 0px; margin-right: 0px; margin-bottom: calc(9px * var(--mima-component-unit)); margin-left: 0px;position:sticky;top:0;z-index:3;background:var(--panel-solid,var(--panel));border-top-left-radius: calc(11px * var(--mima-component-unit)); border-top-right-radius: calc(11px * var(--mima-component-unit)); border-bottom-right-radius: calc(11px * var(--mima-component-unit)); border-bottom-left-radius: calc(11px * var(--mima-component-unit));white-space:nowrap;-webkit-overflow-scrolling:touch}
+#settings-modal .settings-content .mima-appearance-subnav{display:flex;overflow-x:auto;scrollbar-width:thin;row-gap: calc(4px * var(--mima-component-unit)); column-gap: calc(4px * var(--mima-component-unit));padding-top: calc(4px * var(--mima-component-unit)); padding-right: calc(1px * var(--mima-component-unit)); padding-bottom: calc(8px * var(--mima-component-unit)); padding-left: calc(1px * var(--mima-component-unit));margin-top: 0px; margin-right: 0px; margin-bottom: calc(9px * var(--mima-component-unit)); margin-left: 0px;position:relative;z-index:0;background:var(--panel-solid,var(--panel));border-top-left-radius: calc(11px * var(--mima-component-unit)); border-top-right-radius: calc(11px * var(--mima-component-unit)); border-bottom-right-radius: calc(11px * var(--mima-component-unit)); border-bottom-left-radius: calc(11px * var(--mima-component-unit));white-space:nowrap;-webkit-overflow-scrolling:touch}
 #settings-modal .settings-content .mima-appearance-subnav button{flex:0 0 auto;min-height: calc(36px * var(--mima-component-unit));min-width:0;padding-top: calc(7px * var(--mima-component-unit)); padding-right: calc(9px * var(--mima-component-unit)); padding-bottom: calc(7px * var(--mima-component-unit)); padding-left: calc(9px * var(--mima-component-unit));font-size: calc(0.82rem * var(--mima-component-unit));line-height:1.2;border-top-left-radius: calc(9px * var(--mima-component-unit)); border-top-right-radius: calc(9px * var(--mima-component-unit)); border-bottom-right-radius: calc(9px * var(--mima-component-unit)); border-bottom-left-radius: calc(9px * var(--mima-component-unit))}
 #settings-modal .mima-appearance-subnav button[aria-pressed="true"]{background:var(--accent-soft);color:var(--text);border-color:var(--accent,var(--line));font-weight:750}
 #settings-modal .settings-content .settings-section[data-appearance-panel]{margin-top: 0px; margin-right: 0px; margin-bottom: calc(9px * var(--mima-component-unit)); margin-left: 0px;padding-block-start: calc(7px * var(--mima-component-unit)); padding-block-end: calc(7px * var(--mima-component-unit))}
@@ -1809,7 +1820,7 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 .mima-category-tools #mima-bulk-count-css,
 .mima-category-tools #mima-bulk-count-presets,
 .mima-category-tools #mima-bulk-count-worldbook{flex:1 1 100%;font-size: calc(0.8rem * var(--mima-component-unit));line-height:1.5}
-.mima-bulk-delete-dialog{box-sizing:border-box;width:min(520px,calc(100vw - 32px));max-height: min(80dvh, calc(720px * var(--mima-component-unit)));overflow:auto;margin:auto;padding-top: calc(22px * var(--mima-component-unit)); padding-right: calc(22px * var(--mima-component-unit)); padding-bottom: calc(22px * var(--mima-component-unit)); padding-left: calc(22px * var(--mima-component-unit));border:1px solid var(--line);border-top-left-radius: calc(20px * var(--mima-component-unit)); border-top-right-radius: calc(20px * var(--mima-component-unit)); border-bottom-right-radius: calc(20px * var(--mima-component-unit)); border-bottom-left-radius: calc(20px * var(--mima-component-unit));background:var(--panel);color:var(--text);box-shadow: rgba(20, 21, 43, 0.3) 0px calc(24px * var(--mima-component-unit)) calc(75px * var(--mima-component-unit));font:inherit}
+.mima-bulk-delete-dialog{box-sizing:border-box;position:fixed;left:calc(var(--mima-viewport-left,0px) + var(--mima-viewport-width,100vw) / 2);top:calc(var(--mima-viewport-top,0px) + var(--mima-viewport-height,100dvh) / 2);right:auto;bottom:auto;transform:translate(-50%,-50%);width:min(520px,calc(var(--mima-viewport-width,100vw) - 32px));max-height: min(80dvh, calc(var(--mima-viewport-height,100dvh) - 32px), calc(720px * var(--mima-component-unit)));overflow:auto;margin:0;padding-top: calc(22px * var(--mima-component-unit)); padding-right: calc(22px * var(--mima-component-unit)); padding-bottom: calc(22px * var(--mima-component-unit)); padding-left: calc(22px * var(--mima-component-unit));border:1px solid var(--line);border-top-left-radius: calc(20px * var(--mima-component-unit)); border-top-right-radius: calc(20px * var(--mima-component-unit)); border-bottom-right-radius: calc(20px * var(--mima-component-unit)); border-bottom-left-radius: calc(20px * var(--mima-component-unit));background:var(--panel);color:var(--text);box-shadow: rgba(20, 21, 43, 0.3) 0px calc(24px * var(--mima-component-unit)) calc(75px * var(--mima-component-unit));font:inherit}
 .mima-bulk-delete-dialog::backdrop{background:rgba(17,19,34,.47);backdrop-filter: blur(calc(3px * var(--mima-component-unit)))}
 .mima-bulk-delete-dialog h3{font-size: calc(1.08rem * var(--mima-component-unit));margin-top: 0px; margin-right: 0px; margin-bottom: calc(12px * var(--mima-component-unit)); margin-left: 0px}
 .mima-bulk-delete-dialog p{line-height:1.65;margin-top: calc(8px * var(--mima-component-unit)); margin-right: 0px; margin-bottom: calc(8px * var(--mima-component-unit)); margin-left: 0px}
@@ -2055,4 +2066,28 @@ html[data-mima-theme="midnight"][data-mima-effective-mode="night"] #mima-local-f
 /* Keep the external-format import entry legible in the existing drawer width. */
 @layer mima-builtins {
   .session-drawer #compat-open { width:100%; min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:center; line-height:1.3; }
+}
+
+/* R39: a definite single structural column in every viewport state. The
+   mobile shell consumes the visual bounds; the CSS density is applied once.
+   Do not clip artwork or hide overflowed controls as a substitute for sizing. */
+.app-shell{grid-template-columns:minmax(0,1fr);min-width:0}
+.app-shell > :is(.topbar,.context-ribbon,#story-chat-box,.composer-shell){min-width:0;max-width:100%}
+.app-shell>.composer-shell>.composer-status{max-width:100%;min-width:0;flex-wrap:wrap}
+.app-shell>.composer-shell>.composer-status>span{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media (max-width:899px) {
+  body:not(.mima-reading-mode) > .app-shell {
+    position:fixed;
+    left:calc(var(--mima-viewport-left,0px) / var(--mima-ui-scale,1));
+    top:calc(var(--mima-viewport-top,0px) / var(--mima-ui-scale,1));
+    width:calc(var(--mima-viewport-width,100vw) / var(--mima-ui-scale,1));
+    height:calc(var(--mima-viewport-height,100dvh) / var(--mima-ui-scale,1));
+    box-sizing:border-box;max-width:none;margin:0;
+    grid-template-columns:minmax(0,1fr);
+  }
+}
+/* Only the control being activated receives the measured iOS focus floor.
+   The resting font, story font and user's manual page zoom remain untouched. */
+@layer mima-builtins {
+ :is(input,textarea,select)[data-mima-ios-focus-floor]{font-size:var(--mima-ios-focus-font)!important}
 }
