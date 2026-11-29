@@ -184,10 +184,11 @@
  function changedClasses(oldValue,node){const old=new Set(String(oldValue||'').split(/\s+/)),now=new Set(node.classList);return [...new Set([...old,...now])].filter(name=>name&&old.has(name)!==now.has(name)&&(!ignoredClass.test(name)||broadClassDependency||dependencies[node===root?'root':'body'].has(name)));}
  function styleChanged(record){const before=document.createElement('span').style;before.cssText=record.oldValue||'';const now=record.target.style;
   if(before.getPropertyValue('background')!==now.getPropertyValue('background')||before.getPropertyPriority('background')!==now.getPropertyPriority('background')||backgroundText(record.oldValue)!==inlinePaint(record.target))return true;
-  return [...new Set([...before,...now])].some(name=>(/^background(?:-|$)|^--mima-keyboard-root-/.test(name)||record.target===body&&/^(?:opacity|isolation|filter|backdrop-filter|transform|perspective|contain|position|z-index|zoom)$/.test(name)||variableDependencies.has(name)||colorDependency&&name==='color')&&(before.getPropertyValue(name)!==now.getPropertyValue(name)||before.getPropertyPriority(name)!==now.getPropertyPriority(name)));}
+  return [...new Set([...before,...now])].some(name=>!name.startsWith('--mima-root-paint-')&&(/^background(?:-|$)|^--mima-keyboard-root-/.test(name)||record.target===body&&/^(?:opacity|isolation|filter|backdrop-filter|transform|perspective|contain|position|z-index|zoom)$/.test(name)||variableDependencies.has(name)||colorDependency&&name==='color')&&(before.getPropertyValue(name)!==now.getPropertyValue(name)||before.getPropertyPriority(name)!==now.getPropertyPriority(name)));}
  function matchesKey(){return paintSelectors.map(row=>{try{return (root.matches(row.selector)?'r':'')+(body.matches(row.selector)?'b':'');}catch(_){return '';}}).join('|');}
  function relevant(record){
   if(record.type==='attributes'){
+   if(record.target===root&&record.attributeName==='data-mima-root-paint-frame')return false;
    if(record.target===root||record.target===body){if(record.attributeName==='class'){const names=changedClasses(record.oldValue,record.target);return names.length&&(broadClassDependency||names.some(name=>dependencies[record.target===root?'root':'body'].has(name)))&&matchesKey()!==lastMatches;}if(record.attributeName==='style')return styleChanged(record);return record.oldValue!==record.target.getAttribute(record.attributeName);}
    return styleNode(record.target);
   }
@@ -212,8 +213,46 @@
  function boxSize(css,node){const number=name=>parseFloat(css[name])||0;let width=parseFloat(css.width),height=parseFloat(css.height);if(css.boxSizing!=='border-box'){width+=number('paddingLeft')+number('paddingRight')+number('borderLeftWidth')+number('borderRightWidth');height+=number('paddingTop')+number('paddingBottom')+number('borderTopWidth')+number('borderBottomWidth');}return {width:Number.isFinite(width)?width:node.offsetWidth,height:Number.isFinite(height)?height:node.offsetHeight};}
  function zoomOf(node){if(Number(node.currentCSSZoom)>0)return Number(node.currentCSSZoom);let zoom=1;for(let p=node;p;p=p.parentElement)zoom*=parseFloat(getComputedStyle(p).zoom)||1;return zoom;}
  function frameFor(rect,size,linear){const corners=[[0,0],[size.width,0],[size.width,size.height],[0,size.height]].map(([x,y])=>new DOMPoint(x,y).matrixTransform(linear)),left=Math.min(...corners.map(p=>p.x)),top=Math.min(...corners.map(p=>p.y));return new DOMMatrix([linear.a,linear.b,linear.c,linear.d,rect.left-left,rect.top-top]);}
+ // Map a native root background from its layout positioning area to the
+ // visible shell frame. Keep the paint extending to the layout viewport's
+ // lower edge (including the area underneath the native keyboard accessory).
+ // Do not resize the document, remount the theme or change its authored CSS.
+ let rootPaintKey='';
+ const paintFrameVars=['--mima-root-paint-size','--mima-root-paint-x','--mima-root-paint-y'];
+ function clearRootFrame(){rootPaintKey='';root.removeAttribute('data-mima-root-paint-frame');for(const n of paintFrameVars)root.style.removeProperty(n);}
+ function percentInFrame(value,delta){
+  if(!delta)return value;
+  return value.replace(/(-?(?:\d*\.)?\d+)%/g,(_,number)=>`calc(${number}% + ${Number(number)*delta/100}px)`);
+ }
+ function positionInFrame(value,delta,origin){
+  value=value.trim();const edge=/^(left|right|top|bottom|center)(?:\s+(.*))?$/.exec(value);
+  if(edge){const [,side,distance]=edge;value=side==='center'?'50%':side==='right'||side==='bottom'?distance?`calc(100% - ${distance})`:'100%':distance||'0%';}
+  const mapped=percentInFrame(value,delta);return origin?`calc(${mapped} + ${origin}px)`:mapped;
+ }
+ function sizeInFrame(value,dx,dy){return layers(value).map(part=>{
+  const axes=layers(part.trim(),' ').map(s=>s.trim()).filter(Boolean);
+  if(axes.length===0||axes[0]==='cover'||axes[0]==='contain')return part.trim();
+  return [percentInFrame(axes[0],dx),percentInFrame(axes[1]||'auto',dy)].join(' ');
+ }).join(', ');}
+ function updateRootFrame(){
+  const source=root.getAttribute('data-mima-canvas-source'),v=window.visualViewport;
+  if(!root.hasAttribute('data-mima-canvas-ready')||!['contract','body-root'].includes(source)||!v||Math.abs((v.scale||1)-1)>.001||root.clientWidth>=900){if(rootPaintKey)clearRootFrame();return;}
+  const width=root.clientWidth,height=root.clientHeight,left=Number(v.offsetLeft)||0,top=Number(v.offsetTop)||0;
+  const viewWidth=Math.min(width,Number(v.width)||width),viewHeight=Number(v.height)||height;
+  if(!(width>0&&height>0&&viewWidth>0&&viewHeight>0))return;
+  // Native layout can retain the full height or shrink on IME. Honor both:
+  // no stored resting height and no guessed keyboard/accessory pixel count.
+  const dx=viewWidth-width,dy=Math.max(viewHeight,height-top)-height;
+  if(Math.abs(dx)<.5&&Math.abs(dy)<.5&&Math.abs(left)<.5&&Math.abs(top)<.5){if(rootPaintKey)clearRootFrame();return;}
+  const key=[source,width,height,viewWidth,viewHeight,left,top].join(':');if(key===rootPaintKey)return;
+  root.removeAttribute('data-mima-root-paint-frame');
+  const css=getComputedStyle(root),values=[sizeInFrame(css.backgroundSize,dx,dy),layers(css.backgroundPositionX).map(p=>positionInFrame(p,dx,left)).join(', '),layers(css.backgroundPositionY).map(p=>positionInFrame(p,dy,top)).join(', ')];
+  if(!CSS.supports('background-size',values[0])||!CSS.supports('background-position-x',values[1])||!CSS.supports('background-position-y',values[2])){clearRootFrame();return;}
+  for(let i=0;i<paintFrameVars.length;i++)root.style.setProperty(paintFrameVars[i],values[i]);
+  root.setAttribute('data-mima-root-paint-frame','');rootPaintKey=key;
+ }
  function updateGeometry(){
-  geometryFrame=0;if(!backing)return;stats.geometryUpdates++;
+  geometryFrame=0;updateRootFrame();if(!backing)return;stats.geometryUpdates++;
   const bs=getComputedStyle(body),size=boxSize(bs,body),z=zoomOf(body);let linear=new DOMMatrix(bs.transform==='none'?undefined:bs.transform);
   // The artwork is measured in the stable physical screen frame, not the
   // temporary keyboard/accessory viewport height. Some iOS WebViews report a
@@ -255,7 +294,7 @@
    proxy.style.zIndex='auto';
   }
  }
- function scheduleGeometry(){if(backing&&!geometryFrame)geometryFrame=requestAnimationFrame(updateGeometry);}
+ function scheduleGeometry(){if(!geometryFrame)geometryFrame=requestAnimationFrame(updateGeometry);}
  const sizeObserver=new ResizeObserver(scheduleGeometry);sizeObserver.observe(body);window.addEventListener('resize',scheduleGeometry,{passive:true});window.addEventListener('scroll',scheduleGeometry,{passive:true});
  // All visible geometry changes can move a backing without reselecting CSS.
  // The root contract uses native background positioning/fill, not a frozen plane.
@@ -267,6 +306,7 @@
  function sync(){
   consume(observer.takeRecords());if(!dirty)return;dirty=false;if(frame){cancelAnimationFrame(frame);frame=0;}
   sourceRules();observeAppearance();
+  if(rootPaintKey)clearRootFrame();
   root.removeAttribute('data-mima-canvas-ready');root.removeAttribute('data-mima-canvas-before');root.removeAttribute('data-mima-canvas-after');
   // Sample authored sources with our own paint substitution inactive. This is
   // one synchronous appearance transaction, never a viewport/animation read.
@@ -279,13 +319,13 @@
    for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
    const contract=styleOf(root).getPropertyValue('--mima-keyboard-root-contract').trim()==='1';
    root.setAttribute('data-mima-canvas-source',contract?'contract':'body-native');
-   root.setAttribute('data-mima-canvas-ready','');lastMatches=matchesKey();stats.syncs++;return;
+   root.setAttribute('data-mima-canvas-ready','');lastMatches=matchesKey();stats.syncs++;updateRootFrame();scheduleGeometry();return;
   }
   const html=styleOf(root),contract=html.getPropertyValue('--mima-keyboard-root-contract').trim()==='1';
   const bs=styleOf(body);
   const paint=JSON.stringify([stylesDirty,sourceTag.textContent,root.getAttribute('data-mima-effective-mode'),...fields.map(name=>html.getPropertyValue('background-'+name)),...['contract',...fields].map(name=>html.getPropertyValue('--mima-keyboard-root-'+name)),...fields.map(name=>bs.getPropertyValue('background-'+name)),...['isolation','opacity','transform','perspective','filter','position','zIndex','contain','zoom'].map(name=>bs[name]),...['before','after'].map(side=>{const css=styleOf(body,'::'+side);return ['display','visibility','content','backgroundImage','backgroundColor','opacity','position','zIndex','width','height','top','right','bottom','left','transform','animationName','boxShadow','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','mixBlendMode','backdropFilter','webkitBackdropFilter'].map(name=>css[name]);})]);
   lastMatches=matchesKey();
-  if(paint===lastPaint){root.setAttribute('data-mima-canvas-ready','');if(proxies.has('before'))root.setAttribute('data-mima-canvas-before','');if(proxies.has('after'))root.setAttribute('data-mima-canvas-after','');scheduleGeometry();return;}lastPaint=paint;stats.syncs++;
+  if(paint===lastPaint){root.setAttribute('data-mima-canvas-ready','');if(proxies.has('before'))root.setAttribute('data-mima-canvas-before','');if(proxies.has('after'))root.setAttribute('data-mima-canvas-after','');updateRootFrame();scheduleGeometry();return;}lastPaint=paint;stats.syncs++;
   const bodyPainted=bs.backgroundImage!=='none'||!transparent(bs.backgroundColor);
   let source=contract?'contract':authoredBackground(root)&&(!authoredBackground(body)||!bodyPainted)?'root':'body';
   const bodyContext=bs.isolation==='isolate'||Number(bs.opacity)<1||bs.transform!=='none'||bs.filter!=='none'||bs.position!=='static'&&bs.zIndex!=='auto'||/layout|paint|strict|content/.test(bs.contain);
@@ -329,7 +369,7 @@
    source+='-layered';root.setAttribute('data-mima-canvas-overlay','');
   }else{surface?.remove();surface=null;if(backing)backing.style.zIndex=bodyContext?'-2':'0';if(!proxies.size&&!probeHost){backing?.remove();backing=null;root.removeAttribute('data-mima-canvas-overlay');}}
   if(source!=='body-root')for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
-  updateGeometry();syncBackgroundAnimations();if(surface&&!contract)reconcileBackground(surface,bs);root.setAttribute('data-mima-canvas-source',source);root.setAttribute('data-mima-canvas-ready','');
+  updateGeometry();syncBackgroundAnimations();if(surface&&!contract)reconcileBackground(surface,bs);root.setAttribute('data-mima-canvas-source',source);root.setAttribute('data-mima-canvas-ready','');updateRootFrame();scheduleGeometry();
  }
  function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;sync();});}
  window.MimaThemeCanvas={sync,serializeRule,invalidate(){for(const sheet of document.styleSheets)invalidSheets.add(sheet);stylesDirty=true;dirty=true;sync();},getStats:()=>({...stats,source:root.getAttribute('data-mima-canvas-source'),backings:backing?.isConnected?1:0,overlays:proxies.size})};

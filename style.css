@@ -1170,8 +1170,6 @@ body.mima-reading-mode #story-chat-box[data-mima-chat-wallpaper="1"]::before{
 .modal{zoom:1}
 .modal > .modal-panel{zoom:var(--mima-ui-scale);font-size: calc(1rem * var(--mima-component-unit))}
 #compat-lab{zoom:var(--mima-ui-scale)}
-/* Keep native iOS focus controls at a readable, non-auto-zoom CSS size. */
-@supports (-webkit-touch-callout:none){.app-shell input:focus,.app-shell textarea:focus,.modal input:focus,.modal textarea:focus,.modal select:focus{font-size: max(calc(calc(16px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale)),1em)}}
 /* Fixed modal backdrops must fill the true visual screen after zoom, not 80% of its height. */
 /* The viewport host must not inherit the 80% content density. */
 .modal{left:var(--mima-viewport-left,0px);top:var(--mima-viewport-top,0px);right:auto;bottom:auto;width:var(--mima-viewport-width,100vw);height:var(--mima-viewport-height,100dvh)}
@@ -1268,14 +1266,8 @@ html.mima-composer-keyboard .app-shell>.composer-shell{padding-bottom: calc(10px
 .app-shell>.composer-shell .composer-row textarea{font-size: calc(1rem * var(--mima-component-unit));line-height:1.45}
 
 @supports (-webkit-touch-callout:none){
- /* V5.86: V5.85 fixed the focus jump by making BOTH states 20px at
-    the default 80% UI density. That preserved the regression permanently.
-    Use the original 16 CSS-px input type size for idle/focus/keyboard; let
-    the existing app-shell zoom produce the user's compact text without
-    changing theme fonts, entire-UI density, or the 92px keyboard height cap. */
- .app-shell>.composer-shell>.composer-row textarea#story-input,
- .app-shell>.composer-shell>.composer-row textarea#story-input:focus{font-size: calc(16px * var(--mima-component-unit))}
- #settings-modal .settings-content :is(input.field,textarea.field,select.field):focus{font-size: max(calc(calc(16px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale)),calc(1rem * var(--mima-component-unit)))}
+ /* Preserve the existing idle composer default; focus never sets a font size. */
+ .app-shell>.composer-shell>.composer-row textarea#story-input{font-size: calc(16px * var(--mima-component-unit))}
 }
 .app-shell>.composer-shell>.quick-actions{row-gap: calc(5px * var(--mima-component-unit)); column-gap: calc(5px * var(--mima-component-unit));scroll-snap-type:x proximity}
 .app-shell>.composer-shell>.quick-actions>.chip-btn{font-size: calc(0.75rem * var(--mima-component-unit));padding-top: calc(6px * var(--mima-component-unit)); padding-right: calc(9px * var(--mima-component-unit)); padding-bottom: calc(6px * var(--mima-component-unit)); padding-left: calc(9px * var(--mima-component-unit));min-height: calc(36px * var(--mima-component-unit));line-height:1.24;scroll-snap-align:start}
@@ -1490,8 +1482,6 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 .session-open:focus-visible,.session-more:focus-visible,.session-folder-toggle:focus-visible,.session-list-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset: calc(2px * var(--mima-component-unit))}
 @media(prefers-reduced-motion:reduce){.session-list-tabs button,.session-action-menu{transition:none}}
 
-/* iOS Safari: avoid automatic zoom when focusing the session search box. */
-@supports (-webkit-touch-callout:none){.session-drawer .session-search:focus{font-size: max(calc(calc(16px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale)),1em)}}
 
 /* Appearance library accordions: compact on mobile, preserve original controls. */
 .mima-appearance-group{padding-block-start: calc(10px * var(--mima-component-unit)); padding-block-end: calc(10px * var(--mima-component-unit))}
@@ -1656,6 +1646,13 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
   background-origin:var(--mima-kb-canvas-origin)!important;
   background-clip:var(--mima-kb-canvas-clip)!important;
   background-blend-mode:var(--mima-kb-canvas-blend-mode)!important;
+ }
+ /* A native root paint uses the same horizontal origin as the mobile shell.
+    Keep the root canvas behind the composer, not a second fixed wallpaper. */
+ html[data-mima-canvas-ready][data-mima-root-paint-frame]{
+  background-size:var(--mima-root-paint-size)!important;
+  background-position-x:var(--mima-root-paint-x)!important;
+  background-position-y:var(--mima-root-paint-y)!important;
  }
  html[data-mima-canvas-ready]:not([data-mima-canvas-source="body-native"]) body{background:none!important}
  html[data-mima-canvas-ready][data-mima-canvas-before] body::before,
@@ -2085,9 +2082,4 @@ html[data-mima-theme="midnight"][data-mima-effective-mode="night"] #mima-local-f
     box-sizing:border-box;max-width:none;margin:0;
     grid-template-columns:minmax(0,1fr);
   }
-}
-/* Only the control being activated receives the measured iOS focus floor.
-   The resting font, story font and user's manual page zoom remain untouched. */
-@layer mima-builtins {
- :is(input,textarea,select)[data-mima-ios-focus-floor]{font-size:var(--mima-ios-focus-font)!important}
 }

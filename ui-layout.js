@@ -46,35 +46,6 @@ function isEditableControl(element){
  return !!element?.matches?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]');
 }
 
-// WebKit decides whether to auto-magnify as a field receives focus. Set
-// the floor BEFORE default touch focus, using the actual inherited CSS zoom.
-// A deliberately zoomed page is never reset or prevented from pinch zooming.
-const iosTouch=/iPad|iPhone|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
-let focusFloorControl=null;
-function clearFocusFloor(control=focusFloorControl){
- if(!control)return;control.removeAttribute('data-mima-ios-focus-floor');control.style.removeProperty('--mima-ios-focus-font');if(focusFloorControl===control)focusFloorControl=null;
-}
-function prepareFocusFloor(target){
- if(!iosTouch)return;
- if(!target?.matches?.('textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]):not([type=file]):not([type=hidden]),select')||target.disabled||target.readOnly){if(focusFloorControl!==doc.activeElement)clearFocusFloor();return;}
- if(focusFloorControl===target)return;
- clearFocusFloor();
- const z=window.MimaUiDensity?.effectiveZoom?.(target)||1;
- const authored=parseFloat(getComputedStyle(target).fontSize)||16;
- const floor=Math.max(authored,16,16/z);
- target.style.setProperty('--mima-ios-focus-font',`${Math.ceil(floor*100)/100}px`);target.setAttribute('data-mima-ios-focus-floor','');focusFloorControl=target;
-}
-if(iosTouch){
- doc.addEventListener('touchstart',e=>prepareFocusFloor(e.target),{capture:true,passive:true});
- doc.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')prepareFocusFloor(e.target);},true);
- doc.addEventListener('focusin',e=>{if(e.target!==focusFloorControl)clearFocusFloor();prepareFocusFloor(e.target);},true);
- doc.addEventListener('focusout',e=>{if(e.target===focusFloorControl)clearFocusFloor(e.target);},true);
- doc.addEventListener('touchcancel',()=>{if(doc.activeElement!==focusFloorControl)clearFocusFloor();},true);
- doc.addEventListener('pointercancel',()=>{if(doc.activeElement!==focusFloorControl)clearFocusFloor();},true);
- window.addEventListener('pagehide',()=>clearFocusFloor());
- doc.addEventListener('mima-density-change',()=>{const target=doc.activeElement;if(target===focusFloorControl){clearFocusFloor(target);prepareFocusFloor(target);}});
-}
-
 function visible(n){return !n.hidden&&!n.classList.contains('hidden');}
 function viewport(){
  const v=window.visualViewport,root=doc.documentElement,r=root.style;
