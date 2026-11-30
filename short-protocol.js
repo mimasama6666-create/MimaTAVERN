@@ -19,7 +19,7 @@
   return out;
  }
  function templateSchema(source,options={}){
-  const key=String(source??'')+'\u0000'+String(options.terminal||'');
+  const key=String(source??'')+'\u0000'+String(options.terminal||'')+'\u0000'+JSON.stringify(options.inputVariants||{});
   if(cache.has(key))return cache.get(key);
   const steps=[],pages=Object.create(null),stack=[],sourceLines=lines(String(source??''));
   const closed=new Set(sourceLines.map(line=>marker.exec(line.text.trim())).filter(m=>m?.[2]).map(m=>m[3]));
@@ -53,7 +53,7 @@
     if(page.records.some(item=>item.id===id))throw err('E_PROTOCOL_TEMPLATE','格式样例记录重复：'+page.tag+'/'+id);
     const optional=fields.at(-1)?.endsWith('（整条可选）')===true;
     if(optional)fields[fields.length-1]=fields.at(-1).replace(/（整条可选）$/,'');
-    page.records.push({id,fields,optional});continue;
+    page.records.push({id,fields,optional,...(options.inputVariants?.[page.tag]?.[id]?{inputVariants:options.inputVariants[page.tag][id]}:{})});continue;
    }
   }
   if(!started||!prose||stack.length||!terminal||steps.at(-1)?.kind!=='close'||terminal!==last||
@@ -61,11 +61,14 @@
   if(options.terminal&&options.terminal.trim()!==terminal)throw err('E_PROTOCOL_TEMPLATE','每轮结束标记必须等于样例最后一个外层结束行');
   // Names are part of the selected format, never inferred from reply content.
   for(const m of String(source).matchAll(/^([\p{L}\p{N}_-]+)：([^（\n]+)/gmu))if(pages[m[1]])pages[m[1]].label=m[2].trim();
-  const campus=pages.MIMA0?.records.length===9&&pages.MIMA1?.records.length===14&&pages.MIMA2?.records.length===23&&
-    pages.MIMA3?.records.length===53&&pages.MIMA4?.records.length===13&&pages.MIMA5?.records.length===8;
-  const schema=verifySchema({version:1,terminal,steps,pages,...(campus?{variants:'campus-r5'}:{})});
+  const schema=verifySchema({version:1,terminal,steps,pages});
   cache.set(key,schema);while(cache.size>16)cache.delete(cache.keys().next().value);
   return schema;
+ }
+ function verifyInputVariants(variants){
+  if(!Array.isArray(variants)||variants.some(v=>!Number.isInteger(v?.arity)||v.arity<1||!Array.isArray(v.fields)||!v.fields.length||v.fields.some(s=>typeof s!=='string'||!s)||v.fields.length!==v.arity+(v.split?1:0)||
+   v.split&&(!Number.isInteger(v.split.field)||v.split.field<0||v.split.field>=v.arity||typeof v.split.separator!=='string'||!v.split.separator||/[\r\n]/.test(v.split.separator))||
+   v.when&&(!Number.isInteger(v.when.field)||v.when.field<0||v.when.field>=v.arity||!Array.isArray(v.when.values)||!v.when.values.length||v.when.values.some(s=>typeof s!=='string'))))throw err('E_PROTOCOL_TEMPLATE','编号记录的简写声明无效');
  }
  function verifySchema(value){
   if(value?.kind==='semantic')return MimaStoryProtocol.verify(value);
@@ -83,6 +86,7 @@
     if(!page||typeof page.label!=='string'||!Array.isArray(page.records)||
       page.records.some(row=>!/^\d{2}$/.test(row?.id)||!Array.isArray(row.fields)||!row.fields.length||row.fields.some(s=>typeof s!=='string'))||
       new Set(page.records.map(row=>row.id)).size!==page.records.length)throw err('E_PROTOCOL_TEMPLATE','编号记录定义不完整');
+    for(const record of page.records)if(record.inputVariants!==undefined)verifyInputVariants(record.inputVariants);
     opened.add(step.tag);stack.push(step.tag);
    }else if(step.kind==='close'&&match[2]&&stack.pop()===step.tag)continue;
    else throw err('E_PROTOCOL_TEMPLATE','样例有重复栏目或闭合顺序错误');
@@ -99,15 +103,20 @@
   fields.push({text:source.slice(left,end),start:left,end});return fields;
  }
  const chat=/^(?:left|right)|发言方向/;
- const authorRecords={MIMA1:/^(?:09|1[0-4])$/,MIMA2:/^(?:1[1-4]|1[6-8]|23)$/,
-  MIMA3:/^(?:27|29|33|34|4[0-3]|4[5-8]|5[0-3])$/,MIMA5:/^0[1-8]$/};
- function variantFields(spec,row,page,schema){
-  const fields=row.fields;
-  const labels=spec.fields;
+ // Legacy shorthand is interpreted from the selected field labels only.
+ // Page names, record numbers, package names and page counts have no meaning.
+ function variantFields(spec,row,legacyVariants=false){
+  const fields=row.fields,labels=spec.fields;
+  for(const variant of spec.inputVariants||[]){
+   if(fields.length!==variant.arity||variant.when&&!variant.when.values.includes(fields[variant.when.field]?.text.trim()))continue;
+   if(variant.split){const {field,separator}=variant.split,old=fields[field],at=old.text.indexOf(separator);if(at<0)continue;
+    fields.splice(field,1,{text:old.text.slice(0,at),start:old.start,end:old.start+at},{text:old.text.slice(at+separator.length),start:old.start+at+separator.length,end:old.end});}
+   return variant.fields;
+  }
+  if(!legacyVariants)return labels[0]==='system'?['系统提示标记',...labels.slice(1)]:labels;
   const direction=String(fields[0]?.text||'').trim().toLowerCase();
   if(/^(?:system|系统)$/.test(direction)&&(chat.test(labels[0]||'')||labels[0]==='system'))
    return ['系统提示标记','系统提示'];
-  if(schema.variants!=='campus-r5')return labels[0]==='system'?['系统提示标记',labels[1]]:labels;
   const split=(index,pattern)=>{
    const old=fields[index],m=old&&pattern.exec(old.text);
    if(!m||!m[1]?.trim()||!m[2]?.trim())return false;
@@ -116,24 +125,28 @@
     {text:m[2],start:old.start+second,end:old.start+second+m[2].length});
    return true;
   };
-  if(page==='MIMA3'&&(chat.test(labels[0])||labels[0]==='system')){
-   if(fields.length===1)split(0,/^\s*([^丨\r\n]{1,100}?)\s*丨\s*([\s\S]+)$/);
-   if(fields.length===2&&!/^(?:left|right|左|右|左侧|右侧|system|系统)$/.test(direction))
+  if(chat.test(labels[0]||'')||labels[0]==='system'){
+   if(fields.length===1&&labels.length>=2)split(0,/^\s*([^丨\r\n]{1,100}?)\s*丨\s*([\s\S]+)$/);
+   if(fields.length===2&&labels.length>=3&&!/^(?:left|right|左|右|左侧|右侧|system|系统)$/.test(direction))
     return labels[0]==='system'?['发言人','正文']:labels.slice(1);
-   if(fields.length===2&&chat.test(labels[0]))split(1,/^\s*([^丨\r\n]{1,100}?)\s*丨\s*([\s\S]+)$/);
+   if(fields.length===2&&labels.length>=3&&chat.test(labels[0]))split(1,/^\s*([^丨\r\n]{1,100}?)\s*丨\s*([\s\S]+)$/);
   }
   if(fields.length===labels.length-1){
    const clock='[0-9０-９]{1,2}[:：][0-9０-９]{2}(?:[:：][0-9０-９]{2})?';
-   if(page==='MIMA0'&&row.id==='01')split(1,new RegExp('^(.+?)\\s*[·・•]\\s*('+clock+')\\s*$'));
-   if(page==='MIMA4'&&/^(?:0[7-9]|10)$/.test(row.id))split(0,new RegExp('^\\s*('+clock+')\\s*[·・•]\\s*(.+)$'));
-   if(page==='MIMA3'&&/^(?:26|32)$/.test(row.id))split(0,/^(.+?)\s*等\s*([0-9０-９]+)\s*人(?:觉得很赞|点赞)\s*$/);
-   if(page==='MIMA3'&&row.id==='28')split(0,/^(.+?)\s*回复\s*(.+)$/);
-   if(authorRecords[page]?.test(row.id)&&!split(0,/^\s*[0-9０-９]+[LlＬｌ]\s*[（(]([^）)\r\n]+)[）)]\s*[:：]\s*([^\r\n]+)$/))
-    split(0,/^\s*([^:：\r\n]{1,64}?)\s*[:：]\s*([^\r\n]+)$/);
+   for(let i=0;i<labels.length-1;i++){
+    const left=labels[i],right=labels[i+1];
+    if(/时间|时刻|time/i.test(right)&&/日期|date/i.test(left)&&split(i,new RegExp('^(.+?)\\s*[·・•]\\s*('+clock+')\\s*$')))break;
+    if(/时间|时刻|time/i.test(left)&&split(i,new RegExp('^\\s*('+clock+')\\s*[·・•]\\s*(.+)$')))break;
+    if(/点赞|赞同/.test(left+right)&&/人数|数量/.test(right)&&split(i,/^(.+?)\s*等\s*([0-9０-９]+)\s*人(?:觉得很赞|点赞)\s*$/))break;
+    if(/回复/.test(left+right)&&/人|者|昵称/.test(left)&&/人|者|昵称/.test(right)&&split(i,/^(.+?)\s*回复\s*(.+)$/))break;
+    if(/发言人|作者|昵称|姓名|回复者|评论者|用户|author|speaker/i.test(left)&&/正文|内容|评论|回复|发言|文本|text|content/i.test(right)){
+     if(split(i,/^\s*[0-9０-９]+[LlＬｌ]\s*[（(]([^）)\r\n]+)[）)]\s*[:：]\s*([^\r\n]+)$/)||split(i,/^\s*([^:：\r\n]{1,64}?)\s*[:：]\s*([^\r\n]+)$/))break;
+    }
+   }
   }
   return labels[0]==='system'?['系统提示标记',labels[1]]:labels;
  }
- function checkPage(page,schema,issues){
+ function checkPage(page,schema,issues,legacyVariants=false){
   const spec=schema.pages[page.tag];
   const required=spec.records.filter(row=>row.optional!==true),def=new Map(spec.records.map((row,i)=>[row.id,{row,i}]));
   const seen=new Set();let last=-1;
@@ -144,7 +157,7 @@
    if(seen.has(item.id))issue('duplicate_record','记录 '+item.id+' 重复');
    else if(entry.i<last)issue('record_order','记录 '+item.id+' 次序颠倒');
    last=Math.max(last,entry.i);seen.add(item.id);
-   const labels=variantFields(entry.row,item,page.tag,schema);
+   const labels=variantFields(entry.row,item,legacyVariants);
    item.labels=labels;
    if(item.fields.length>labels.length)issue('extra_fields','记录 '+item.id+' 多出字段');
    for(let i=0;i<labels.length;i++){
@@ -161,7 +174,7 @@
   }
   for(const row of required)if(!seen.has(row.id))issues.push({code:'missing_record',page:page.tag,record:row.id,line:page.line,description:'缺少记录 '+row.id});
  }
- function inspect(raw,shape,{prefix=false,...options}={}){
+ function inspect(raw,shape,{prefix=false,legacyVariants=false,...options}={}){
   if(shape?.kind==='semantic')return MimaStoryProtocol.inspect(raw,shape,{prefix,...options});
   const schema=verifySchema(shape),source=String(raw??''),issues=[],pages=[],stack=[];
   const tags=new Set(schema.steps.filter(s=>s.text).map(s=>s.text));
@@ -214,7 +227,7 @@
    for(const row of page.records)if(!row.fields)row.fields=fieldsAt(source,row.fieldStart,row.end);
   }
   for(const page of pages)populate(page);
-  for(const page of pages)checkPage(page,schema,issues);
+  for(const page of pages)checkPage(page,schema,issues,legacyVariants);
   if(terminalEnd<0){
    const next=schema.steps[at];
    if(next)problem('incomplete','剩余结构未完成：'+(next.text||'角色正文'));
@@ -236,9 +249,9 @@
   return '当时的档案';
  }
  const decode=value=>String(value).replace(/&(?:amp|lt|gt|quot|#39);/g,m=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[m]));
- function readable(raw,schema,{narrativeOnly=false}={}){
+ function readable(raw,schema,{narrativeOnly=false,...options}={}){
   if(schema?.kind==='semantic')return MimaStoryProtocol.readable(raw,schema,{narrativeOnly});
-  const result=inspect(raw,schema);
+  const result=inspect(raw,schema,options);
   if(narrativeOnly)return {...result,text:result.narrativeComplete?result.narrative:'',...(!result.narrativeComplete||!result.ok?{narrativeWarning:result.narrativeComplete?'格式不完整，仅导出已确认正文':'正文边界无法确认，本条已跳过'}:{})};
   if(!result.ok)return {...result,text:String(raw)};
   const chunks=['【正文】\n'+result.narrative];
@@ -294,7 +307,32 @@
   const starts=schema.kind==='semantic'?(schema.rootOrder||[]).map(tag=>'<'+tag+'>'):(schema.steps||[]).filter(step=>step.kind==='open').map(step=>step.text);
   return first.length>=4&&starts.some(start=>start.startsWith(first));
  }
- function reservedSource(raw){return /^\s*(?:[【［\[]\/?MIMA[\w-]*[】］\]]|<(?:环境|剧情正文|档案)(?=\s|>))/u.test(String(raw??''));}
+ // This read-only export boundary recognizes framing, never a story name or
+ // a guessed prose field. Unknown structured messages keep their raw export.
+ const ordinaryTags=new Set('a abbr address article aside audio b bdi bdo blockquote body br button canvas caption cite code col colgroup data datalist dd del details dfn dialog div dl dt em embed fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hr html i iframe img input label legend li link main map mark menu meta meter nav noscript object ol optgroup option output p param picture pre progress q rp rt ruby s samp script section select small source span strong style sub summary sup table tbody td template textarea tfoot th thead time title tr track u ul var video wbr svg math'.split(' '));
+ const voidTags=new Set('area base br col embed hr img input link meta param source track wbr'.split(' '));
+ function unboundStructure(raw){
+  const source=String(raw??'').trimStart().replace(/^(?:<!--[\s\S]*?-->\s*)+/,'');
+  if(/^(?:`{3,}|~{3,})/.test(source))return false;
+  if(marker.test(source.split(/\r?\n/,1)[0].trim())){
+   const stack=[];let closed=0,records=0;
+   for(const line of lines(source)){const value=line.text.trim(),m=marker.exec(value);if(m){if(m[2]){if(stack.pop()!==m[3])return closed>0&&records>0;closed++;}else stack.push(m[3]);}else if(stack.length&&recordLine.test(value))records++;}
+   return closed>0&&records>0;
+  }
+  const token=/<!--[\s\S]*?-->|<\/?([\p{L}_][\p{L}\p{N}_.:-]*)(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/gu;
+  const first=token.exec(source);if(!first||first.index!==0||!first[1]||first[0].startsWith('</')||ordinaryTags.has(first[1].toLowerCase()))return false;
+  token.lastIndex=0;const stack=[];let roots=0,last=0;
+  for(const m of source.matchAll(token)){
+   const gap=source.slice(last,m.index);if(!stack.length&&gap.trim())return false;last=m.index+m[0].length;
+   if(!m[1])continue;
+   const name=m[1],lower=name.toLowerCase(),closing=m[0].startsWith('</'),empty=/\/>$/.test(m[0])||voidTags.has(lower);
+   if(closing){if(stack.pop()!==name)return false;if(!stack.length)roots++;continue;}
+   if(!stack.length&&ordinaryTags.has(lower))return false;
+   if(empty){if(!stack.length)roots++;continue;}
+   stack.push(name);
+  }
+  return !stack.length&&!source.slice(last).trim()&&roots>=2;
+ }
  function legacyCandidates(session,resources={}){
   const packs=(session?.regexPackIds||[]).map(id=>(resources.regexPacks||[]).find(p=>p.id===id)).filter(p=>p&&(p.protocolResource||p.compactContract||window.MimaDisplayContract?.isLegacyConverter(p)));
   const presets=(session?.presetIds||[]).map(id=>(resources.presets||[]).find(p=>p.id===id)).filter(p=>p&&p.type==='format');
@@ -309,7 +347,7 @@
     // imported native resource can supply the grammar only when its content
     // signatures prove this converter and the paired preset describes it.
     for(const native of resources.regexPacks||[]){const r=native.protocolResource;if(!r||!r.schema.rootOrder.every(tag=>preset.content.includes('<'+tag+'>')))continue;
-     if(MimaRegexEngine.protocolDisplayPacks([pack],r)[0]===pack)continue;
+     if(!MimaRegexEngine.compatibilityProof(pack,r))continue;
      schema=r.schema;legacySemantic={compatibilityPackIds:r.compatibilityPackIds||[],compatibilityDecoders:r.compatibilityDecoders||[]};break;
     }
    }
@@ -325,7 +363,7 @@
   if(metadata?.replyProtocolRef===null||metadata?.replyProtocolRef||metadata?.displayAppliedPackIds?.length)return {sources:[],frozenSource:false,missingSource:false};
   const saved=(metadata?.legacyProtocolCandidateRefs||[]).map(id=>(session?.displayProtocols||[]).find(row=>row.id===id)).filter(Boolean).map(row=>({...row.contract,snapshotId:row.id}));
   const sources=[...saved,...candidates.filter(c=>!saved.some(v=>v.pack.id===c.pack.id&&(v.preset?.id||'')===(c.preset?.id||'')))].filter(c=>legacySourceMatches(source,c.schema));
-  return {sources,frozenSource:(session?.displayProtocols||[]).some(record=>legacySourceMatches(source,record.contract?.schema)),missingSource:reservedSource(source)};
+  return {sources,frozenSource:(session?.displayProtocols||[]).some(record=>legacySourceMatches(source,record.contract?.schema)),missingSource:(metadata?.legacyProtocolCandidateRefs||[]).some(id=>!(session?.displayProtocols||[]).some(row=>row.id===id))};
  }
  function readMessage(session,message,options={}){
   const ref=message?.metadata?.replyProtocolRef,source=String(message?.content??'');
@@ -333,15 +371,24 @@
   if(!ref){
    if(!options.annotateUnknown)return null;
    const evidence=legacyEvidence(session,message,options.legacyCandidates);
-   return evidence.sources.length||evidence.frozenSource||evidence.missingSource?unknown('此历史消息未记录配套格式'):null;
+   return evidence.sources.length||evidence.frozenSource||evidence.missingSource||options.narrativeOnly&&unboundStructure(source)?unknown('此历史消息未记录配套格式'):null;
   }
   const version=session?.displayProtocols?.find(row=>row.id===ref);
   if(!version)return unknown('存档缺少原格式版本');
   const schema=version.contract?.schema;
-  if(schema)return options.structureOnly?inspect(source,schema):readable(source,schema,options);
+  if(schema){
+   const run=legacyVariants=>{const savedOptions={...options,legacyVariants};return options.structureOnly?inspect(source,schema,savedOptions):readable(source,schema,savedOptions);};
+   if(schema.kind==='semantic'||schema.variants)return run(!!schema.variants);
+   const strict=run(false);if(strict.ok)return strict;
+   const declared=Object.values(schema.pages||{}).some(page=>(page.records||[]).some(row=>row.inputVariants!==undefined));
+   if(declared)return strict;
+   // replyProtocolRef points at a content-addressed frozen contract. Compatibility
+   // is read-only: strict generation/admission still calls inspect() without this flag.
+   const legacy=run(true);return legacy.ok?{...legacy,legacyCompatibility:'frozen_numbered_v1'}:strict;
+  }
   // Older non-numbered HTML contracts can still use the HTML projector.
   const evidence=legacyEvidence(session,{...message,metadata:{...message.metadata,replyProtocolRef:undefined}},options.legacyCandidates);
   return options.annotateUnknown&&(evidence.sources.length||evidence.frozenSource||evidence.missingSource)?unknown('旧版配对未记录栏位定义'):null;
  }
- window.MimaShortProtocol={isSource,legacyCandidates,legacyEvidence,templateSchema,verifySchema,inspect,readable,readMessage,replaceField,addRecord};
+ window.MimaShortProtocol={unboundStructure,isSource,legacyCandidates,legacyEvidence,templateSchema,verifySchema,verifyInputVariants,inspect,readable,readMessage,replaceField,addRecord};
 })();

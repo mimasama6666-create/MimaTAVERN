@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
-import {verifyRelease} from './license-contract.mjs';
+import {verifyResources} from './verify-resources.mjs';
+import {sha256,verifyRelease} from './license-contract.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 function crc32(bytes){let crc=0xffffffff;for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return (crc^0xffffffff)>>>0;}
 export function inspectArchive(buf) {
@@ -29,13 +30,23 @@ export function inspectArchive(buf) {
   if(cur!==offset+total)throw new Error('ZIP unexpected central tail');
   return records;
 }
+export function verifyFinishedArchive(buf){
+ const records=inspectArchive(buf),manifestName='release-manifest.json';
+ if(!records.has(manifestName))throw new Error('ZIP missing embedded release manifest');
+ let manifest;try{manifest=JSON.parse(records.get(manifestName).toString('utf8'));}catch{throw new Error('ZIP release manifest is invalid JSON');}
+ if(manifest?.format!=='mimatavern-release-manifest'||manifest.version!==1||!Array.isArray(manifest.files)||!manifest.files.length)throw new Error('ZIP release manifest header invalid');
+ const inventory=manifest.files.map(row=>row?.path),unique=new Set(inventory);
+ if(unique.size!==inventory.length||inventory.some(name=>typeof name!=='string'||!name||name===manifestName||path.posix.normalize(name)!==name||name.startsWith('/')||name.includes('..')||name.includes('\\')))throw new Error('ZIP release manifest contains unsafe/duplicate paths');
+ if(records.size!==inventory.length+1||inventory.some(name=>!records.has(name)))throw new Error('ZIP does not match embedded full production inventory');
+ for(const row of manifest.files){if(!/^[a-f0-9]{64}$/.test(row.sha256)||sha256(records.get(row.path))!==row.sha256)throw new Error('ZIP file digest mismatch: '+row.path);}
+ const info=verifyRelease(root,p=>{if(!records.has(p))throw new Error('ZIP missing '+p);return records.get(p);},inventory);
+ verifyResources(root,records,inventory);
+ return {records,manifest,info};
+}
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  try{
-  const archive=path.resolve(process.argv[2]||path.join(root,'MimaTAVERN-release.zip'));
-  const records=inspectArchive(fs.readFileSync(archive));
-  const inv=JSON.parse(fs.readFileSync(path.join(root,'scripts/release-files.json'),'utf8'));
-  if(records.size!==inv.length||inv.some(name=>!records.has(name)))throw new Error('ZIP does not match approved full production inventory');
-  const info=verifyRelease(root,p=>{if(!records.has(p))throw new Error('ZIP missing '+p);return records.get(p);});
+  const archive=path.resolve(process.argv[2]||path.join(root,'../MimaTAVERN-release.zip'));
+  const {records,info}=verifyFinishedArchive(fs.readFileSync(archive));
   console.log('ZIP VERIFIED',records.size,'files',info.sha256);
  }catch(e){console.error('RELEASE ZIP REJECTED',e.stack||e);process.exitCode=1;}
 }

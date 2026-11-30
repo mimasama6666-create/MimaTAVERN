@@ -25,14 +25,20 @@
   for(const [path,d]of Object.entries(defs)){
    if(!tagName.test(d.tag)||path!==d.path||!path.endsWith('/'+d.tag)||!['container','record','prose'].includes(d.kind))throw fault('语义标签定义无效：'+path);
    if(d.kind==='container'&&(!Array.isArray(d.children)||d.children.some(c=>!defs[c.path]||c.path.slice(0,c.path.lastIndexOf('/'))!==path||!Number.isInteger(c.min)||c.min<0||c.max!=null&&(!Number.isInteger(c.max)||c.max<c.min))))throw fault('栏目子项或数量无效：'+path);
+   if(d.replyItemPaths!==undefined&&(!Array.isArray(d.replyItemPaths)||d.replyItemPaths.some(p=>!d.children?.some(c=>c.path===p)||defs[p]?.kind!=='record')))throw fault('回复记录路径声明无效：'+path);
+   if(d.replyItemTags!==undefined&&(!Array.isArray(d.replyItemTags)||d.replyItemTags.some(tag=>!d.children?.some(c=>defs[c.path]?.tag===tag&&defs[c.path]?.kind==='record'))))throw fault('回复记录类型声明无效：'+path);
    if(d.kind==='record'&&(!Array.isArray(d.fields)||d.fields.some(f=>!tagName.test(f))||new Set(d.fields).size!==d.fields.length||!Array.isArray(d.templates)||!d.templates.length||d.templates.some(t=>typeof t.html!=='string'||!Array.isArray(t.fields)||t.fields.some(f=>!d.fields.includes(f)))))throw fault('记录字段或呈现结构无效：'+path);
    if(d.kind==='record')for(const template of d.templates){const slots=[...template.html.matchAll(/\$(\d+)/g)].map(m=>Number(m[1]));const maximum=d.fields.length?template.fields.length:1;if(slots.some(slot=>slot<1||slot>maximum)||template.fields.some((field,i)=>!slots.includes(i+1)))throw fault('呈现结构的字段引用不完整：'+path);}
    if(d.aliases&&Object.entries(d.aliases).some(([alias,target])=>!tagName.test(alias)||!(d.kind==='record'?d.fields:[...(d.children||[]).map(child=>defs[child.path].tag),d.replyCountField].filter(Boolean)).includes(target)))throw fault('别名未指向已声明的字段或记录：'+path);
    if(d.aliases){const names=d.kind==='record'?d.fields:[...(d.children||[]).map(c=>defs[c.path].tag),d.replyCountField].filter(Boolean),seen=new Set();for(const [alias,target] of Object.entries(d.aliases)){const key=aliasKey(alias);if(seen.has(key)||names.some(name=>aliasKey(name)===key))throw fault('别名与现有标签冲突：'+path+'/'+alias);seen.add(key);}}
-   const pieces=d.kind==='record'?d.templates.map(t=>t.html):[d.openHtml||'',d.closeHtml||''];
-   for(const html of pieces){
+   const pieces=d.kind==='record'?d.templates:[{html:d.openHtml||'',fields:[]},{html:d.closeHtml||'',fields:[]}];
+   for(const piece of pieces){
+    const html=piece.html;
     if(typeof html!=='string'||/<\/?(?:script|iframe|object|embed|form|input|button|select|textarea|link|meta|base)\b|\bon\w+\s*=|javascript\s*:/i.test(html))throw fault('呈现结构含不可执行之外的内容：'+path);
-    for(const tag of html.matchAll(/<[^>]+>/g))if(/\$\d+/.test(tag[0])&&!/^<div\s+class="c-favor-fill"\s+style="width:\$1%;--value:\$1%;">$/.test(tag[0]))throw fault('动态字段只能填入文字或声明的数值条：'+path);
+    for(const tag of html.matchAll(/<[^>]+>/g))if(/\$\d+/.test(tag[0])){
+     const percent=/^<(?:div|span)\s+class="[^"$<>]*"\s+style="width:\$(\d+)%;--value:\$\1%;">$/.exec(tag[0]);
+     if(!percent||d.fieldRules?.[piece.fields[Number(percent[1])-1]]?.type!=='percent')throw fault('动态字段只能填入文字或声明的数值条：'+path);
+    }
    }
   }
   if(new Set(schema.rootOrder).size!==schema.rootOrder.length||schema.rootOrder.some(tag=>!defs['/'+tag]))throw fault('缺少根栏目定义');
@@ -46,7 +52,7 @@
    for(let i=1;i<parts.length;i++){const parent=schema.definitions['/'+parts.slice(0,i).join('/')];if(parent?.kind==='container')ancestors.push(parent);}
    const before=ancestors.map(d=>d.openHtml||'').join(''),after=ancestors.slice().reverse().map(d=>d.closeHtml||'').join('');
    if(def.kind==='container')rows.push({path:def.path,html:before+(def.openHtml||'')+(def.closeHtml||'')+after});
-   else for(const [index,template]of def.templates.entries())rows.push({path:def.path+' / 呈现 '+(index+1),html:before+textTemplate(template.html,Array(Math.max(1,template.fields.length)).fill('格式样例'),50)+after});
+   else for(const [index,template]of def.templates.entries())rows.push({path:def.path+' / 呈现 '+(index+1),html:before+textTemplate(template.html,Array(Math.max(1,template.fields.length)).fill('格式样例'),Object.fromEntries(template.fields.map((field,i)=>[i+1,def.fieldRules?.[field]?.type==='percent'?50:null])))+after});
   }
   return rows;
  }
@@ -341,9 +347,10 @@
     if(def.chatMinimum&&node.children.filter(c=>['发言','本人发言','系统'].includes(c.tag)).length<def.chatMinimum)add('missing_record','聊天记录不足 '+def.chatMinimum+' 条',node,{page});
     if(def.replyGroupMinimum&&!node.children.some(c=>['展开回复','折叠回复'].includes(c.tag)))add('missing_record','缺少楼内回复栏目',node,{page});
     if(def.replyCountField){
-     const fields=node.children.filter(c=>c.tag===def.replyCountField),count=node.children.filter(c=>c.tag==='回帖').length;
+     const fields=node.children.filter(c=>c.tag===def.replyCountField),info=replyCountInfo(st,node),count=info.count;
      for(const field of fields.length?fields:[null])containerFields.push({page,path:node.path,tag:node.tag,sourceTag:node.sourceTag,id:node.stableId,start:node.rawStart,end:node.rawEnd,innerEnd:node.innerEnd,complete:node.complete,labels:[def.replyCountField],fields:[{name:def.replyCountField,text:field?nodeValue(st,field):'',start:field?.innerStart,end:field?.innerEnd}],actualCount:count});
-     if(fields.length!==1||!/^\d+$/.test(integerValue(nodeValue(st,fields[0]||node)))||Number(integerValue(nodeValue(st,fields[0]||node)))!==count)
+     if(info.ambiguous)add('reply_count_compat','旧协议未声明哪些记录属于回复，存在多种记录类型，无法可靠核对回复数',node,{page,fieldName:def.replyCountField});
+     else if(fields.length!==1||!/^\d+$/.test(integerValue(nodeValue(st,fields[0]||node)))||Number(integerValue(nodeValue(st,fields[0]||node)))!==count)
       add('reply_count','回复数与实际 '+count+' 条回帖不一致',node,{page,fieldName:def.replyCountField});
     }
    }
@@ -400,14 +407,30 @@
  // Serialize text nodes from the immutable static template. Dynamic text is
  // escaped exactly once; the only attribute binding is the validated percent.
  // The result still enters the existing StoryDisplay sanitizer and CSS scope.
- function textTemplate(html,values,percent){
+ function textTemplate(html,values,percents={}){
   let pieces=templates.get(html);
   if(!pieces){pieces=html.match(/<[^>]*>|[^<]+|</g)||[];templates.set(html,pieces);while(templates.size>192)templates.delete(templates.keys().next().value);}
   return pieces.map(piece=>{
-   if(piece.startsWith('<'))return /\$\d+/.test(piece)?piece.replace(/\sstyle="width:\$1%;--value:\$1%;"/,percent===null?'':' style="width:'+percent+'%;--value:'+percent+'%;"'):piece;
+   if(piece.startsWith('<'))return /\$\d+/.test(piece)?piece.replace(/\sstyle="width:\$(\d+)%;--value:\$\1%;"/,(_,slot)=>{const percent=percents[slot];return percent==null?'':' style="width:'+percent+'%;--value:'+percent+'%;"';}):piece;
    return piece.replace(/\$(\d+)/g,(_,index)=>esc(values[Number(index)-1]??''));
   }).join('');
  }
+ function replyCountInfo(st,node){
+  const def=definition(st,node),recordPaths=(def.children||[]).filter(c=>st.schema.definitions[c.path]?.kind==='record').map(c=>c.path);
+  let paths=null,source='';
+  if(def.replyItemPaths!==undefined){paths=new Set(def.replyItemPaths);source='paths';}
+  else if(def.replyItemTags!==undefined){const tags=new Set(def.replyItemTags.map(String));paths=new Set(recordPaths.filter(path=>tags.has(st.schema.definitions[path].tag)));source='tags';}
+  else{
+   const semanticTags=new Set(['回帖','reply']);
+   const aliasTargets=new Set(Object.entries(def.aliases||{}).filter(([alias])=>semanticTags.has(String(alias).toLowerCase())||alias==='回帖').map(([,target])=>target));
+   const proven=recordPaths.filter(path=>{const tag=st.schema.definitions[path].tag;return semanticTags.has(tag.toLowerCase())||aliasTargets.has(tag);});
+   if(proven.length){paths=new Set(proven);source='semantic';}
+   else if(recordPaths.length<=1){paths=new Set(recordPaths);source='legacy_single_record';}
+   else return {count:null,paths:new Set(),source:'ambiguous',ambiguous:true};
+  }
+  return {count:receivedChildren(st,node).filter(child=>paths.has(child.path)).length,paths,source,ambiguous:false};
+ }
+ function replyCount(st,node){return replyCountInfo(st,node).count;}
  function receivedChildren(st,node){return node.children.filter(child=>child.rawStart<st.raw.length&&(child.innerStart===undefined||child.innerStart<=st.raw.length));}
  function renderNode(st,node){
   if(node.rawStart>=st.raw.length||node.innerStart>st.raw.length)return '';
@@ -422,17 +445,19 @@
   }
   else if(def.kind==='container'){
    let open=def.openHtml||'';
-   if(def.replyCountField)open=open.replace('展开楼内回复','展开楼内回复 · '+children.filter(c=>c.tag==='回帖').length+'条');
+   if(def.replyCountField){const count=replyCount(st,node);if(count!=null)open=open.replace(/(<summary\b[^>]*>)([\s\S]*?)(<\/summary>)/i,(_,start,label,end)=>start+label+' · '+count+'条'+end);}
    html=open+children.filter(c=>c.kind!=='field'&&(c.kind!=='text'||!structuralText(st,node,c.rawStart,c.rawEnd))).map(c=>renderNode(st,c)).join('')+(def.closeHtml||'');
   }else{
    const seen=children.filter(c=>c.kind==='field'),names=new Set(seen.map(c=>c.tag));
    const variant=def.templates.slice().sort((a,b)=>b.fields.length-a.fields.length).find(t=>t.fields.every(f=>names.has(f)))||def.templates[0];
    const merged=new Set();
    const values=def.fields.length?variant.fields.map(name=>{const first=seen.find(c=>c.tag===name);if(!first)return complete&&def.structuralSeparators&&def.fieldRules?.[name]?.required?'〔缺少：'+name+'〕':'';const fields=[first];merged.add(first);if(def.mergeAdjacentFields?.includes(name)){for(let i=children.indexOf(first)+1;i<children.length;i++){const next=children[i];if(next.kind==='text'&&structuralText(st,node,next.rawStart,next.rawEnd))continue;if(next.kind!=='field'||next.tag!==name)break;fields.push(next);merged.add(next);}}return fields.map(field=>nodeValue(st,field)).join(' / ');}):[nodeValue(st,node)];
-   const percentIndex=variant.fields.indexOf('数值');
-   const amount=def.fieldRules?.数值?.type==='percent'?percentValue(values[percentIndex]):null;
-   if(amount!==null&&/^\d{1,3}$/.test(amount)&&Number(amount)<=100)values[percentIndex]=amount;
-   html=textTemplate(variant.html,values,amount!==null&&/^\d{1,3}$/.test(amount)&&Number(amount)<=100?Number(amount):null);
+   const percents={};
+   for(const [index,name]of variant.fields.entries())if(def.fieldRules?.[name]?.type==='percent'){
+    const amount=percentValue(values[index]),valid=/^\d{1,3}$/.test(amount)&&Number(amount)<=100;
+    percents[index+1]=valid?Number(amount):null;if(valid)values[index]=amount;
+   }
+   html=textTemplate(variant.html,values,percents);
    // Preserve duplicate/unknown input alongside its own record, never put it in a different field.
    if(complete&&def.structuralSeparators)for(const name of def.fields)if(def.fieldRules?.[name]?.required&&!names.has(name)&&!variant.fields.includes(name))html+='<div>〔缺少：'+esc(name)+'〕</div>';
    for(const child of seen)if(!merged.has(child))html+='<div>'+esc(child.tag)+'：'+esc(nodeValue(st,child))+'</div>';
@@ -457,7 +482,7 @@
    if(node.rawStart>=st.raw.length||node.innerStart>st.raw.length||node.kind==='field')return;
    const def=definition(st,node),id=node.stableId||schema.id+':text:'+node.rawStart;
    if(def?.kind==='container'&&!(node.localOwner&&node.path==='/'+node.localOwner&&(!confirmedLocal(node)||node.rawEnd>st.raw.length))){
-    const count=def.replyCountField?receivedChildren(st,node).filter(c=>c.tag==='回帖').length:null;
+    const count=def.replyCountField?replyCount(st,node):null;
     let unit=node.projected;
     if(!unit){unit={id,parent,container:true,html:(def.openHtml||'')+'<!--mima-protocol-slot-->'+(def.closeHtml||'')};node.projected=unit;}
     units.push({...unit,count});for(const child of receivedChildren(st,node))if(child.kind!=='text'||!structuralText(st,node,child.rawStart,child.rawEnd))visit(child,id);
@@ -487,7 +512,7 @@
   if(!result.recordRows.length&&!result.containers.length&&!roots.some(n=>schema.rootOrder.includes(n.tag)||localRoot(schema,n.tag)))return {...result,text:String(raw)};
   const text=['【正文】\n'+result.narrative];
   for(const page of result.pages)text.push('【'+page.tag+'】\n'+page.records.map(row=>'['+category(row.path)+'] '+row.tag+'：'+row.fields.map((f,i)=>'['+category(row.path+'/'+(f.name||row.labels[i]||''))+'] '+(row.labels[i]||f.name)+'：'+f.text).join(' ｜ ')).join('\n'));
-  for(const page of result.pages)for(const field of page.extraFields||[])text.push('['+category(field.path)+'] '+field.path+' / '+field.name+'：'+field.text+'（实际 '+field.actualCount+' 条回帖）');
+  for(const page of result.pages)for(const field of page.extraFields||[])text.push('['+category(field.path)+'] '+field.path+' / '+field.name+'：'+field.text+(field.actualCount==null?'（旧协议未声明可计数回复类型）':'（实际 '+field.actualCount+' 条回帖）'));
   if(!result.ok||result.localIssues.length)text.push('【保留原文 · 格式待核实】\n'+String(raw));
   return {...result,text:text.join('\n\n')};
  }

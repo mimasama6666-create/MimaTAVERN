@@ -1,0 +1,1504 @@
+{
+  "version": 2,
+  "scope": "Reviewed repository and release files only; never browser data or user imports",
+  "entries": {
+    ".github/workflows/license-integrity.yml": {
+      "kind": "release-tooling",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "2de3f958b3bf037295bf45271c70a15504ea9c99e74c79026520682bf7ee5964"
+    },
+    ".nojekyll": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "AGENTS.md": {
+      "kind": "release-tooling",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "241a71ab0b7c73b0ef3959952af00682086b01c12f9a82d73c3a83c423b7da7f"
+    },
+    "LICENSE": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "50073ec82e788af2d62bdc79f814ad3033110affd9fc53255e30ec9662a49e37"
+    },
+    "LICENSE-CHANGELOG.md": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "38bf698e009b58c35ff6cb711e0a59a9a78acaf0673b00be4cf9a6cb2a263d67"
+    },
+    "README.md": {
+      "kind": "application-source",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "b6cdf8499b00b6bb6a58a2f077d005a1c02753823f77c2deb77d2a58f3ac5ac1"
+    },
+    "SECURITY-AND-LICENSES.md": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "3c8cabaa48272b5c0b9947896d7bdde7b5afe592092bb7ac9314376f8549b962"
+    },
+    "app.js": {
+      "kind": "application-source",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "e1e994c99633d241467f1f1b8944dec9827ad64321df9313afe3a9aa5624ab22"
+    },
+    "apple-touch-icon.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "98cbd2af2185a4dffbb1bddd3891bd55b607d28787d516192b47bab25318eb48"
+    },
+    "assets/mima-gothic-appearance.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "dcfcc2c08daecdce0ea2dcd7531e602d1ebcdfd24799d72509c259dabc600b22"
+    },
+    "assets/mima-gothic-archive.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "7017d62cd946ac45110e35f67641b0b13c1e86b0af30c6a79f168dbe7ba3c09d"
+    },
+    "assets/mima-gothic-archive.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "958796645cc5668f2224ed2f0fe96c9e46af58ee1966ac769dccfe4d4583f5f5"
+    },
+    "assets/mima-gothic-backup.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "4daec3853d8ee8d5c606dcabb83b1f9fa96a03e82040f003678119804060059b"
+    },
+    "assets/mima-gothic-backup.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "0bbc8ca35f05769bee3f4cd7c15a3ad50d4656661a5e98f7c0f4a3d2ce50a573"
+    },
+    "assets/mima-gothic-chat.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "8bdde18724a1879e0f6825a5c3de65ab47bc4a51eb68166a3d29621a89fae6e8"
+    },
+    "assets/mima-gothic-compose.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "08b216aad9a3181b6e49ef45bf2358e216b7847eccdbd12a22613e45fd4e2346"
+    },
+    "assets/mima-gothic-compose.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "a776651c5d447510c7e4066eb5970938eee4e608759a4e3c3df7f6b74b3dd910"
+    },
+    "assets/mima-gothic-connection.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "5d70de3bc49046b934a2785d028f887e9ffb0648c261063d5517b8e2c0091d3a"
+    },
+    "assets/mima-gothic-director.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "8ef3c6425150562d44d411d5e9f0c650d7e4d5e67c050441d59e127446298972"
+    },
+    "assets/mima-gothic-director.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "aa9ce4ad298d1d9d5390d2d41f3fe611e0e346392cfcd8e72512b2b60de6e58e"
+    },
+    "assets/mima-gothic-guide.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "bc59247996ec576cfea28575e0c063bc344da3c456d2414bc37e9dfd9ed38c54"
+    },
+    "assets/mima-gothic-guide.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "62588cac97a352402c467e946d811ec2729f5b4709285163baf67f8ab2461502"
+    },
+    "assets/mima-gothic-heart.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "09e9e69a6d1498d80959a9116f471c1d4864fbc41cbf80c40822926b9ce5d65d"
+    },
+    "assets/mima-gothic-memory.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "dc0a3fc152dc8f63c439cd858c8e45851390c8c2f23652057fa7696de2320b7f"
+    },
+    "assets/mima-gothic-memory.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "98f0d49cf6a7b3708de45323c152a94ee895e5df4aa5f69ef84c304de6c3b573"
+    },
+    "assets/mima-gothic-preset.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "70d3c79b77f6927dd5ea7196bf63fecb0d213bb1e71a78d9916dede8fa74baab"
+    },
+    "assets/mima-gothic-preset.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ea3fe6cce091056f45af9a1399100e78ac5bb81dac29de01d2ad7bf8a3d137dc"
+    },
+    "assets/mima-gothic-regex.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "775bb58eaa5c46e43518ec21a9a7f5cf49d2d1392b44832baf564ced2eba5071"
+    },
+    "assets/mima-gothic-regex.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "b870a13675799c0c52a210c06fc25f6b47ce25d63dc4f90e13a4b1704fa707d8"
+    },
+    "assets/mima-gothic-settings.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "6406c3c058df30aa9c82263310383db85a2748b222e975e7dfaa1876a679a200"
+    },
+    "assets/mima-gothic-settings.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "83c3e8952b50166206627009cce3003df7ed96f24a2e2caf127bd163a752a83c"
+    },
+    "assets/mima-gothic-template.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "f32e35aa08a5a130e81b825d8bc8ae5c68e90d3c8a38932c79583c0864de8a50"
+    },
+    "assets/mima-gothic-template.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "82922580eb7ed284c808a8cb4eba6162385b4ab3a9b4db4e955a3f39c5a26d53"
+    },
+    "assets/mima-gothic-theater.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "1a12893d73d4d5c6226c6e5e65c1808d66380d7dbd972a1dd1be0116bec1f97b"
+    },
+    "assets/mima-gothic-theater.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "d81cf0ac404e748df50be27ace42befbb6564eaf39b6aff2f06d6936b328444d"
+    },
+    "assets/mima-gothic-treasure.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "8ec7876169af41cf5b20b77facd791b16f094812a5fa54890dcc510541d6a70c"
+    },
+    "assets/mima-gothic-worldbook.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ad3400d8e77e60ce8fb19abec1d55f2bada32dfc8d23c1fc4957274f311777a4"
+    },
+    "assets/mima-gothic-worldbook.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "7ca4fee69370642b8140031b6c00d9b749397e0fce8c209fbda8dd2eaa31b896"
+    },
+    "assets/motion/feather.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "a68279d15f477af6f64b6b1c801965dbb02ddd82f0eb63216e0542f416559564"
+    },
+    "assets/motion/heart.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "14163ae2305a755d78a2ca309a0d98dd33a9e0e23da1d1db9236e2cd3a7bdfba"
+    },
+    "assets/motion/star.svg": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "f46bc4803fba2b964a0f9c700834c6de5df7875d60e96611b0380f87e295394e"
+    },
+    "assets/oss-ui/ATTRIBUTION.txt": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "254c51a55bd7abd54691450b1b73447f187de9bc3d7fbd066a30e219b57b0522"
+    },
+    "assets/oss-ui/FONT_AWESOME_FREE_LICENSE.txt": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "9b914eae88817d63b576eab5aafde7068c7a1abae125d7cdfb034f1da43a9afc"
+    },
+    "assets/oss-ui/bolt.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "c23816fcca202a690a4b6fdcc4f807965b2697dafdd2d3b67e0696cff250b774"
+    },
+    "assets/oss-ui/brain.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "7c112f80e87b3d3c1d08b6e722d96cd633e047513ee91df344409f35c69e7333"
+    },
+    "assets/oss-ui/broom.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "6127c2839fb08aaf02466eedb1224d3f0fcea2cdee30c842d2e7851a50bd2aff"
+    },
+    "assets/oss-ui/cards.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "2258d9c85ad933a36f5c2c8ffe3674b16446294c6bb4b83b7b98c7fece601ad3"
+    },
+    "assets/oss-ui/envelope.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "85bf5357eec78154ba956e4e2d29a0dfdba71fe4c2a4916e5cd39e54baf0c23a"
+    },
+    "assets/oss-ui/flask.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "d1918885a39ef26750b7ccadd10475f2628eef9b6adcbea25a341a5c219dd676"
+    },
+    "assets/oss-ui/flower.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "f4af6f3beca89b8284b37549b625c1fdb391d7ee77d084d71022b5b744414d3f"
+    },
+    "assets/oss-ui/gem.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "8a75d7859eccf6300c783d5a6d6ceadb991c83d79d5665b1faa3700e4f56cd37"
+    },
+    "assets/oss-ui/globe.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "c93125b4a491db6105df4dfc34127a54dba390fc36ee44a5096ea20b05163704"
+    },
+    "assets/oss-ui/music.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "0eecada89bfb642390282c2fb62b4dd5f9178dd15b71b8ec0ea6034a1f792037"
+    },
+    "assets/oss-ui/palette.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "d079dbbce8d282b2476acdccdb2106b8d6784edb51739e9767710cc1324a1e9f"
+    },
+    "assets/oss-ui/paw.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "b4bc8b217251c95e2dcfac0a2d436cf833a914761157f0f34b6544dc9822490e"
+    },
+    "assets/oss-ui/phone.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "75fd04d30512e2bbba34de35fe1601ac9b452004757825258a82200d139c7cdf"
+    },
+    "assets/oss-ui/planet.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "d8d179ea4d5f4f5dd536ccc08bad4d9c8f8d6e53f3f8932e14d566ae0e2c0491"
+    },
+    "assets/oss-ui/plug.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "4e3a226313852834261c991e06716ac86e6808d362c36f10ac84abf526fed6b1"
+    },
+    "assets/oss-ui/receipt.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "4ec9ee62f12f0b238a8a67dd6e9d5d0fdcb143c92d6a3fba636762c4426dbffe"
+    },
+    "assets/oss-ui/sound.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "0eecada89bfb642390282c2fb62b4dd5f9178dd15b71b8ec0ea6034a1f792037"
+    },
+    "assets/oss-ui/star.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "dd03c38aa206a3ea6e89116a310b16d6e0f7b7895cd0a5e92a5db1d5648349ed"
+    },
+    "assets/oss-ui/wine.svg": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "eab5e7e17bf130b4997906b73723650d4fed5bd4cbbb1e5e6dacb9101dc9a1e6"
+    },
+    "assistant-studio.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "bbbf609f384ecd5c65347e5a502d050df0b63ca65e468de064b753f87f65d953"
+    },
+    "atelier/atelier-core.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "fdae8c5dcefeb335b7099eb45e7e7a1b07c8429986df84eb68be0218db4f8734"
+    },
+    "atelier/atelier-ui.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "2a7c69b5bd99db7ce44d678fa18d59d4332064807db4d3c94c594af00effe256"
+    },
+    "atelier/atelier-ui.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "7b0f50d092c58fbb4963d3f2eaf918e192d51a30b2d6d326b2a20240d14ee49e"
+    },
+    "atelier/atlas-adapter.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "067d1609fbc403800c1ae5675d523c9c17e376a8e91119205f290df243dff668"
+    },
+    "atelier/atlas-catalog.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "2620c3224c3498146fdbe1ac73a4eb7300d40e471aace43522e91936f089e98f"
+    },
+    "author-frame.html": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "8ebfe3db433329bd982a5c031cb5e3c8bbdac284cc015e3014ef844b492c8223"
+    },
+    "backup-volumes.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "18bd531908a6fadc302b38a88736349858bb94640b6cece61f37e6041fe91615"
+    },
+    "chat-wallpaper.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "7ab131981fdefd5ccbb955c01ba69c38fef16ad771121f6327fc41b9f126533f"
+    },
+    "chat-wallpaper.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "e81f2c84bb809e3636e1bea61b525ccddbd3b1c231c1586371cbf8706d8db3b6"
+    },
+    "cloud-backup-core.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "cefc826a84ea6a241621bc0e555e827eeec64b9fd8e5f0d8a653a77082ac72d4"
+    },
+    "cloud-backup-crypto.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "d5804d8b281c6bce8333f0ad3c482b3f7b01c8448f7a6482f44e3d38fd43b94a"
+    },
+    "cloud-backup-targets.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "5d15e50fab04778c06a35c05ad300b92dd4dd62fbe7c4be623eca8f8e97c9451"
+    },
+    "cloud-backup-ui.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "f81f14dfcd8c31890b3dc5938b515f820378c0f8b5fff63967beb42fa99faa98"
+    },
+    "cloud-backup.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "803f0029baffc71c323e058b34b1690271043cd478f76c6afd827f883dfa3c64"
+    },
+    "compat-author-contract.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "001416739c83f9f650e89b6763acb87a12ff711abf3d45db34c28030f6f4ca2a"
+    },
+    "compat-author-host.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "217635f4560a5f9992987ded41632619873e98d56fd51c5c2d0d4a431e055034"
+    },
+    "compat-author-libraries.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "62e07cf471f750ac04d65f0faefd51222800bf6f186df847bab1b51ce09093e6"
+    },
+    "compat-author-prompt.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "64355411e1765bc834c489ee2ad743a6f9b56a5b16912094dac68ac21eb9f740"
+    },
+    "compat-author-store.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "15b2dde7604abd58e73e437cf164532ed3d40cf88a646012fdd16ddf85d072d4"
+    },
+    "compat-author-ui.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "8ab1add7dcf35fdcab0492f5c99286db4546e6fbd202fa5f4a4ad9f5bd7c4eb7"
+    },
+    "compat-import.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "9ac6c0378e486280800fb9543e7787efe99d519fdbc4a3dfcdd22065414b9dde"
+    },
+    "compat-live-sync.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "d0f0223a93efedcf4878a85553295ad1b08ba4c73b554f05eccf2fd79e486c64"
+    },
+    "compat-markdown.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "1532bb8826f52d67dbbfd07df3775e1333d4932810e6e0c310818a296c1347e4"
+    },
+    "compat-mvu-template.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "f645ea3afad15ac9c1520fa943b028239c0353a8cec9a18dd25095e70a4efea7"
+    },
+    "compat-mvu.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "c4445257456ada48a96958ffeff144f9b9d646a15a83a5ab47239329fbc8a872"
+    },
+    "compat-native-ui.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "062df190fd86db0633f09ae878b668c5cff32ac11a322877d106bf027075d22b"
+    },
+    "compat-onboarding.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "5bbf9ca762474a43429c57cdf2f9c2766d2c77ecfdcff7b57a3497ad2c47753e"
+    },
+    "compat-plugins.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "d3dc8f12be3fc1399ee0a950117b353f27108f6560bcafc0ee7ed4409b8e89a2"
+    },
+    "compat-quick-reply.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "d18defc5504cc6596489cda9554dd69a755646d3ae45567a34008ed7bf6cbffa"
+    },
+    "compat-regex-isolation.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "62ed5696049a3a2b0f899ed6e8e3d645f8fd0a7583af5ac00121aec66903bfe1"
+    },
+    "compat-regex-ui.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "1952d075aa6e93b3623424a1c86368c91a7a8490cfcca410e3fd2cbc239af954"
+    },
+    "compat-regex-worker.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "3412d94c354dad3c2f8f226afd28bdb29b6b0d8e7f8b675bb6cfe0b1905a4abd"
+    },
+    "compat-runtime.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "10928417920e83fe8811a1873cf0d813278697308c7060ca2e67084ae9778a2f"
+    },
+    "compat-safe-html.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "93780572cf9dccde6f8abde8b975c925d8530ffd8cb10a19991e7d00f629d108"
+    },
+    "compat-store.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "068aee738a6d8d944593560c6a89f8784a53d826dd558f8a526952f7d5183986"
+    },
+    "compat-stscript.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "a62aa3b7e5a0026555d0e98232c4b4a3a4408c8892c4b7c024332018d77feff2"
+    },
+    "compat-style.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "844490b3df9502359f74c8faa6c121f0552f11340aaad060adec101a9aa21a65"
+    },
+    "compat-ui.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "1ca765f2c08c8404c96f9a274e75ec6df89cb779333ea2e016afbb1fcc9017b4"
+    },
+    "compat-worldinfo-isolation.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ce4ee72ed266a891d8d281a84299e7c6ecebd08e3bc7f21c24873155513ed7f1"
+    },
+    "compat-worldinfo-worker.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "bf1e2fa28a4651ddfd6cf2b5d2587f1e64573019568042ea6e7242fee98b2c88"
+    },
+    "css-resources.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "75057808c389800e2ee6bb8bd6e6a66c0d6eec4dae8566715c9f1e2aab17ae81"
+    },
+    "diagnostic-journal.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "4ee75b0bee455ea65a8cc7b6886a420ed92230b889e67f3d56446b2c583850b5"
+    },
+    "display-contract.js": {
+      "kind": "application-source",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "9ba5c00127ac61fd366d482bbaa82d6589b7fc25223bacd752e37f15229abe22"
+    },
+    "favicon-32x32.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "dfa5993ddae5c80c262074aede01d9554fcdc6e81ec929f66f711b63ef61296b"
+    },
+    "favicon.ico": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "562a8c7e69235ba49d64b586f8d5afd41c774964aa07284a97762b4776d00fd3"
+    },
+    "font-backup-volume.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "e010e63bbbcae34054da699d36073f9e49d4fa9c9fd76009508eb9ea9715528c"
+    },
+    "font-collection.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "3580b667a2d616c352c64cb20bb4746d382cf7893b99d05a1a635c7ae0b9ad25"
+    },
+    "font-inspector.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "19fa0219e7df75d0caf5971a161c7ea6e9507f7e3a97f4c172d2a859b106f790"
+    },
+    "font-manager.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "4139bceaade2a3c38232998cba9db7beb76d0c52b922abe368ddac47354d91db"
+    },
+    "guide.html": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "5ad696929e5f6ca0354c8ceb6dbd70a38f46eed70959463c65bbfecc44487715"
+    },
+    "history-html-projection.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "0c95af5ce04d7387de019b7e026c84e36da4bfd5fabfd0f14d25b7b211464386"
+    },
+    "history-navigator.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "160fe2e80738459dad2f1ee8661cd61c14174b544bb93c19ec4d1549a6725ffa"
+    },
+    "history-navigator.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ff975cf21074df2662b9a6eb551c33363468ab4f5d4269fa793b7e8514eb6dcc"
+    },
+    "history-search.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "be74b1340cec7b39e26fb8aa73f61e48bbe32c8df1f565456f5dd9b6b8b558d4"
+    },
+    "html-structure-contract.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "8b02a6405943fae4c87a37ec9fdda21ca8b22a10cb6a4bcafd9f29d01f6ea6c9"
+    },
+    "icon-192.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "5863fa53ab8fa42b920a2b07ef00dd19cb8253387f70bed07c4b663bd1a53c2c"
+    },
+    "icon-512.png": {
+      "kind": "product-asset",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Existing general application icon, decoration or font",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "135c8df88e664a1a2f33b8d14edb6184935e3e6310672ea007b9f27cd33cc4e5"
+    },
+    "index.html": {
+      "kind": "application-source",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "7026f5b491381f9d26fea2b278b1e48264e0c5e7417918b9ccb957625abab7a9"
+    },
+    "license-policy.json": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "292a3d73b747d83d90d3ae3bf07b614ad0aa4b88f204e10be926a466164fcfe5"
+    },
+    "license-view.html": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "682b3419585e21e1bbda6dc571e83deda8c6aae41007b8615f6e47d3f2a7098a"
+    },
+    "licenses/STYLEKIT-MIT.txt": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "dcd1e458e3d212d23f54c63dddf91dee8c1b09339f60c44afedf3be1e078c828"
+    },
+    "local-store.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "a98d762e4f4c0c1fe92b860478c92f3ba140d65555643bdcb8f93b8e620911f2"
+    },
+    "memory-worldbook-refs.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "dbdc86ed9c51dd8c4447237bb64d36c5487dd525c87950973866bebbe0bec1da"
+    },
+    "mima-file-export.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "4acd0e75062678a5521b4f162ecf538598f2cf114365b4f36a33b4683a2c30f8"
+    },
+    "mima-interaction.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "e53f6f5cae454dd7a2954b194b15b4cb7f4e4d0e6177d903c6e16b59d9fcf3de"
+    },
+    "mima-interaction.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "2cfd2115cb0c762d4fbea922da7c895cc30d9dabb24b5963937d771a12cc8dd0"
+    },
+    "native-history-window.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "c64d273d3c27f2afd84aefd935c0a2693b1830a6fe7dca22dc7ca4ef6ccc1d87"
+    },
+    "novel-engine.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "df7854335f19c4991e0ae946250a17d9d7b79989a6db4e4e67faf3d07b18874f"
+    },
+    "novel-memory.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "fc4f871845f35a44e75045ee321d72acd7aafbaa622df548d13abd4187d2aca3"
+    },
+    "novel-prompt-assembler.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "02c286e52c3d6035fb457905350852fdd1946096eb5930e264c62db69b340716"
+    },
+    "novel-studio.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "676abaf7bd75f2af1ec00bb85e4f8f2ff86edb8cc3b58853fbac64a575e9d79a"
+    },
+    "performance-diagnostics.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "a997fbbf59fc8168f1daba2d59bd1a49864cb9da80a05e770f8fa4e9665a692d"
+    },
+    "persona-macro-resolver.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "bdda0c2e71022a4fced86695c2a68b622da8ebb000c12772b8310771db0f600f"
+    },
+    "phone/phone-backup.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ec9ef68da08812e2b30ab35d1dd35fea8eea4ddee39f6ee2085235fc9581097e"
+    },
+    "phone/phone-domain.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "94033f5236797725796e5f94038a26341e6f1b38646f461390244e9b77734f76"
+    },
+    "phone/phone-media.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "487a3bcde29d962f68ef2d08761d2ea7820987a7a6896dea60dea2aa998e3c22"
+    },
+    "phone/phone-model.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "2dba62769cdabf6f27e7e6eac95952cd3558c03c7885cc6ea34c603c422dfa49"
+    },
+    "phone/phone-resources.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ee40265ce14fc345e86104ecc851d4a1a7567b96714820013817afd5564de42f"
+    },
+    "phone/phone-shell.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "8e0e2271dd412e7f0473ff4afd8426039f944ea8e556177c608a92780ff6414b"
+    },
+    "phone/phone-shell.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "0e62d9a4ad79675a4bfe33d2070ef6fc678ea142cf696dbeedbd8be87e534820"
+    },
+    "phone/phone-store.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "44f3c7b100bf7c68b376b203e2e79b6d232f0d95573d25d121638bc274649532"
+    },
+    "phone/phone-worldbook-worker.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "49669cd88600a32b1ffa145a2d8e81c119b06bbc9251e3c054e7f9e542b9e177"
+    },
+    "plugin-frame-controller.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ef2615a3bd7e8608b3054e52feb36bc63367d8c73f96482c339c7bf249ea5d13"
+    },
+    "plugin-frame.html": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "cb50ac8c9cdeae694168d7cbdf2368eec4b4adacd247708dca6e945fd89818cb"
+    },
+    "plugin-frame.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ef2615a3bd7e8608b3054e52feb36bc63367d8c73f96482c339c7bf249ea5d13"
+    },
+    "plugin-visual-frame.html": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "499331ff3cf170c47a85e0b9de21ce01fcc061e42539fbfb774a4ff1c729c571"
+    },
+    "plugin-worker.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "4ce8dcc2be2feca4ad7c3601cecfc07ccade7051af2073d8f617b03b2fd48c4f"
+    },
+    "png-card-import.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "e5ca711947d8daa16c153425cbd5620a3f706cd0270b7ce22009c4b3095e229b"
+    },
+    "png-resource-inspector.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "5fd3584ce870abf972a75e5e304b418ce53d7c3beeb6418a2ed823edf729b27e"
+    },
+    "protocols/example-local.json": {
+      "kind": "public-example",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Owner-approved neutral local-tag example; no private story or persona",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "3a3ee1e5c04374932de01f8512746caa0aa005b7d7db71eebf8f05a703a185c5"
+    },
+    "random-id.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "83f968a9d286da615472659b8709e709d27d9e3a21d98cc3dbcd6af543aec788"
+    },
+    "regex-editor.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ef71f0931061ed32926a3d29bd57562ffade9c7e7b538dff927434ce364aa1fd"
+    },
+    "regex-engine.js": {
+      "kind": "application-source",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "4e9558acb8f625f7f9eee1a711093838e8e32b8ab4f56e4c265dc756ced5a5db"
+    },
+    "regex-native-worker.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "a5ae177dbef444f0f346c015710ccf06f0f7102c11314d31049cce3381f3ba61"
+    },
+    "release.json": {
+      "kind": "application-source",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "def589cfa60a280bb08864748920442942dc20547ca236151357cc4039f85e4d"
+    },
+    "request-hash-worker.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "555981ef23d02e2dca6c57b7417dd36bcdc548a2c3a9cd62c86e4a32cd506232"
+    },
+    "request-hash.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ed9ce223ba5069acf9393cea7b36cac7173344629d3868f9a683358226e85167"
+    },
+    "scripts/license-contract.mjs": {
+      "kind": "release-tooling",
+      "origin": "Owner-requested R49 audit rework of the R48 general application",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Current owner instruction: repair R48 independent audit P1-01..03 and P2-01 without unrelated changes",
+      "sha256": "bb5daff80d03de5cacfbdaa8854dec177784394e044f949896625af30901ca78"
+    },
+    "scripts/package-release.mjs": {
+      "kind": "release-tooling",
+      "origin": "Owner-requested R49 audit rework of the R48 general application",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Current owner instruction: repair R48 independent audit P1-01..03 and P2-01 without unrelated changes",
+      "sha256": "0750bda84678fe56802fe0d619015068e415941abfa25de94bc1da90548f2b38"
+    },
+    "scripts/package-repository.mjs": {
+      "kind": "release-tooling",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "cb4b8ad411e38c54520699339bd2fce651c14668611fac889d2979f90b4c4e5a"
+    },
+    "scripts/release-files.json": {
+      "kind": "release-tooling",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "471b0291ae05aae31375469c1403db4a14a421d37de7925b351eaec72e81a6b7"
+    },
+    "scripts/render-license.mjs": {
+      "kind": "release-tooling",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "d9329a2611b1e53228a07a4f4a89c815947c25096d81cf183cbbfb16c84bfda2"
+    },
+    "scripts/repository-files.json": {
+      "kind": "release-tooling",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "3d196f8c2118caa79f0cd82089a28d9abbeb79c6c798ff53412a8e2923733d2e"
+    },
+    "scripts/verify-isolation.mjs": {
+      "kind": "release-tooling",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "f3f5858abd844af32e64da8e433babb9ec4110cd32d6839415e4c565104913fd"
+    },
+    "scripts/verify-license.mjs": {
+      "kind": "release-tooling",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "4d642fe6b036708df1bcc5e4312fe63aa1a049f47f852cf902b473b369a13d02"
+    },
+    "scripts/verify-release-archive.mjs": {
+      "kind": "release-tooling",
+      "origin": "Owner-requested R49 audit rework of the R48 general application",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Current owner instruction: repair R48 independent audit P1-01..03 and P2-01 without unrelated changes",
+      "sha256": "4a6002696b57ef03a133958a94085f199f16edaa5f5334ff2ca273901bfa47ba"
+    },
+    "scripts/verify-repository.mjs": {
+      "kind": "release-tooling",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "b3551d823e7347f0fc9b482243c56e63664575e7f8fc4f74b2c9fdf1ad57ff54"
+    },
+    "scripts/verify-resources.mjs": {
+      "kind": "release-tooling",
+      "origin": "Owner-requested R49 audit rework of the R48 general application",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Current owner instruction: repair R48 independent audit P1-01..03 and P2-01 without unrelated changes",
+      "sha256": "d2f4f261ee43c27e8e6f3386982dadfc4c8c0215ee0d17d271784908b1a5786f"
+    },
+    "scripts/zip-files.mjs": {
+      "kind": "release-tooling",
+      "origin": "Owner-requested R49 audit rework of the R48 general application",
+      "purpose": "Audited general-source release controls, inventory and provenance",
+      "approval": "Current owner instruction: repair R48 independent audit P1-01..03 and P2-01 without unrelated changes",
+      "sha256": "9cad8e23bd8bea8eb5c2156bc09f64001e31a0f3d1db36ef2270325094d54b73"
+    },
+    "settings-export-stream.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "6b8814e4446dd80a07132f60dd54602cf9223aa14ce21b0fb9b5cce4261f5ecb"
+    },
+    "settings-import-stream.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "032c2cceaa523ae1975882a9818b96ad7bfe55bbc056aaae4417c342a2793afa"
+    },
+    "sha256-browser.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "5611bf935598d53c6a3ad19ee97c28bb07e5e0ac4031dcd4b44010d2f27020cf"
+    },
+    "short-protocol.js": {
+      "kind": "application-source",
+      "origin": "Owner-requested R49 audit rework of the R48 general application",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Current owner instruction: repair R48 independent audit P1-01..03 and P2-01 without unrelated changes",
+      "sha256": "226fb476b7e7a1bb79d8f8beba497d744d9e9fa912faefa470ad2794ae4e875e"
+    },
+    "site.webmanifest": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "63a2ffb1172328f4fef0c267634322c746963dc2bad8f4d3467b319462ed75fc"
+    },
+    "standalone-core.js": {
+      "kind": "application-source",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "2eed34f54f452108e9fe756b643a1638678b68fb95ec06a628b1976cd3ad734f"
+    },
+    "story-display.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "5e1a64debb378bfa1a48ab152348dc24faa000486a03c387ecc0d1380e03d924"
+    },
+    "story-play-tools.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "b003320102bf190c54e5714ac5355efba1ae670f47667ae829e6dfaef0e2634f"
+    },
+    "story-play-tools.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "e2ed9a53c40decd98c051b690d490dc96407b6ef1fea7a38a1d55dc4f9983d15"
+    },
+    "story-protocol.js": {
+      "kind": "application-source",
+      "origin": "Owner-requested R49 audit rework of the R48 general application",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Current owner instruction: repair R48 independent audit P1-01..03 and P2-01 without unrelated changes",
+      "sha256": "2ae609bcf63dbf3f58aa20a88c0fcaec2d221ab5639ecefdbcfcc0497ab04b5d"
+    },
+    "story-theater-frame.html": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "b7e714690706742ce88f98012ed9f0b8a2ab0e26206e79af154e5c65a0ac4524"
+    },
+    "story-transcript-export.js": {
+      "kind": "application-source",
+      "origin": "Owner-requested R48 audit rework of the R47 general application",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
+      "sha256": "4550d3f9c039dfd9535d1cabaa06ce64331a450045b090774115b25a8c1a8e28"
+    },
+    "style.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "e9e043d5de1a0895b42338e848441a02ae508239f5ad39a496732f80c3a11afd"
+    },
+    "tavern-backup.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "b6cafc7c28c5e1446bcdad67069047e90d91f27360cc084721bd8f4c2f5004a3"
+    },
+    "theme-canvas.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "f9bdd2c36d2025374c523728e6882a84f4e7b97ce035a6785985d7f78e22e5a6"
+    },
+    "theme-engine.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "45517c79d14fe5683310dd21b1ed03cbe3f1c4030a4b26a275bbcf9fe91c004d"
+    },
+    "theme-skin.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "ac1405211649aba9e0e10bbe4effb9d9d90b04cfcdb680126349bbee3516e260"
+    },
+    "ui-density.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "92252da1a5c15888b689667fe4ed3f8494c9d3974f65c4c916f046288b230431"
+    },
+    "ui-drafts.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "505a22d0be1baf40a811cf8be67bcc01ae555fe1418d1c3dd86b7462f654f682"
+    },
+    "ui-icons.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "01d59363c211de64a7c6714807477723a7df3a144af51481b87826a890accc3b"
+    },
+    "ui-icons.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "edf5e6c0830c04fdd46a04607666420d8530311145bde356ef63918f66dff733"
+    },
+    "ui-layout.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "2ca1dac6c4df94a83540d646ee9128998d084a12dc5b162592e4a0ff540980a8"
+    },
+    "ui-upgrade.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "0cb4257c7c70029cc310a7bcb2af22843df8a293ae5b34bd1f22d8c9fdb2ddd8"
+    },
+    "ui-upgrade.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "00086d57ac474d0115c1fa9af9b8e487465ea780cd2a184321862e62ce42976c"
+    },
+    "user-input-semantic-parser.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "0163facb229a9864f3349ef5ae4a6d181fb1e41bab4522a7b409d9b4b2a3f538"
+    },
+    "ux-r6.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "15efa2d91e2227ac46ea0a2c8d9a1903b90cb884c6c2e94ab46ee7583b51e125"
+    },
+    "ux-r6.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "fddc77b2882b85a9098dfc782a4d3af62da66f08fd9267de9237630cb6961a19"
+    },
+    "ux-r7.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "0de0c200cb4049a0a1b307de9664ee0684d0d772142129dd1e73bf9945c4afd5"
+    },
+    "vendor/author-LICENSE-jquery.txt": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "efa33a4b7b8c44f85224b5c416adc14d08091fbfa9ed0ca9fda4ac123c9e4041"
+    },
+    "vendor/author-LICENSE-lodash.txt": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "6a6a2ccc514bc700f161025cde84de061c727378c21fd330c63038863ee7466f"
+    },
+    "vendor/author-LICENSE-vue.txt": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "2a618b9af7ad9abb6ce911ffa61052f90a8401655c623e9de552e809fa11753b"
+    },
+    "vendor/author-LICENSE-zod.txt": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "a159a31226ee8a2f68c26b3e4903dd4e7336900ea5426c6f5f5ff96bbe8701f9"
+    },
+    "vendor/author-libraries-data.js": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "833e539b712ac3d18dab9308e043af58d02b9f279688306fcce676b3f89e7430"
+    },
+    "vendor/entities-LICENSE.txt": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "cb992345949ccd6e8394b2cd6c465f7b897c864f845937dbf64e8997f389e164"
+    },
+    "vendor/html-parser-7.3.0.js": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "f4fec0458d00cf88aa6ebe5826f3a8917107440c1feb30045cd55d4e5d2e6941"
+    },
+    "vendor/marked-17.0.5.umd.js": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "0db7abc826b5ac76f6ed11951ae34074ba50438ce6ea8d52889203779e5cbbad"
+    },
+    "vendor/marked-LICENSE.md": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c"
+    },
+    "vendor/parse5-LICENSE.txt": {
+      "kind": "third-party",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "Runtime dependency or attribution; retain the existing third-party license notices",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "8c535800331e1e4439835555b3f9edc7fe9dee2fab0d8bbbd5a982e8b8343d4d"
+    },
+    "workspace-ui.css": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "50c85564ae4c84a046af4794b9b674a17f7dfcf006a9b23c9433f57609e9bed7"
+    },
+    "worldbook-match-worker.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "13f0aede3d1ccf31deb15ca562e72086614c4a4e53c194a1ae65b9a4fc7ad51c"
+    },
+    "worldbook-match.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "4b10b2279f02ffe1e3d8365e8c7bad5b19650fe48449242ce77adb7bf49766b5"
+    },
+    "writing-workspace.js": {
+      "kind": "application-source",
+      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "purpose": "General application runtime, metadata or licensing/documentation",
+      "approval": "Preserve existing general product files under the current owner request",
+      "sha256": "fc192d0085e9c6adf3208cc5543bbf879379be7fff05abb0bfdfa6582cc78a8d"
+    }
+  }
+}

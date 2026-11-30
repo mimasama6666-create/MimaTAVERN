@@ -31,8 +31,12 @@
   });
   if(value.terminal!==undefined&&(typeof value.terminal!=='string'||!value.terminal.trim()))
    throw error('E_COMPACT_CONTRACT_CONFIG','每轮结束标记需填写完整的外层结束行');
+  if(value.inputVariants!==undefined){
+   if(!value.inputVariants||typeof value.inputVariants!=='object'||Array.isArray(value.inputVariants))throw error('E_COMPACT_CONTRACT_CONFIG','编号简写需按栏目和记录声明');
+   for(const rows of Object.values(value.inputVariants)){if(!rows||typeof rows!=='object'||Array.isArray(rows))throw error('E_COMPACT_CONTRACT_CONFIG','编号简写栏目无效');for(const variants of Object.values(rows))MimaShortProtocol.verifyInputVariants(variants);}
+  }
   const result={version:2,sample:value.sample,requiredSelectors:value.requiredSelectors,fields,
-   ...(value.terminal?{terminal:value.terminal.trim()}:{})};
+   ...(value.terminal?{terminal:value.terminal.trim()}:{}),...(value.inputVariants?{inputVariants:JSON.parse(JSON.stringify(value.inputVariants))}:{})};
   parsed.set(value,result);parsed.set(result,result);
   return result;
  }

@@ -281,7 +281,7 @@
       id: s.id || makeId('sess'), recordRevision:Math.max(0,Number(s.recordRevision)||0), title: text(s.title || '未命名咪嘛宇宙'), createdAt,
       updatedAt: s.updatedAt || createdAt, mode: 'tavern', characterMode: 'tavern',
       loadedUserMaskId: s.loadedUserMaskId || null, loadedCharMaskId: s.loadedCharMaskId || null,
-      enabledPersonaSources: { sandalphonPersona: false, userPersona: false, telegramContext: false, longTermMemory: false, sandalphonState: false },
+      enabledPersonaSources: s.enabledPersonaSources&&typeof s.enabledPersonaSources==='object'&&!Array.isArray(s.enabledPersonaSources)?clone(s.enabledPersonaSources):{userPersona:false,longTermMemory:false},
       enabledContextSources: { storySummary: true, recentMessages: true, telegramContext: false, vectorMemory: false },
       worldbookIds: list(s.worldbookIds), presetIds: list(s.presetIds), theaterCardIds:list(s.theaterCardIds), openingId: s.openingId || null,
       canonLevel: s.canonLevel || 'alternate', status: s.status || 'active',
@@ -1049,7 +1049,7 @@
   }
   function sessionTitleCharacterName(body,stored){
     const mask=stored.masks.find(m=>m.id===body.loadedCharMaskId&&m.type==='character');
-    return String(mask?.name||(body.mode==='sandalphon'?'圣德芬':'新宇宙'));
+    return String(mask?.name||'新宇宙');
   }
   async function createSessionWithDeviceTitle(body={}){
     const commit=async()=>{
@@ -1351,7 +1351,7 @@
     binding.presetId='';return binding;
   }
   function numberedProtocolSchema(binding){
-    return MimaShortProtocol.templateSchema(binding.numberedSample||binding.preset?.content||binding.pack?.compactContract?.sample||'',{terminal:binding.terminal});
+    return MimaShortProtocol.templateSchema(binding.numberedSample||binding.preset?.content||binding.pack?.compactContract?.sample||'',{terminal:binding.terminal,inputVariants:binding.pack?.compactContract?.inputVariants||Object.fromEntries(Object.entries(binding.schema?.pages||{}).map(([tag,page])=>[tag,Object.fromEntries(page.records.filter(row=>row.inputVariants).map(row=>[row.id,row.inputVariants]))]))});
   }
   function activeDisplayContract(session){
     const binding=session?.promptSettings?.displayContract;
@@ -1390,6 +1390,11 @@
     if(ref&&!version)throw new ApiError('E_PROTOCOL_VERSION_MISSING','这条回复缺少原格式版本；原文仍可查看');
     return version;
   }
+  // Compare numbered grammar, not obsolete decoder hints carried by old
+  // immutable snapshots. Keep those bytes and their original digest intact.
+  function numberedSchemaShape(schema){
+    return {version:schema.version,terminal:schema.terminal,steps:schema.steps,pages:schema.pages};
+  }
   async function verifyProtocolDependencies(session){
     const dependencies=new Set();
     for(const row of session.displayProtocols){
@@ -1399,8 +1404,10 @@
         (value.preset!=null&&typeof value.preset.content!=='string')||!Array.isArray(value.pack?.rules)||typeof value.terminal!=='string'||
         'protocol_'+await exactDigest(value)!==row.id)
         throw new ApiError('E_PROTOCOL_VERSION_INVALID','存档中的短协议版本或内容校验不一致');
-      if(value.legacySemantic){if(value.version!==1||value.schema?.kind!=='semantic'||MimaRegexEngine.protocolDisplayPacks([value.pack],value.legacySemantic)[0]===value.pack||!value.schema.rootOrder.every(tag=>value.preset.content.includes('<'+tag+'>')))throw new ApiError('E_PROTOCOL_VERSION_INVALID','旧语义转换器的来源证明不一致');MimaStoryProtocol.verifyTemplates(value.schema);}
-      if(value.schema&&!value.legacySemantic&&JSON.stringify(value.version===3?MimaStoryProtocol.compose(value.pack.protocolResource.schema,arr(value.localPacks).map(p=>p.protocolResource.schema)):numberedProtocolSchema(value))!==JSON.stringify(value.schema))
+      // A restored snapshot is an explicit binding, not an automatically inferred
+      // candidate. Its complete content hash and pack/preset IDs were checked above.
+      if(value.legacySemantic){if(value.version!==1||value.schema?.kind!=='semantic'||(!MimaRegexEngine.compatibilityProof(value.pack,value.legacySemantic)&&value.pack.protocolRole!=='compatibility-decoder')||!value.schema.rootOrder.every(tag=>value.preset.content.includes('<'+tag+'>')))throw new ApiError('E_PROTOCOL_VERSION_INVALID','旧语义转换器的来源证明不一致');MimaStoryProtocol.verifyTemplates(value.schema);}
+      if(value.schema&&!value.legacySemantic&&JSON.stringify(value.version===3?MimaStoryProtocol.compose(value.pack.protocolResource.schema,arr(value.localPacks).map(p=>p.protocolResource.schema)):numberedSchemaShape(numberedProtocolSchema(value)))!==JSON.stringify(value.version===3?value.schema:numberedSchemaShape(value.schema)))
         throw new ApiError('E_PROTOCOL_VERSION_INVALID','存档中的栏位定义与配套预设不一致');
       if(((value.numbered===true||value.version===3||value.terminal&&!value.markerOnly)&&!value.schema)||MimaStoryDisplay.inspectPack(value.pack).problems.length)
         throw new ApiError('E_PROTOCOL_VERSION_INVALID','存档中的短协议缺少完整栏位或固定样式');

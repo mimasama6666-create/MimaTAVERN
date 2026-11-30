@@ -20,6 +20,10 @@
       }catch(_){return unknown();}
       return unknown();
     }
+    // Ordinary paragraph/inline formatting has no separate status region.
+    // Layout/status HTML still needs an explicit body slot or known framing.
+    const proseTags=new Set('p br b strong em i u s del ins span small sub sup q ruby rt rp code pre blockquote ul ol li a mark'.split(' '));
+    if(structure?.rawBalance(source).ok&&[...tree.querySelectorAll('*')].every(el=>proseTags.has(el.localName)))return {text:source};
     if(tree.querySelector('.mima-current')&&structure?.threePart(source).ok){
       const range=root.document.createRange(),out=root.document.createElement('template');
       range.setStartAfter(tree.querySelector('.mima-current'));range.setEndBefore(tree.querySelector('.mima-gaze'));

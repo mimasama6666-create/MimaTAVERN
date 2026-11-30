@@ -1,7 +1,7 @@
 /* On-demand, read-only SFNT/cmap/weight inspection. Never modifies or normalizes source font bytes. */
 window.MimaFontInspector = (() => {
   const samples = [
-    ['中文简体','咪嘛馆 中文简体 你好 天束影'],
+    ['中文简体','咪嘛馆 中文简体 你好 字体预览'],
     ['日本語','日本語 あいうえお カタカナ 漢字'],
     ['Latin','Aa 0123']
   ];
