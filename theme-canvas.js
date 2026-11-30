@@ -1,13 +1,13 @@
 /* The effective appearance owns the root canvas. Keyboard geometry has no lease. */
 (() => {'use strict';
- const root=document.documentElement,body=document.body,shell=body.querySelector(':scope > .app-shell');
+ const root=document.documentElement,body=document.body,shell=body.querySelector('#mima-app-viewport > .app-shell');
  const themeIds=new Set(['mima-global-css-style','mima-atelier-runtime-style']);
  const fields=['image','color','size','position','repeat','attachment','origin','clip','blend-mode'];
  const stats={syncs:0,styleReads:0,catalogBuilds:0,animationBuilds:0,geometryUpdates:0};let dirty=true,stylesDirty=true,frame=0,geometryFrame=0,backing=null,surface=null,grouped=false,lastPaint='';
  const dependencies={root:new Set(),body:new Set(),shell:new Set()},attributeDependencies=new Set(),variableDependencies=new Set();let broadClassDependency=false,paintSelectors=[],lastMatches='',colorDependency=false,probeHost=null,probeSelectors=[];
  const probeObserver=new ResizeObserver(()=>{if(matchesKey()!==lastMatches){dirty=true;schedule();}});
  const geometryOf=new WeakMap(),sheetCache=new WeakMap(),invalidSheets=new WeakSet();let cachedCss='';
- let restingBodyPaintFrame=null,shellViewportActive=root.clientWidth<900;
+ let shellViewportActive=root.clientWidth<=1024;
  const proxies=new Map();
  const ignoredClass=/^mima-(?:keyboard-|composer-keyboard$|viewport-zoomed$|settings-paint-guard$|editor-open$|atl-editing$)/;
  const styleOf=(el,pseudo)=>{stats.styleReads++;return getComputedStyle(el,pseudo);};
@@ -224,78 +224,25 @@
  function boxSize(css,node){const number=name=>parseFloat(css[name])||0;let width=parseFloat(css.width),height=parseFloat(css.height);if(css.boxSizing!=='border-box'){width+=number('paddingLeft')+number('paddingRight')+number('borderLeftWidth')+number('borderRightWidth');height+=number('paddingTop')+number('paddingBottom')+number('borderTopWidth')+number('borderBottomWidth');}return {width:Number.isFinite(width)?width:node.offsetWidth,height:Number.isFinite(height)?height:node.offsetHeight};}
  function zoomOf(node){if(Number(node.currentCSSZoom)>0)return Number(node.currentCSSZoom);let zoom=1;for(let p=node;p;p=p.parentElement)zoom*=parseFloat(getComputedStyle(p).zoom)||1;return zoom;}
  function frameFor(rect,size,linear){const corners=[[0,0],[size.width,0],[size.width,size.height],[0,size.height]].map(([x,y])=>new DOMPoint(x,y).matrixTransform(linear)),left=Math.min(...corners.map(p=>p.x)),top=Math.min(...corners.map(p=>p.y));return new DOMMatrix([linear.a,linear.b,linear.c,linear.d,rect.left-left,rect.top-top]);}
- // Map a native root background from its layout positioning area to the
- // visible shell frame. Keep the paint extending to the layout viewport's
- // lower edge (including the area underneath the native keyboard accessory).
- // Do not resize the document, remount the theme or change its authored CSS.
- let rootPaintKey='';
- const paintFrameVars=['--mima-root-paint-size','--mima-root-paint-x','--mima-root-paint-y'];
- function clearRootFrame(){rootPaintKey='';root.removeAttribute('data-mima-root-paint-frame');for(const n of paintFrameVars)root.style.removeProperty(n);}
- function percentInFrame(value,delta){
-  if(!delta)return value;
-  return value.replace(/(-?(?:\d*\.)?\d+)%/g,(_,number)=>`calc(${number}% + ${Number(number)*delta/100}px)`);
- }
- function positionInFrame(value,delta,origin){
-  value=value.trim();const edge=/^(left|right|top|bottom|center)(?:\s+(.*))?$/.exec(value);
-  if(edge){const [,side,distance]=edge;value=side==='center'?'50%':side==='right'||side==='bottom'?distance?`calc(100% - ${distance})`:'100%':distance||'0%';}
-  const mapped=percentInFrame(value,delta);return origin?`calc(${mapped} + ${origin}px)`:mapped;
- }
- function sizeInFrame(value,dx,dy){return layers(value).map(part=>{
-  const axes=layers(part.trim(),' ').map(s=>s.trim()).filter(Boolean);
-  if(axes.length===0||axes[0]==='cover'||axes[0]==='contain')return part.trim();
-  return [percentInFrame(axes[0],dx),percentInFrame(axes[1]||'auto',dy)].join(' ');
- }).join(', ');}
- function updateRootFrame(){
-  const source=root.getAttribute('data-mima-canvas-source'),v=window.visualViewport;
-  if(!root.hasAttribute('data-mima-canvas-ready')||!root.hasAttribute('data-mima-shell-wallpaper')&&!['contract','body-root','shell-root'].includes(source)||!v||Math.abs((v.scale||1)-1)>.001||root.clientWidth>=900){if(rootPaintKey)clearRootFrame();return;}
-  const width=root.clientWidth,height=root.clientHeight,left=Number(v.offsetLeft)||0,top=Number(v.offsetTop)||0;
-  const viewWidth=Math.min(width,Number(v.width)||width),viewHeight=Number(v.height)||height;
-  if(!(width>0&&height>0&&viewWidth>0&&viewHeight>0))return;
-  // Native layout can retain the full height or shrink on IME. Honor both:
-  // no stored resting height and no guessed keyboard/accessory pixel count.
-  const dx=viewWidth-width,dy=Math.max(viewHeight,height-top)-height;
-  if(Math.abs(dx)<.5&&Math.abs(dy)<.5&&Math.abs(left)<.5&&Math.abs(top)<.5){if(rootPaintKey)clearRootFrame();return;}
-  const key=[source,width,height,viewWidth,viewHeight,left,top].join(':');if(key===rootPaintKey)return;
-  root.removeAttribute('data-mima-root-paint-frame');
-  const css=getComputedStyle(root),values=[sizeInFrame(css.backgroundSize,dx,dy),layers(css.backgroundPositionX).map(p=>positionInFrame(p,dx,left)).join(', '),layers(css.backgroundPositionY).map(p=>positionInFrame(p,dy,top)).join(', ')];
-  if(!CSS.supports('background-size',values[0])||!CSS.supports('background-position-x',values[1])||!CSS.supports('background-position-y',values[2])){clearRootFrame();return;}
-  for(let i=0;i<paintFrameVars.length;i++)root.style.setProperty(paintFrameVars[i],values[i]);
-  root.setAttribute('data-mima-root-paint-frame','');rootPaintKey=key;
- }
  function updateGeometry(){
-  geometryFrame=0;const mobile=root.clientWidth<900;if(mobile!==shellViewportActive){shellViewportActive=mobile;dirty=true;schedule();}if(root.hasAttribute('data-mima-shell-wallpaper')){copyShellPaint(getComputedStyle(shell));syncBackgroundAnimations();}updateRootFrame();if(!backing)return;stats.geometryUpdates++;
+  geometryFrame=0;const mobile=root.clientWidth<=1024;if(mobile!==shellViewportActive){shellViewportActive=mobile;dirty=true;schedule();}if(root.hasAttribute('data-mima-shell-wallpaper')){copyShellPaint(getComputedStyle(shell));syncBackgroundAnimations();}if(!backing)return;stats.geometryUpdates++;
   const bs=getComputedStyle(body),size=boxSize(bs,body),z=zoomOf(body);let linear=new DOMMatrix(bs.transform==='none'?undefined:bs.transform);
-  // The artwork is measured in the stable physical screen frame, not the
-  // temporary keyboard/accessory viewport height. Some iOS WebViews report a
-  // narrower visible width even at scale 1; match the story shell in that case.
-  const v=window.visualViewport,scale=Number(v?.scale)>0?Number(v.scale):1;
-  const visibleWidth=Number(v?.width)>0?Number(v.width):innerWidth;
-  const canvasWidth=Math.abs(scale-1)>.001?innerWidth:Math.min(innerWidth,visibleWidth);
-  const viewportLeft=Number(v?.offsetLeft)||0,viewportTop=Number(v?.offsetTop)||0;
+  // The theme owns one stable layout-viewport canvas. The keyboard only crops
+  // the separate app host; it never changes wallpaper dimensions or origin.
+  const canvasWidth=root.clientWidth||innerWidth;
   if(!linear.is2D)return;linear=new DOMMatrix().scale(z).multiply(linear);
   const bodyFrame=frameFor(body.getBoundingClientRect(),size,linear),fixedBlock=bs.transform!=='none'||bs.filter!=='none'||bs.perspective!=='none'||/layout|paint|strict|content/.test(bs.contain)||/(?:transform|filter|perspective)/.test(bs.willChange);
   backing.style.transform='none';backing.style.width=canvasWidth+'px';
   const br=backing.getBoundingClientRect(),backSize=boxSize(getComputedStyle(backing),backing),basis=fixedBlock?linear:new DOMMatrix().scale(z),backFrame=frameFor(br,backSize,basis);
-  const composerFocused=!!document.activeElement?.matches?.('#story-input,#director-note,#mima-compose-expanded-input');
-  const accessoryActive=root.classList.contains('mima-composer-keyboard')||composerFocused||(Math.abs(scale-1)<.001&&Number(v?.height)>0&&innerHeight-Number(v.height)>70);
-  // Remember the authored body's resting dimensions. A custom deliberately
-  // short body must not be stretched to full-screen simply by this fix.
-  if(!restingBodyPaintFrame||Math.abs(restingBodyPaintFrame.layoutWidth-innerWidth)>2){
-   restingBodyPaintFrame={layoutWidth:innerWidth,height:accessoryActive?Math.max(size.height,backSize.height/z):size.height};
-  }else if(!accessoryActive){restingBodyPaintFrame.height=size.height;}
-  // A visual viewport can pan without pinch zoom (iOS caret and accessory bar).
-  // Compensate its origin while preserving artwork dimensions; never rebuild
-  // the image or use the keyboard-obscured visualViewport.height as its height.
-  const view=new DOMMatrix([1/scale,0,0,1/scale,viewportLeft,viewportTop]);
-  const intoCanvas=view.inverse();
-  const inverse=backFrame.inverse().multiply(view);
+  const intoCanvas=new DOMMatrix();
+  const inverse=backFrame.inverse();
   backing.style.transformOrigin='0 0';backing.style.transform=[inverse.a,inverse.b,inverse.c,inverse.d,inverse.e,inverse.f].every(Number.isFinite)&&!inverse.isIdentity?inverse.toString():'none';
   const plane=(node,frame,width,height)=>{node.style.left='0px';node.style.top='0px';node.style.right='auto';node.style.bottom='auto';node.style.width=Math.max(0,width)+'px';node.style.height=Math.max(0,height)+'px';node.style.transformOrigin='0 0';if(frame.a===1&&frame.b===0&&frame.c===0&&frame.d===1){node.style.left=frame.e+'px';node.style.top=frame.f+'px';node.style.transform='none';}else node.style.transform=frame.toString();};
   if(surface){
    const contract=surface.hasAttribute('data-mima-canvas-contract'),shellPaint=surface.hasAttribute('data-mima-canvas-shell'),viewportPaint=contract||shellPaint;
    surface.style.fontSize=viewportPaint?'1rem':'inherit';if(viewportPaint){surface.style.padding='0';surface.style.borderWidth='0';}
    const surfaceWidth=viewportPaint?canvasWidth:size.width;
-   const surfaceHeight=viewportPaint?backSize.height:(accessoryActive?Math.max(size.height,restingBodyPaintFrame.height):size.height||backSize.height/z);
+   const surfaceHeight=viewportPaint?backSize.height:(size.height||backSize.height/z);
    plane(surface,viewportPaint?new DOMMatrix():intoCanvas.multiply(bodyFrame),surfaceWidth,surfaceHeight);
    if(!viewportPaint){surface.style.boxSizing='border-box';for(const side of ['Top','Right','Bottom','Left']){surface.style['padding'+side]=bs['padding'+side];surface.style['border'+side+'Width']=bs['border'+side+'Width'];surface.style['border'+side+'Style']='solid';surface.style['border'+side+'Color']='transparent';}}
   }
@@ -308,13 +255,8 @@
  }
  function scheduleGeometry(){if(!geometryFrame)geometryFrame=requestAnimationFrame(updateGeometry);}
  const sizeObserver=new ResizeObserver(scheduleGeometry);sizeObserver.observe(body);if(shell)sizeObserver.observe(shell);window.addEventListener('resize',scheduleGeometry,{passive:true});window.addEventListener('scroll',scheduleGeometry,{passive:true});
- // All visible geometry changes can move a backing without reselecting CSS.
- // The root contract uses native background positioning/fill, not a frozen plane.
- function visualGeometryKey(){const v=window.visualViewport;return [v?.scale||1,v?.width||innerWidth,v?.height||innerHeight,v?.offsetLeft||0,v?.offsetTop||0].join(':');}
- let lastVisualGeometry=visualGeometryKey();
- function visualGeometryChanged(){const key=visualGeometryKey();if(key!==lastVisualGeometry){lastVisualGeometry=key;scheduleGeometry();}}
- window.visualViewport?.addEventListener('resize',visualGeometryChanged,{passive:true});
- window.visualViewport?.addEventListener('scroll',visualGeometryChanged,{passive:true});
+ // Layout/orientation changes can move a backing without reselecting CSS.
+ // visualViewport changes only crop the independent app host and are ignored.
  // Some global themes put the actual wallpaper on the story shell; the
  // document behind it contains only a tint. Give native keyboard chrome the
  // same image without extending, moving or repainting the interactive shell.
@@ -325,7 +267,6 @@
    if(name==='size'||name==='position')value=value.replace(/(-?(?:\d*\.)?\d+)px\b/g,(_,n)=>(Number(n)*zoom)+'px');
    const property='--mima-kb-canvas-'+name;if(root.style.getPropertyValue(property)!==value){root.style.setProperty(property,value);changed=true;}
   }
-  if(changed&&rootPaintKey)clearRootFrame();
  }
  function selectShellWallpaper(html,bs,css){
   // Artwork ownership is independent of the body's decoration/compositing path.
@@ -336,7 +277,6 @@
  function sync(){
   consume(observer.takeRecords());if(!dirty)return;dirty=false;if(frame){cancelAnimationFrame(frame);frame=0;}
   sourceRules();observeAppearance();
-  if(rootPaintKey)clearRootFrame();
   root.removeAttribute('data-mima-canvas-ready');root.removeAttribute('data-mima-canvas-before');root.removeAttribute('data-mima-canvas-after');
   // Sample authored sources with our own paint substitution inactive. This is
   // one synchronous appearance transaction, never a viewport/animation read.
@@ -351,13 +291,13 @@
    // the selected wallpaper on the real document root.
    if(!selectShellWallpaper(html,styleOf(body),shell?styleOf(shell):null))for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
    root.setAttribute('data-mima-canvas-source',contract?'contract':'body-native');
-   root.setAttribute('data-mima-canvas-ready','');lastMatches=matchesKey();stats.syncs++;updateRootFrame();scheduleGeometry();return;
+   root.setAttribute('data-mima-canvas-ready','');lastMatches=matchesKey();stats.syncs++;scheduleGeometry();return;
   }
   const html=styleOf(root),contract=html.getPropertyValue('--mima-keyboard-root-contract').trim()==='1';
   const bs=styleOf(body),shellCss=shell?styleOf(shell):null;
   const paint=JSON.stringify([stylesDirty,shellViewportActive,sourceTag.textContent,root.getAttribute('data-mima-effective-mode'),...fields.map(name=>html.getPropertyValue('background-'+name)),...['contract',...fields].map(name=>html.getPropertyValue('--mima-keyboard-root-'+name)),...fields.map(name=>bs.getPropertyValue('background-'+name)),...fields.map(name=>shellCss?.getPropertyValue('background-'+name)),...['isolation','opacity','transform','perspective','filter','position','zIndex','contain','zoom'].map(name=>bs[name]),...['before','after'].map(side=>{const css=styleOf(body,'::'+side);return ['display','visibility','content','backgroundImage','backgroundColor','opacity','position','zIndex','width','height','top','right','bottom','left','transform','animationName','boxShadow','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','mixBlendMode','backdropFilter','webkitBackdropFilter'].map(name=>css[name]);})]);
   lastMatches=matchesKey();
-  if(paint===lastPaint){root.setAttribute('data-mima-canvas-ready','');if(proxies.has('before'))root.setAttribute('data-mima-canvas-before','');if(proxies.has('after'))root.setAttribute('data-mima-canvas-after','');updateRootFrame();scheduleGeometry();return;}lastPaint=paint;stats.syncs++;
+  if(paint===lastPaint){root.setAttribute('data-mima-canvas-ready','');if(proxies.has('before'))root.setAttribute('data-mima-canvas-before','');if(proxies.has('after'))root.setAttribute('data-mima-canvas-after','');scheduleGeometry();return;}lastPaint=paint;stats.syncs++;
   const bodyPainted=bs.backgroundImage!=='none'||!transparent(bs.backgroundColor);
   let source=contract?'contract':authoredBackground(root)&&(!authoredBackground(body)||!bodyPainted)?'root':'body';
   const bodyContext=bs.isolation==='isolate'||Number(bs.opacity)<1||bs.transform!=='none'||bs.filter!=='none'||bs.position!=='static'&&bs.zIndex!=='auto'||/layout|paint|strict|content/.test(bs.contain);
@@ -412,7 +352,7 @@
   }else{surface?.remove();surface=null;if(backing)backing.style.zIndex=backingZ;if(!proxies.size&&!probeHost){backing?.remove();backing=null;root.removeAttribute('data-mima-canvas-overlay');}}
   if(!shellPaint&&!['body-root','shell-root'].includes(source))for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
   // Commit the selected paint owner before geometry can copy its values.
-  root.setAttribute('data-mima-canvas-source',source);updateGeometry();if(!shellPaint)syncBackgroundAnimations();if(surface&&!contract&&!shellPaint)reconcileBackground(surface,bs);root.setAttribute('data-mima-canvas-ready','');updateRootFrame();scheduleGeometry();
+  root.setAttribute('data-mima-canvas-source',source);updateGeometry();if(!shellPaint)syncBackgroundAnimations();if(surface&&!contract&&!shellPaint)reconcileBackground(surface,bs);root.setAttribute('data-mima-canvas-ready','');scheduleGeometry();
  }
  function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;sync();});}
  window.MimaThemeCanvas={sync,serializeRule,invalidate(){for(const sheet of document.styleSheets)invalidSheets.add(sheet);stylesDirty=true;dirty=true;sync();},getStats:()=>({...stats,source:root.getAttribute('data-mima-canvas-source'),backings:backing?.isConnected?1:0,overlays:proxies.size})};

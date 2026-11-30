@@ -53,10 +53,10 @@
     },
     "app.js": {
       "kind": "application-source",
-      "origin": "Owner-requested R48 audit rework of the R47 general application",
-      "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
-      "sha256": "e1e994c99633d241467f1f1b8944dec9827ad64321df9313afe3a9aa5624ab22"
+      "origin": "Owner-requested R50-R1 acceptance rework of the complete R50 application",
+      "purpose": "Share viewport/density ownership with regex preview and adapt legacy body-child shell selectors in mounted CSS only",
+      "approval": "Owner-requested R50 P1-02 and P2-02 compatibility rework",
+      "sha256": "a0f7b730b93bb1f47bf94af6780e7f2228d7d0ed2e31a24c0ac494c4044c38fb"
     },
     "apple-touch-icon.png": {
       "kind": "product-asset",
@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "Owner-requested R48 audit rework of the R47 general application",
-      "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
-      "sha256": "7026f5b491381f9d26fea2b278b1e48264e0c5e7417918b9ccb957625abab7a9"
+      "origin": "Owner-requested R50-R1 acceptance rework of the complete R50 application",
+      "purpose": "R50-R1 release identity and cache keys for viewport/density rework",
+      "approval": "Owner-requested R50 acceptance rework; preserve R50 viewport host and all business modules",
+      "sha256": "e6755de6bb554bfd2a0d9a666fdb93facefd05a6df048732deb0ba180fd05781"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "Owner-requested R48 audit rework of the R47 general application",
-      "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Current owner instruction: fix P1-01..04 and P2-01..03; reviewed change within that scope",
-      "sha256": "def589cfa60a280bb08864748920442942dc20547ca236151357cc4039f85e4d"
+      "origin": "Owner-requested R50-R1 acceptance rework of the complete R50 application",
+      "purpose": "Record R50-R1 identity and exact complete R50 parent archive",
+      "approval": "Owner-requested R50 complete repository and production rework delivery",
+      "sha256": "97d19014e1e3e9b46430335d6d31b025c31cb5beb7ca30aab2b3660769dcbb0c"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
-      "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "e9e043d5de1a0895b42338e848441a02ae508239f5ad39a496732f80c3a11afd"
+      "origin": "Owner-requested R50-R1 acceptance rework of the complete R50 application",
+      "purpose": "Use CSS zoom percentage sizing once and include phone landscape in the host fill range",
+      "approval": "Owner-requested R50 P1-01 and P2-01 viewport/density rework",
+      "sha256": "da0af8dbe841d577c7ca4ccdc3f527fb923d707541e6ec31c02f342c41ec708e"
     },
     "tavern-backup.js": {
       "kind": "application-source",
@@ -1306,10 +1306,10 @@
     },
     "theme-canvas.js": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
-      "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "f9bdd2c36d2025374c523728e6882a84f4e7b97ce035a6785985d7f78e22e5a6"
+      "origin": "Owner-requested R50-R1 acceptance rework of the complete R50 application",
+      "purpose": "Keep wallpaper ownership independent of keyboards and align the phone layout breakpoint with the viewport host",
+      "approval": "Owner-requested R50 rework; retain R50 stable theme canvas without keyboard compensation",
+      "sha256": "1b6357b0f33a8a6e24f75c614343d73bf2c59ba688abeb45ce4424046f1302af"
     },
     "theme-engine.js": {
       "kind": "application-source",
