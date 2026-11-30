@@ -1631,31 +1631,21 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 
 /* Effective appearance paint is permanent and independent of keyboard state. */
 @layer mima-theme-canvas {
- html[data-mima-canvas-ready][data-mima-canvas-source="contract"] {
-  background-image:var(--mima-keyboard-root-image,none)!important;
-  background-color:var(--mima-keyboard-root-color,var(--bg-deep))!important;
-  background-size:var(--mima-keyboard-root-size,cover)!important;
-  background-position:var(--mima-keyboard-root-position,center)!important;
-  background-repeat:var(--mima-keyboard-root-repeat,no-repeat)!important;
-  background-attachment:var(--mima-keyboard-root-attachment,scroll)!important;
-  background-origin:var(--mima-keyboard-root-origin,padding-box)!important;
-  background-clip:var(--mima-keyboard-root-clip,border-box)!important;
-  background-blend-mode:var(--mima-keyboard-root-blend-mode,normal)!important;
- }
- html[data-mima-canvas-ready][data-mima-canvas-source="body-root"],
- html[data-mima-canvas-ready][data-mima-canvas-source="shell-root"],
- html[data-mima-canvas-ready][data-mima-shell-wallpaper] {
-  background-image:var(--mima-kb-canvas-image)!important;
-  background-color:var(--mima-kb-canvas-color)!important;
-  background-size:var(--mima-kb-canvas-size)!important;
-  background-position:var(--mima-kb-canvas-position)!important;
-  background-repeat:var(--mima-kb-canvas-repeat)!important;
-  background-attachment:var(--mima-kb-canvas-attachment)!important;
-  background-origin:var(--mima-kb-canvas-origin)!important;
-  background-clip:var(--mima-kb-canvas-clip)!important;
-  background-blend-mode:var(--mima-kb-canvas-blend-mode)!important;
+ /* The root paint lease is independent of the internal compositor's ready
+    flag. Sampling/rebuilding a DOM underlay cannot clear native chrome paint. */
+ html[data-mima-root-canvas] {
+  background-image:var(--mima-root-canvas-image,none)!important;
+  background-color:var(--mima-root-canvas-color,var(--bg-deep))!important;
+  background-size:var(--mima-root-canvas-size,cover)!important;
+  background-position:var(--mima-root-canvas-position,center)!important;
+  background-repeat:var(--mima-root-canvas-repeat,no-repeat)!important;
+  background-attachment:var(--mima-root-canvas-attachment,scroll)!important;
+  background-origin:var(--mima-root-canvas-origin,padding-box)!important;
+  background-clip:var(--mima-root-canvas-clip,border-box)!important;
+  background-blend-mode:var(--mima-root-canvas-blend-mode,normal)!important;
  }
  html[data-mima-canvas-ready]:not([data-mima-canvas-source="body-native"]) body{background:none!important}
+ html[data-mima-canvas-ready][data-mima-body-fallback] body{background-color:var(--mima-root-canvas-color,var(--bg-deep))!important}
  html[data-mima-canvas-ready][data-mima-canvas-before] body::before,
  html[data-mima-canvas-ready][data-mima-canvas-after] body::after{visibility:hidden!important}
  #mima-keyboard-theme-underlay{all:initial;font:inherit;color:inherit;display:block;position:fixed;inset:0 auto auto 0;width:100%;height:100lvh;min-height:100dvh;pointer-events:none!important;user-select:none;z-index:0;overflow:hidden}

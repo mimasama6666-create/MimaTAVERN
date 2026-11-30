@@ -802,17 +802,17 @@
     },
     "history-navigator.css": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
-      "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "160fe2e80738459dad2f1ee8661cd61c14174b544bb93c19ec4d1549a6725ffa"
+      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
+      "purpose": "Small transient history locate cue without altering message layout or imported HTML",
+      "approval": "Current owner R51 blueprint and construction order: replace the persistent whole-message outline",
+      "sha256": "e7697f1fc1987b1305c4ae03c18588860cd0c270b18e282af30f14d9b30bf13f"
     },
     "history-navigator.js": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
-      "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "ff975cf21074df2662b9a6eb551c33363468ab4f5d4269fa793b7e8514eb6dcc"
+      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
+      "purpose": "Cancel transient locate cues across real user actions, renders and sessions while preserving navigation and search",
+      "approval": "Current owner R51 blueprint and construction order: complete history locate lifecycle",
+      "sha256": "9e51e26372ebaf5da2a39589be3e5eaddc8e9a421d728a05efe895fbf1ab8855"
     },
     "history-search.js": {
       "kind": "application-source",
@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "Owner-requested R50-R1 acceptance rework of the complete R50 application",
-      "purpose": "R50-R1 release identity and cache keys for viewport/density rework",
-      "approval": "Owner-requested R50 acceptance rework; preserve R50 viewport host and all business modules",
-      "sha256": "e6755de6bb554bfd2a0d9a666fdb93facefd05a6df048732deb0ba180fd05781"
+      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
+      "purpose": "R51 identity and cache keys for root canvas and history locate source",
+      "approval": "Current owner R51 order; preserve the accepted R50-R1 viewport host and business modules",
+      "sha256": "08377099e94aa53abab8abafebfb45ed2858bb5aa78dc8112eb60c318e73c9eb"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "Owner-requested R50-R1 acceptance rework of the complete R50 application",
-      "purpose": "Record R50-R1 identity and exact complete R50 parent archive",
-      "approval": "Owner-requested R50 complete repository and production rework delivery",
-      "sha256": "97d19014e1e3e9b46430335d6d31b025c31cb5beb7ca30aab2b3660769dcbb0c"
+      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
+      "purpose": "Record R51 identity and exact R50-R1 repository and production archive ancestry",
+      "approval": "Current owner R51 complete repository and production delivery",
+      "sha256": "93502a907fa0d8968d9db722d880a581040347c31144b6d349cffe7a83ecbb49"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "Owner-requested R50-R1 acceptance rework of the complete R50 application",
-      "purpose": "Use CSS zoom percentage sizing once and include phone landscape in the host fill range",
-      "approval": "Owner-requested R50 P1-01 and P2-01 viewport/density rework",
-      "sha256": "da0af8dbe841d577c7ca4ccdc3f527fb923d707541e6ec31c02f342c41ec708e"
+      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
+      "purpose": "Keep root paint independent of internal canvas readiness and provide a matching body fallback",
+      "approval": "Current owner R51 RootCanvas order; freeze viewport geometry, density and composer appearance",
+      "sha256": "bb56cad53416355bff66d7af99bc061b7e099a905f9ca5778c9398651fd2ca13"
     },
     "tavern-backup.js": {
       "kind": "application-source",
@@ -1306,10 +1306,10 @@
     },
     "theme-canvas.js": {
       "kind": "application-source",
-      "origin": "Owner-requested R50-R1 acceptance rework of the complete R50 application",
-      "purpose": "Keep wallpaper ownership independent of keyboards and align the phone layout breakpoint with the viewport host",
-      "approval": "Owner-requested R50 rework; retain R50 stable theme canvas without keyboard compensation",
-      "sha256": "1b6357b0f33a8a6e24f75c614343d73bf2c59ba688abeb45ce4424046f1302af"
+      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
+      "purpose": "Permanent root paint ownership tied to authored appearance rather than readiness, focus or keyboard geometry",
+      "approval": "Current owner R51 RootCanvas order; preserve custom CSS, wallpaper sources, pseudo decorations and animations",
+      "sha256": "1c56ab062a28cddb601e6573e523ce7792ee7910661b8ef9458697caa8e96380"
     },
     "theme-engine.js": {
       "kind": "application-source",

@@ -1,6 +1,52 @@
 /* R19 History navigator: read-only view of canonical session messages; no API and no Store mutations. */
 (()=>{'use strict';
 let host=null,box=null,session=null,messages=[],origin=null,raf=0,searchHits=[],searchPage=0,searchTerm="",searchMode="visible",messageNodes=new Map(),expanded=false;
+let locateCue=null,locateTimer=0,locateScrollTop=0,locateTarget=null,locateEpoch=0,pendingLocate=null,locateUserScroll=false;
+const locateObserver=new MutationObserver(()=>clearHistoryLocateCue('render'));
+function clearHistoryLocateCue(){
+ locateEpoch++;pendingLocate=null;
+ if(locateTimer)clearTimeout(locateTimer);locateTimer=0;
+ locateObserver.disconnect();locateCue?.remove();locateCue=null;locateTarget=null;locateUserScroll=false;
+}
+function requestHistoryLocateCue(message){
+ clearHistoryLocateCue();const epoch=locateEpoch,owner=session;
+ pendingLocate=message;
+ // ensure() may hydrate a historical shell asynchronously. Show the cue only
+ // after that real display work, and let every cancellation retire its lease.
+ Promise.resolve(window.MimaHistoryDisplaySettled?.()).then(()=>{
+  if(epoch!==locateEpoch||owner!==session||!message.isConnected)return;
+  flashHistoryLocateCue(message);
+ }).catch(error=>{if(epoch===locateEpoch){clearHistoryLocateCue();console.warn('[HistoryNavigator] locate display did not settle',error);}});
+}
+function positionHistoryLocateCue(message,cue){
+ const viewport=document.getElementById('mima-app-viewport');if(!viewport||!message?.isConnected)return false;
+ const view=box.getBoundingClientRect(),frame=viewport.getBoundingClientRect();
+ const visible=node=>{if(!node)return false;const s=getComputedStyle(node),r=node.getBoundingClientRect();return s.visibility==='visible'&&s.display!=='none'&&r.width>0&&r.height>0&&r.bottom>view.top&&r.top<view.bottom;};
+ const header=message.querySelector(':scope > .msg-header'),content=message.querySelector(':scope > .msg-content');
+ const anchor=visible(header)?header:visible(content)?content:visible(message)?message:null;if(!anchor)return false;
+ const rect=anchor.getBoundingClientRect(),zoom=window.MimaUiDensity?.effectiveZoom?.(message)||1;
+ const left=Math.max(frame.left,view.left,rect.left),top=Math.max(frame.top,view.top,rect.top);
+ const width=Math.min(144*zoom,rect.right-left,view.right-left,frame.right-left),height=Math.min(24*zoom,rect.bottom-top,view.bottom-top,frame.bottom-top);
+ if(width<=0||height<=0)return false;
+ cue.style.left=(left-frame.left)+'px';cue.style.top=(top-frame.top)+'px';cue.style.width=width+'px';cue.style.height=height+'px';
+ cue.style.setProperty('--mima-locate-accent',getComputedStyle(anchor).getPropertyValue('--accent').trim()||getComputedStyle(anchor).color);
+ return true;
+}
+function flashHistoryLocateCue(message){
+ clearHistoryLocateCue();
+ const cue=document.createElement('span');cue.className='mima-history-locate-cue';cue.setAttribute('aria-hidden','true');
+ if(!positionHistoryLocateCue(message,cue))return;
+ const viewport=document.getElementById('mima-app-viewport');
+ viewport.append(cue);locateCue=cue;locateTarget=message;locateScrollTop=box.scrollTop;
+ // Observe only the active message and its direct carrier for this short cue.
+ // Streaming/rerender cannot leave an orphan marker on a different message.
+ locateObserver.observe(box,{childList:true});locateObserver.observe(message,{childList:true,subtree:true,characterData:true});
+ locateTimer=setTimeout(()=>{if(locateCue===cue)clearHistoryLocateCue('expired');},1200);
+}
+function beginHistoryUserScroll(){
+ if(pendingLocate)clearHistoryLocateCue('user-scroll');
+ else if(locateCue&&!locateUserScroll){locateUserScroll=true;locateScrollTop=box.scrollTop;}
+}
 function $(selector){return host?.querySelector(selector)}
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function setup(){if(host||!(box=document.getElementById('story-chat-box')))return;
@@ -19,9 +65,30 @@ function setup(){if(host||!(box=document.getElementById('story-chat-box')))retur
   if(t.dataset.go==='message'||t.dataset.go==='turn')return jumpNumber(t.dataset.go,Number($(`[data-index="${t.dataset.go}"]`).value));
  });
  host.addEventListener('keydown',event=>{const type=event.target.dataset.index;if(type&&event.key==='Enter'){event.preventDefault();jumpNumber(type,Number(event.target.value));}if(event.target.dataset.search!==undefined&&event.key==='Enter'){event.preventDefault();search();}});
- box.addEventListener('scroll',()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;refreshProgress()})},{passive:true});
+ box.addEventListener('scroll',()=>{
+  if(locateCue){
+   const moved=Math.abs(box.scrollTop-locateScrollTop)*(window.MimaUiDensity?.effectiveZoom?.(box)||1)>4;
+   if(locateUserScroll&&moved)clearHistoryLocateCue('user-scroll');
+   else if(!locateUserScroll){
+    // Historical hydration may correct scrollTop after ensure(). It keeps the
+    // same cue and expiry; only a user's scroll gesture cancels the cue.
+    locateScrollTop=box.scrollTop;
+    if(!positionHistoryLocateCue(locateTarget,locateCue))clearHistoryLocateCue('out-of-view');
+   }
+  }
+  if(!raf)raf=requestAnimationFrame(()=>{raf=0;refreshProgress()});
+ },{passive:true});
+ document.addEventListener('pointerdown',event=>{if((locateCue||pendingLocate)&&!(locateTarget||pendingLocate)?.contains(event.target))clearHistoryLocateCue('pointer');},true);
+ document.addEventListener('touchstart',event=>{if((locateCue||pendingLocate)&&!(locateTarget||pendingLocate)?.contains(event.target))clearHistoryLocateCue('touch');},{capture:true,passive:true});
+ box.addEventListener('wheel',beginHistoryUserScroll,{passive:true});
+ box.addEventListener('touchmove',beginHistoryUserScroll,{passive:true});
+ document.addEventListener('keydown',event=>{
+  if(event.key==='Escape')clearHistoryLocateCue('escape');
+  else if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)&&!event.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))beginHistoryUserScroll();
+ },true);
+ window.addEventListener('pagehide',clearHistoryLocateCue);window.addEventListener('resize',clearHistoryLocateCue,{passive:true});
 }
-function toggle(state){setup();expanded=state;host.classList.toggle('expanded',state);$('.mima-history-panel').hidden=!state;const btn=$('.mima-history-handle');btn.setAttribute('aria-expanded',String(state));btn.setAttribute('aria-label',state?'收起历史导航':'展开历史导航');refreshProgress();}
+function toggle(state){setup();if(!state)clearHistoryLocateCue('close');expanded=state;host.classList.toggle('expanded',state);$('.mima-history-panel').hidden=!state;const btn=$('.mima-history-handle');btn.setAttribute('aria-expanded',String(state));btn.setAttribute('aria-label',state?'收起历史导航':'展开历史导航');refreshProgress();}
 // Snapshot only fields affecting canonical search and its DOM projection.
 // Comparing values, not array identity, handles same-session rehydration.
 let messageRevision=[],searchEpoch=0;
@@ -32,6 +99,7 @@ function unchangedRevision(next){return next.length===messageRevision.length&&ne
  r.every((part,k)=>part===messageRevision[i][k]));}
 function sync(id,list){
  setup();if(!host)return;
+ clearHistoryLocateCue('sync');
  const next=Array.isArray(list)?list:[],sameSession=id===session;
  const revisions=next.map(revisionOf),unchanged=sameSession&&unchangedRevision(revisions);if(!unchanged)searchEpoch++;
  if(!sameSession){origin=null;searchHits=[];searchPage=0;searchTerm='';
@@ -99,20 +167,20 @@ function scrollByVisual(view,delta){
  const scale=logical>0&&rect.height>0?rect.height/logical:1;
  view.scrollTop+=delta/scale;
 }
-function jumpId(id){const idx=messages.findIndex(m=>m.id===id);if(idx<0)return report('这条消息已被修改或删除，未调整原有历史。');
+function jumpId(id,options={}){clearHistoryLocateCue('jump');const idx=messages.findIndex(m=>m.id===id);if(idx<0)return report('这条消息已被修改或删除，未调整原有历史。');
  if(!origin)origin={session,anchor:currentAnchor()};
  window.MimaNativeHistoryWindow?.ensure(id);const node=findMessageNode(id);
  if(!node)return report('目标尚未显示；不会误跳到其他剧情。');
  scrollByVisual(box,node.getBoundingClientRect().top-box.getBoundingClientRect().top-14);
- node.classList.remove('mima-history-highlight');void node.offsetWidth;node.classList.add('mima-history-highlight');
+ if(options.cue!==false)requestHistoryLocateCue(node);
  const role=messages[idx].role==='user'?'玩家':messages[idx].role==='assistant'?'角色':'系统';report(`已定位第 ${idx+1} 条 · ${role}`);refreshProgress();}
 function jumpNumber(kind,n){if(!Number.isSafeInteger(n)||n<1)return report('请输入正整数。');if(kind==='message'){const msg=messages[n-1];if(!msg)return report('消息序号超出当前历史范围。');return jumpId(msg.id);}
  let count=0;const msg=messages.find(m=>{if(m.role==='user')count++;return m.role==='user'&&count===n;});if(!msg)return report('当前剧情没有这一轮玩家发言。');jumpId(msg.id);}
-function returnToOrigin(){if(!origin)return report('尚无需要返回的位置。');if(origin.session!==session){origin=null;return report('会话已经切换，已取消旧定位。');}
+function returnToOrigin(){clearHistoryLocateCue('return');if(!origin)return report('尚无需要返回的位置。');if(origin.session!==session){origin=null;return report('会话已经切换，已取消旧定位。');}
  const ref=origin.anchor;window.MimaNativeHistoryWindow?.ensure(ref?.id);origin=null;window.CSS?.highlights?.delete('mima-history-match');const node=findMessageNode(ref?.id);
  if(node)scrollByVisual(box,node.getBoundingClientRect().top-box.getBoundingClientRect().top-ref.offset);else box.scrollTop=ref?.scrollTop||0;
  report('已返回跳转前的阅读位置。');refreshProgress();}
-function jumpLast(){if(!messages.length)return;const last=messages[messages.length-1];if(!last.id)return;return jumpId(last.id);}
+function jumpLast(){clearHistoryLocateCue('latest');if(!messages.length)return;const last=messages[messages.length-1];if(!last.id)return;return jumpId(last.id,{cue:false});}
 function plain(value){return String(value||'').replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,' ').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|amp|lt|gt|quot);/g,' ');}
 function makeMessageIndex(){
  // Rebuilt once per explicit operation; this is a DOM projection, not a History replacement.
@@ -147,6 +215,7 @@ function focusMatch(id,term){
  const r=range.getBoundingClientRect();if(!r.height)return;
  const boxRect=box.getBoundingClientRect();scrollByVisual(box,r.top-boxRect.top-Math.min(120,boxRect.height*.3));
  if(typeof Highlight!=='undefined'&&window.CSS?.highlights)CSS.highlights.set('mima-history-match',new Highlight(range));
+ if((locateTarget||pendingLocate)?.dataset.msgId===id)requestHistoryLocateCue(locateTarget||pendingLocate);
 }
 function search(){
  const term=$('[data-search]').value.trim();if(!term){searchTerm='';searchHits=[];++searchEpoch;$('.mima-history-results').replaceChildren();$('.mima-history-pages').hidden=true;return report('输入需要查找的文字或短语。');}
@@ -179,6 +248,6 @@ function showSearchPage(page){
  results.scrollTop=0;
 }
 function report(message){if(host)$('.mima-history-info').textContent=message;}
-window.MimaHistoryNavigator={sync,refreshProgress,jumpId,jumpNumber,search,returnToOrigin,captureAnchor:currentAnchor,scrollByVisual};
+window.MimaHistoryNavigator={sync,refreshProgress,jumpId,jumpNumber,search,returnToOrigin,captureAnchor:currentAnchor,scrollByVisual,clearLocateCue:clearHistoryLocateCue};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setup,{once:true});else setup();
 })();

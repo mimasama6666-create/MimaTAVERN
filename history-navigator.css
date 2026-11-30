@@ -17,7 +17,10 @@
 .mima-history-results{max-height: calc(220px * var(--mima-component-unit));overflow:auto;overflow-wrap:anywhere;margin-top: calc(10px * var(--mima-component-unit))}
 .mima-history-results p{font-size: calc(12px * var(--mima-component-unit))}.mima-history-results button{display:block;width:100%;text-align:left;margin-top: calc(6px * var(--mima-component-unit));font-size: calc(12px * var(--mima-component-unit));line-height:1.45;white-space:normal}
 .mima-history-buttons{margin-top: calc(10px * var(--mima-component-unit))}.mima-history-buttons button{flex:1;min-width:0;font-size: calc(12px * var(--mima-component-unit))}
-.mima-history-highlight{outline:2px solid var(--accent,#9280ad);outline-offset: calc(2px * var(--mima-component-unit))}
+/* The physical viewport hosts a small transient cue, outside user HTML. */
+#mima-app-viewport > .mima-history-locate-cue{position:absolute;box-sizing:border-box;zoom:1;pointer-events:none;user-select:none;z-index:24;border:0;border-inline-start:3px solid var(--mima-locate-accent,var(--accent,#777));border-radius:3px 10px 10px 3px;background:linear-gradient(90deg,color-mix(in srgb,var(--mima-locate-accent,var(--accent,#777)) 20%,transparent),transparent);box-shadow:-2px 0 8px color-mix(in srgb,var(--mima-locate-accent,var(--accent,#777)) 22%,transparent);animation:mima-history-locate-fade 1.2s ease-out both}
+@keyframes mima-history-locate-fade{0%,55%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){#mima-app-viewport > .mima-history-locate-cue{animation:none}}
 @media(max-width:500px){.mima-history-nav{top: calc(17% + calc(55px * var(--mima-component-unit)))}.mima-history-panel{max-height:62dvh}}
 
 /* R19 rework: explicit hidden-HTML search and all-hit pagination. */
