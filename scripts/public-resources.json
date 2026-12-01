@@ -53,10 +53,10 @@
     },
     "app.js": {
       "kind": "application-source",
-      "origin": "Owner-requested R50-R1 acceptance rework of the complete R50 application",
-      "purpose": "Share viewport/density ownership with regex preview and adapt legacy body-child shell selectors in mounted CSS only",
+      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
       "approval": "Owner-requested R50 P1-02 and P2-02 compatibility rework",
-      "sha256": "a0f7b730b93bb1f47bf94af6780e7f2228d7d0ed2e31a24c0ac494c4044c38fb"
+      "sha256": "e1e994c99633d241467f1f1b8944dec9827ad64321df9313afe3a9aa5624ab22"
     },
     "apple-touch-icon.png": {
       "kind": "product-asset",
@@ -802,17 +802,17 @@
     },
     "history-navigator.css": {
       "kind": "application-source",
-      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
-      "purpose": "Small transient history locate cue without altering message layout or imported HTML",
+      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
       "approval": "Current owner R51 blueprint and construction order: replace the persistent whole-message outline",
-      "sha256": "e7697f1fc1987b1305c4ae03c18588860cd0c270b18e282af30f14d9b30bf13f"
+      "sha256": "b86a1e6fd17cf1e275a751b213404e88c60e4593c6f6dfd8fa21d127ba1ee1d6"
     },
     "history-navigator.js": {
       "kind": "application-source",
-      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
-      "purpose": "Cancel transient locate cues across real user actions, renders and sessions while preserving navigation and search",
+      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
       "approval": "Current owner R51 blueprint and construction order: complete history locate lifecycle",
-      "sha256": "9e51e26372ebaf5da2a39589be3e5eaddc8e9a421d728a05efe895fbf1ab8855"
+      "sha256": "63ffa753f7ef91d1044d56fa58ab0b0e30f33a213f2c03c1bfa9a15746f6afb8"
     },
     "history-search.js": {
       "kind": "application-source",
@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R4 candidate 12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
-      "purpose": "R51-R5 candidate cache/version + iOS early viewport policy; retains no user-scalable=no",
+      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
       "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
-      "sha256": "ae51f91c697e12d1a922bb46fcd28c5cd2779ac1eda91441574e3f30d60aee86"
+      "sha256": "3f13004a214c45fd4eb134cb8322fa5f219c77a80095acc04993ae5cbc7577d6"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R4 candidate 12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
-      "purpose": "Describe R51-R5 candidate rooted in exact R51-R4 complete repository with original 215 file inventory",
+      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
       "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
-      "sha256": "6c552cc60cf21c99899f2776428f7834fa8321dd85d6db5fe7791d1df182cf6d"
+      "sha256": "660253ff222bc1052c00927a7017a1bb66a25aaf9c62ade5c69a0341393b8e43"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R4 candidate 12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
-      "purpose": "Revert unverified iOS-wide transform, preserve R50 viewport host and CSS zoom; narrow text autosizing normalization and pre-focus input scale threshold",
+      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
       "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
-      "sha256": "2eb201a178509c86c24af75d47552326e1db39b356d2248bb97094603dccf356"
+      "sha256": "9cb4f50427e17265a78152e4e0d474032e2f02ba49b8e14f3c30d67ff853c2f7"
     },
     "tavern-backup.js": {
       "kind": "application-source",
@@ -1306,10 +1306,10 @@
     },
     "theme-canvas.js": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R4 candidate 12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
-      "purpose": "Reinstate stable root canvas zoom geometry without R4 transform-only compensation",
+      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
       "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
-      "sha256": "1c56ab062a28cddb601e6573e523ce7792ee7910661b8ef9458697caa8e96380"
+      "sha256": "b61d9c432a6e0ee0db3dea9dc7aaf53e4d556f0a07cd31b0798db7807204d8b0"
     },
     "theme-engine.js": {
       "kind": "application-source",
@@ -1327,10 +1327,10 @@
     },
     "ui-density.js": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R4 candidate 12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
-      "purpose": "Reinstate stable CSS zoom effective physical coordinate service; remove R4 transform-only compensation",
+      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
       "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
-      "sha256": "76e8d01d70a87adede8d4d30259dc0b5f2f9fd04f183ba3d2ead93cc839b78cb"
+      "sha256": "92252da1a5c15888b689667fe4ed3f8494c9d3974f65c4c916f046288b230431"
     },
     "ui-drafts.js": {
       "kind": "application-source",
@@ -1362,10 +1362,10 @@
     },
     "ui-upgrade.css": {
       "kind": "application-source",
-      "origin": "Owner-requested R51-R1 UI size regression repair of the complete R51 repository",
-      "purpose": "Remove nested story/panel zoom compensation and retain density ownership for detached UI surfaces",
+      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
       "approval": "Current owner instruction: fix inconsistent interface scaling; preserve viewport, themes, functionality and data",
-      "sha256": "a5ebe27b3588473d5d8d57e3736d7fb9cbb88e2d3a4377ce73f675a34556232b"
+      "sha256": "0cb4257c7c70029cc310a7bcb2af22843df8a293ae5b34bd1f22d8c9fdb2ddd8"
     },
     "ui-upgrade.js": {
       "kind": "application-source",

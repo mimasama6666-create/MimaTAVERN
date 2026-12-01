@@ -79,27 +79,25 @@
 #story-chat-box.tavern-story-scope{isolation:isolate}
 [data-mima-display-boundary]{contain:layout;isolation:isolate}
 
-/* The shell or modal panel owns density once, including authored HTML. Do not
-   shrink a story/chat subtree or change panel zoom when a CSS layer mounts. */
+/* Content authored in the legacy HTML coordinate system retains its sizes. */
 @layer mima-builtins {
  body{font-size: calc(1rem * var(--mima-component-unit))}
- /* This editor is a body-level physical overlay, outside .app-shell. Its
-    panel must own density just like an ordinary .modal > .modal-panel. */
- .mima-compose-expanded-panel,.mima-font-import-dialog{zoom:var(--mima-ui-scale);font-size:1rem;--mima-component-unit:1}
- /* Native top-layer dialogs already own physical viewport coordinates. Keep
-    those anchors unscaled, and size their prepared UI units from the same
-    density value instead of inheriting a theme-dependent .8 constant. */
- body>dialog,body>.memory-task-floating{--mima-component-unit:var(--mima-ui-scale);font-size:calc(1rem * var(--mima-ui-scale))}
- .mima-font-import-overlay{--mima-component-unit:var(--mima-ui-scale)}
+ :root[data-mima-density-coordinates="components"] .tavern-story-content{zoom:.8;--mima-component-unit:1;--mima-display-rem-unit:1}
+ :root[data-mima-density-story="legacy"] #story-chat-box{zoom:.8;--mima-component-unit:1;font-size: calc(1rem * var(--mima-component-unit))}
+ :root[data-mima-density-story="legacy"] #story-chat-box .tavern-story-content{zoom:1}
+ :root[data-mima-density-assistant="legacy"] #assistant-modal>.modal-panel,
+ :root[data-mima-density-novel="legacy"] #novel-modal>.modal-panel{zoom:calc(var(--mima-ui-scale,1) * .8);--mima-component-unit:1;font-size: calc(1rem * var(--mima-component-unit))}
 }
 .assistant-task-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height: calc(320px * var(--mima-component-unit));overflow:auto;font:inherit;font-size: calc(0.86rem * var(--mima-component-unit))}
 
-/* Preserve the existing external-card player's visible extent. It still owns
-   its legacy outer zoom; mounting a user stylesheet must not drop these bounds. */
-#compat-lab{
- width:calc(var(--mima-viewport-width,100vw) / var(--mima-ui-scale,1));
- height:calc(var(--mima-viewport-height,100dvh) / var(--mima-ui-scale,1));
+/* External-card UI keeps one legacy coordinate transform. Its isolated HTML
+   and program controls must not mix an unscaled font shorthand with .8 boxes. */
+:root[data-mima-density-coordinates="components"] #compat-lab{
+ zoom:var(--mima-legacy-coordinate-scale,.8);--mima-component-unit:1;font-size:1rem;
+ width:calc(var(--mima-viewport-width,100vw) / var(--mima-legacy-coordinate-scale,.8));
+ height:calc(var(--mima-viewport-height,100dvh) / var(--mima-legacy-coordinate-scale,.8));
 }
+:root[data-mima-density-coordinates="components"] #compat-lab .tavern-story-content{zoom:1}
 
 /* Compact story-list appearance switch, shared with the existing appearance setting. */
 .session-drawer .drawer-footer>.mima-drawer-color{grid-column:1/-1;display:flex;align-items:center;gap:calc(5px * var(--mima-component-unit));min-width:0;padding:0 0 calc(4px * var(--mima-component-unit));font-size:calc(.8rem * var(--mima-component-unit));}

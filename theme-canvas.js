@@ -1,6 +1,6 @@
 /* The effective appearance owns the root canvas. Keyboard geometry has no lease. */
 (() => {'use strict';
- const root=document.documentElement,body=document.body,shell=body.querySelector('#mima-app-viewport > .app-shell');
+ const root=document.documentElement,body=document.body,shell=body.querySelector(':scope > .app-shell');
  const themeIds=new Set(['mima-global-css-style','mima-atelier-runtime-style']);
  const fields=['image','color','size','position','repeat','attachment','origin','clip','blend-mode'];
  const stats={syncs:0,styleReads:0,catalogBuilds:0,animationBuilds:0,geometryUpdates:0,rootCommits:0};let dirty=true,stylesDirty=true,frame=0,geometryFrame=0,backing=null,surface=null,grouped=false,lastPaint='';

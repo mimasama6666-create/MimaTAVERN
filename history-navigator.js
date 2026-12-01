@@ -19,7 +19,7 @@ function requestHistoryLocateCue(message){
  }).catch(error=>{if(epoch===locateEpoch){clearHistoryLocateCue();console.warn('[HistoryNavigator] locate display did not settle',error);}});
 }
 function positionHistoryLocateCue(message,cue){
- const viewport=document.getElementById('mima-app-viewport');if(!viewport||!message?.isConnected)return false;
+ const viewport=document.querySelector('body > .app-shell');if(!viewport||!message?.isConnected)return false;
  const view=box.getBoundingClientRect(),frame=viewport.getBoundingClientRect();
  const visible=node=>{if(!node)return false;const s=getComputedStyle(node),r=node.getBoundingClientRect();return s.visibility==='visible'&&s.display!=='none'&&r.width>0&&r.height>0&&r.bottom>view.top&&r.top<view.bottom;};
  const header=message.querySelector(':scope > .msg-header'),content=message.querySelector(':scope > .msg-content');
@@ -28,7 +28,7 @@ function positionHistoryLocateCue(message,cue){
  const left=Math.max(frame.left,view.left,rect.left),top=Math.max(frame.top,view.top,rect.top);
  const width=Math.min(144*zoom,rect.right-left,view.right-left,frame.right-left),height=Math.min(24*zoom,rect.bottom-top,view.bottom-top,frame.bottom-top);
  if(width<=0||height<=0)return false;
- cue.style.left=(left-frame.left)+'px';cue.style.top=(top-frame.top)+'px';cue.style.width=width+'px';cue.style.height=height+'px';
+ cue.style.left=left+'px';cue.style.top=top+'px';cue.style.width=width+'px';cue.style.height=height+'px';
  cue.style.setProperty('--mima-locate-accent',getComputedStyle(anchor).getPropertyValue('--accent').trim()||getComputedStyle(anchor).color);
  return true;
 }
@@ -36,8 +36,7 @@ function flashHistoryLocateCue(message){
  clearHistoryLocateCue();
  const cue=document.createElement('span');cue.className='mima-history-locate-cue';cue.setAttribute('aria-hidden','true');
  if(!positionHistoryLocateCue(message,cue))return;
- const viewport=document.getElementById('mima-app-viewport');
- viewport.append(cue);locateCue=cue;locateTarget=message;locateScrollTop=box.scrollTop;
+ document.body.append(cue);locateCue=cue;locateTarget=message;locateScrollTop=box.scrollTop;
  // Observe only the active message and its direct carrier for this short cue.
  // Streaming/rerender cannot leave an orphan marker on a different message.
  locateObserver.observe(box,{childList:true});locateObserver.observe(message,{childList:true,subtree:true,characterData:true});

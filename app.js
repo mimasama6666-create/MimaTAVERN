@@ -2939,14 +2939,13 @@ async function regexPreview(value,resources,edit,signal){
   const realApp=document.querySelector('.app-shell'),realChat=qs('story-chat-box'),realArticle=realChat?.querySelector('.message.assistant-msg');
   const canvas=document.getElementById('mima-keyboard-theme-underlay');if(canvas)body.append(canvas.cloneNode(true));
   const app=realApp?.cloneNode(false)||document.createElement('div');app.className=realApp?.className||'app-shell';
-  const viewport=document.createElement('div');viewport.id='mima-app-viewport';viewport.append(app);
   const chat=realChat?.cloneNode(false)||document.createElement('main');chat.id='story-chat-box';chat.className=realChat?.className||'chat-box tavern-story-scope';
   const article=realArticle?.cloneNode(false)||document.createElement('article');article.className=realArticle?.className||'message assistant-msg';
   const header=realArticle?.querySelector('.msg-header');if(header)article.append(header.cloneNode(true));
-  const content=document.createElement('div');content.className='msg-content tavern-story-content safe-html-content';article.append(content);chat.append(article);app.append(chat);body.append(viewport);
+  const content=document.createElement('div');content.className='msg-content tavern-story-content safe-html-content';article.append(content);chat.append(article);app.append(chat);body.append(app);
   // Keep the formal coordinate system and media viewport. Only the preview
   // carrier scroll/height differs; outer editor zoom is cancelled on the iframe.
-  const style=document.createElement('style');style.textContent='html,body{height:auto!important;min-height:100%;overflow:auto!important;margin:0}body{display:block}#mima-app-viewport{position:relative;left:0;top:0;width:100%;height:auto;overflow:visible}.app-shell{height:auto!important;max-height:none!important}#story-chat-box{height:auto!important;max-height:none!important;overflow:visible!important}';head.append(style);html.append(head,body);
+  const style=document.createElement('style');style.textContent='html,body{height:auto!important;min-height:100%;overflow:auto!important;margin:0}body{display:block}.app-shell{height:auto!important;max-height:none!important}#story-chat-box{height:auto!important;max-height:none!important;overflow:visible!important}';head.append(style);html.append(head,body);
   const doc=frame.contentDocument;doc.open();doc.write('<!doctype html>'+html.outerHTML);doc.close();
   await Promise.all([...doc.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.sheet?null:new Promise((resolve,reject)=>{link.addEventListener('load',resolve,{once:true});link.addEventListener('error',()=>reject(Error('预览样式载入失败')),{once:true});signal.addEventListener('abort',resolve,{once:true});})));
   if(!owns())return null;const sources=await MimaFontManager.frameFontSources();if(!owns())return null;
@@ -4846,52 +4845,7 @@ function compileColorModeCss(css){
  return out+src.slice(from);
 }
 
-// Preserve legacy body > .app-shell selectors in the mounted projection only.
-// :where() adds no specificity; authored declarations, URLs and stored bytes
-// remain intact. Inspect selector preludes rather than replacing CSS strings.
-function appViewportSelector(selector){
- let out='',from=0,start=0,quote='',comment=false,round=0,square=0,gap=false;
- for(let i=0;i<selector.length;i++){
-  const ch=selector[i],next=selector[i+1];
-  if(comment){if(ch==='*'&&next==='/'){comment=false;i++;}continue;}
-  if(quote){if(ch==='\\'){i++;continue;}if(ch===quote)quote='';continue;}
-  if(ch==='/'&&next==='*'){comment=true;i++;continue;}
-  if(ch==='\\'){i++;continue;}
-  if(ch==='"'||ch==="'"){quote=ch;continue;}
-  if(!round&&!square&&gap&&!/[\s>+~,]/.test(ch)){start=i;gap=false;}
-  if(ch==='('){round++;continue;}if(ch===')'){round--;continue;}
-  if(ch==='['){square++;continue;}if(ch===']'){square--;continue;}
-  if(round||square)continue;
-  if(/\s/.test(ch)){gap=true;continue;}
-  if(ch==='>'){
-   const before=selector.slice(start,i).replace(/\/\*[\s\S]*?\*\//g,'').trim();
-   if(/^body(?=[.#[:]|$)/i.test(before)&&/^(?:\s|\/\*[\s\S]*?\*\/)*\.app-shell(?=[^\w-]|$)/.test(selector.slice(i+1))){out+=selector.slice(from,i)+'> :where(#mima-app-viewport) >';from=i+1;}
-  }
-  if(/[>+~,]/.test(ch)){start=i+1;gap=false;}
- }
- return out+selector.slice(from);
-}
-function compileAppViewportCss(css){
- const src=String(css);if(!/body[\s\S]*>[\s\S]*\.app-shell/i.test(src))return src;
- let out='',from=0,start=0,quote='',comment=false,round=0,square=0;
- for(let i=0;i<src.length;i++){
-  const ch=src[i],next=src[i+1];
-  if(comment){if(ch==='*'&&next==='/'){comment=false;i++;}continue;}
-  if(quote){if(ch==='\\'){i++;continue;}if(ch===quote)quote='';continue;}
-  if(ch==='/'&&next==='*'){comment=true;i++;continue;}
-  if(ch==='"'||ch==="'"){quote=ch;continue;}
-  if(ch==='(')round++;else if(ch===')')round--;else if(ch==='[')square++;else if(ch===']')square--;
-  if(round||square)continue;
-  if(ch===';'){start=i+1;continue;}if(ch!=='{')continue;
-  const close=findMatchingBrace(src,i);if(close<0)break;
-  const header=src.slice(start,i),clean=header.replace(/^(?:\s|\/\*[\s\S]*?\*\/)*/,'');
-  const body=src.slice(i+1,close),group=/^@(media|supports|container|layer|scope|starting-style)\b/i.test(clean),style=!clean.startsWith('@')&&!clean.startsWith('--');
-  out+=src.slice(from,start)+(style?appViewportSelector(header):header)+'{'+(group||style?compileAppViewportCss(body):body)+'}';
-  i=close;from=start=close+1;
- }
- return out+src.slice(from);
-}
-function compileCustomCss(preset,targetSurface=null){if(!preset?.css)return'';const clean=stripEmbeddedStyleTags(preset.css);if(preset.scope==='app'||preset.surface==='global'&&preset.scope==='app')return compileColorModeCss(compileAppViewportCss(clean));const surface=targetSurface||preset.surface||(preset.scope==='novel'?'novel':preset.scope==='assistant'?'assistant':'chat');if(surface==='novel')return compileColorModeCss(scopeCssWithBrowserParser(clean,'.novel-studio-root'));if(surface==='assistant')return compileColorModeCss(scopeCssWithBrowserParser(clean,'.assistant-studio-panel'));const scope=preset.scope==='global'?'#story-chat-box.tavern-story-scope':'.tavern-story-content';return compileColorModeCss(scopeCssWithBrowserParser(clean,scope))}
+function compileCustomCss(preset,targetSurface=null){if(!preset?.css)return'';const clean=stripEmbeddedStyleTags(preset.css);if(preset.scope==='app'||preset.surface==='global'&&preset.scope==='app')return compileColorModeCss(clean);const surface=targetSurface||preset.surface||(preset.scope==='novel'?'novel':preset.scope==='assistant'?'assistant':'chat');if(surface==='novel')return compileColorModeCss(scopeCssWithBrowserParser(clean,'.novel-studio-root'));if(surface==='assistant')return compileColorModeCss(scopeCssWithBrowserParser(clean,'.assistant-studio-panel'));const scope=preset.scope==='global'?'#story-chat-box.tavern-story-scope':'.tavern-story-content';return compileColorModeCss(scopeCssWithBrowserParser(clean,scope))}
 function ensureGlobalCssStyle(){let tag=qs('mima-global-css-style');if(!tag){tag=document.createElement('style');tag.id='mima-global-css-style';document.head.appendChild(tag)}return tag}
 // One visible CSS version. Prepare immutable assets before touching either mounted
 // stylesheet. A failed/newer request cannot tear down the last successful view.
@@ -5029,7 +4983,7 @@ function applyCustomCss(options={}){
      try{result={...prepared,css:compileCustomCss({...p,css:prepared.css})};}
      catch(error){prepared.discard();throw error;}
      perfCss?.detail('css_resource_prepare',began===null?0:performance.now()-began,{bytes:p.css?.length||0});}
-    cssAbort(signal);pending.push({...item,css:compileColorModeCss(owner==='library-global'?compileAppViewportCss(result.css):result.css),source:p.contentHash?'':p.css||'',hash:p.contentHash||'',signature,result});
+    cssAbort(signal);pending.push({...item,css:compileColorModeCss(result.css),source:p.contentHash?'':p.css||'',hash:p.contentHash||'',signature,result});
    }catch(e){result?.discard?.();throw e;}
   }
   cssAbort(signal);

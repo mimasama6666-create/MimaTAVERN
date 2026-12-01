@@ -1,5 +1,5 @@
-/* One density transform per UI surface. Authored CSS and message contents use
-   their original coordinates; root typography remains in the normal cascade. */
+/* Component coordinates and legacy appearance surfaces share one density service.
+   Author root typography remains entirely in the normal CSS cascade. */
 (() => {
  'use strict';
  let density=100,lastApplied=null;
@@ -10,11 +10,7 @@
   install();const root=document.documentElement,global=active('mima-global-css-style');
   const surfaces={story:!global&&active('mima-custom-css-style'),assistant:!global&&active('assistant-custom-css'),novel:!global&&active('novel-project-custom-css')};
   root.dataset.mimaDensityCoordinates=global?'user-theme':'components';for(const [name,enabled]of Object.entries(surfaces))root.dataset['mimaDensity'+name[0].toUpperCase()+name.slice(1)]=enabled?'legacy':'components';
-  // The prepared CSS dimensions stay at identity. Mixing .8 component lengths
-  // with separate story/theme zooms made authored px/em/rem and controls use
-  // different coordinate systems. Shells/panels now own the sole UI transform.
-  const scale=String(density/125);
-  root.style.setProperty('--mima-component-unit','1');root.style.setProperty('--mima-ui-scale',scale);root.style.setProperty('--mima-legacy-coordinate-scale',scale);
+  root.style.setProperty('--mima-component-unit',global?'1':'.8');root.style.setProperty('--mima-ui-scale',String(density/100*(global?.8:1)));root.style.setProperty('--mima-legacy-coordinate-scale',String(density/125));
   const key=JSON.stringify([density,global,surfaces]);if(lastApplied!==key){lastApplied=key;requestAnimationFrame(()=>window.autoResizeInput?.());document.dispatchEvent(new CustomEvent('mima-density-change'));}
  }
  const inlineFonts=new WeakMap();
