@@ -426,8 +426,7 @@ body.mima-phone-active{
 /* Responsive phone density never makes the OS shell wider than its viewport.
    The visualViewport variable shrinks the actual shell when the keyboard opens. */
 #mima-phone-root .phone-shell{
-  zoom:var(--mima-ui-scale,.8);
-  width:100%;height:calc(var(--phone-visible-height,100dvh) / var(--mima-ui-scale,.8));max-width: calc(800px * var(--mima-component-unit));
+  width:100%;height:var(--phone-visible-height,100dvh);max-width: calc(800px * var(--mima-component-unit));
 }
 @supports (-webkit-touch-callout:none){#mima-phone-root .phone-input{font-size: calc(16px * var(--mima-component-unit))}}
 

@@ -233,7 +233,7 @@
 @media(prefers-reduced-motion:reduce){.atl-splitter,.atl-split-grip,.atl-split-presets button{transition:none!important}}
 /* Editor chrome follows the user's font, density and day/night selection. */
 :host{font-family:var(--font-ui,system-ui);color-scheme:light}
-.atl-app{zoom:var(--mima-legacy-coordinate-scale,.8);width:100%;height:100%;font-family:var(--font-ui,system-ui)}
+.atl-app{width:100%;height:100%;font-family:var(--font-ui,system-ui)}
 :host(.atl-live-dock) .atl-app{height:100%}
 .atl-header{min-height:46px;padding:7px 10px}.atl-toolbar-primary{min-height:36px}
 .atl-header button,.atl-toolbar-secondary>summary,.atl-tabs button,.atl-tabs summary{min-height:36px;padding:6px 9px}

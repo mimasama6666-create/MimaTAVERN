@@ -234,7 +234,8 @@ body::before{
    Plain story prose is isolated from rendered Safe HTML status bars.
    ============================================================ */
 :root{
-  --story-font-size: calc(16px * var(--mima-component-unit));
+  --story-font-size: 16px;
+  --mima-effective-story-font-size:calc(var(--story-font-size) * var(--mima-component-unit) * var(--mima-browser-text-factor));
   --story-line-height:1.78;
   --story-paragraph-gap:1.05em;
   --story-letter-spacing:0em;
@@ -244,7 +245,7 @@ body::before{
 .assistant-msg .story-prose,
 .user-msg .story-prose{
   font-family:inherit;
-  font-size:var(--story-font-size);
+  font-size:var(--mima-effective-story-font-size);
   line-height:var(--story-line-height);
   letter-spacing:var(--story-letter-spacing);
   white-space:pre-wrap;
@@ -253,7 +254,7 @@ body::before{
 .assistant-msg .msg-content.safe-html-content{
   /* This is the story text container, not the surrounding UI chrome. */
   font-family:var(--font-story);
-  font-size:var(--story-font-size);
+  font-size:var(--mima-effective-story-font-size);
   line-height:var(--story-line-height);
   letter-spacing:var(--story-letter-spacing);
 }
@@ -279,7 +280,7 @@ body::before{
 .typography-indent-hint{display:flex;align-items:center;justify-content:space-between;row-gap: calc(10px * var(--mima-component-unit)); column-gap: calc(10px * var(--mima-component-unit));flex-wrap:wrap;margin-top: calc(10px * var(--mima-component-unit));padding-top: calc(9px * var(--mima-component-unit)); padding-right: calc(11px * var(--mima-component-unit)); padding-bottom: calc(9px * var(--mima-component-unit)); padding-left: calc(11px * var(--mima-component-unit));border-top-left-radius: calc(13px * var(--mima-component-unit)); border-top-right-radius: calc(13px * var(--mima-component-unit)); border-bottom-right-radius: calc(13px * var(--mima-component-unit)); border-bottom-left-radius: calc(13px * var(--mima-component-unit));background:rgba(255,255,255,.25);color:var(--muted);font-size: calc(0.72rem * var(--mima-component-unit))}.typography-quick-buttons{display:flex;row-gap: calc(6px * var(--mima-component-unit)); column-gap: calc(6px * var(--mima-component-unit));flex-wrap:wrap}.typography-actions{margin-top: calc(10px * var(--mima-component-unit))}
 @media(max-width:620px){
   .typography-control-row{grid-template-columns: minmax(0px, 1fr) calc(72px * var(--mima-component-unit)) auto}
-  .assistant-msg .story-prose{font-size:var(--story-font-size);line-height:var(--story-line-height)}
+  .assistant-msg .story-prose{font-size:var(--mima-effective-story-font-size);line-height:var(--story-line-height)}
 }
 
 /* ============================================================
@@ -1159,17 +1160,14 @@ body.mima-reading-mode #story-chat-box[data-mima-chat-wallpaper="1"]::before{
 }
 .app-shell > .mima-feature-menu > button:focus-visible{outline:2px solid var(--accent);outline-offset: calc(2px * var(--mima-component-unit))}
 @media(max-width:620px){.app-shell>.mima-feature-menu:not(.hidden){top: calc(calc(62px * var(--mima-component-unit)) + env(safe-area-inset-top));left: calc(7px * var(--mima-component-unit));right: calc(7px * var(--mima-component-unit));padding-top: calc(9px * var(--mima-component-unit)); padding-right: calc(9px * var(--mima-component-unit)); padding-bottom: calc(9px * var(--mima-component-unit)); padding-left: calc(9px * var(--mima-component-unit));row-gap: calc(6px * var(--mima-component-unit)); column-gap: calc(6px * var(--mima-component-unit))}}
-/* R19 global interface density. The root viewport, user CSS source and stored story typography remain untouched. */
-:root{--mima-ui-scale:.8}
-/* Zoom reduces the painted size, so a 100% layout height left a visible
-   unowned strip above the keyboard. Compensate against the VISUAL viewport. */
-.app-shell{zoom:var(--mima-ui-scale);height:calc(var(--mima-viewport-height,100dvh) / var(--mima-ui-scale));max-height:none}
-.session-drawer{zoom:var(--mima-ui-scale)}
-/* Keep the dialog viewport anchor at physical 100%, but scale its actual panel,
-   including px-sized buttons, headings, spacing, and content. */
-.modal{zoom:1}
-.modal > .modal-panel{zoom:var(--mima-ui-scale);font-size: calc(1rem * var(--mima-component-unit))}
-#compat-lab{zoom:var(--mima-ui-scale)}
+/* R51-R7: the physical viewport is never application-density space. */
+:root{--mima-ui-scale:1;--mima-component-unit:.8;--mima-legacy-coordinate-scale:.8;--mima-browser-text-factor:1;--mima-rem-text-correction:1}
+.app-shell{height:var(--mima-viewport-height,100dvh);max-height:none}
+.modal > .modal-panel{font-size:calc(1rem * var(--mima-component-unit))}
+/* The root remains the browser text-preference sensor. Body owns the one
+   normalized text contribution; absolute and relative font values are projected
+   by the density service, not by another inherited browser adjustment. */
+body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 /* Fixed modal backdrops must fill the true visual screen after zoom, not 80% of its height. */
 /* The viewport host must not inherit the 80% content density. */
 .modal{left:var(--mima-viewport-left,0px);top:var(--mima-viewport-top,0px);right:auto;bottom:auto;width:var(--mima-viewport-width,100vw);height:var(--mima-viewport-height,100dvh)}
@@ -1189,9 +1187,9 @@ html #compat-lab.in-chat .compat-main{height: calc(100% - calc(70px * var(--mima
     align-self:flex-start;
     width:100%;
     max-width:none;
-    /* Inside a zoomed panel, sizes are in unscaled layout pixels. */
-    height:calc((var(--mima-viewport-height,100dvh) - 16px) / var(--mima-ui-scale));
-    max-height:calc((var(--mima-viewport-height,100dvh) - 16px) / var(--mima-ui-scale));
+    /* Panel height is in the same physical coordinates as its backdrop. */
+    height:calc(var(--mima-viewport-height,100dvh) - 16px);
+    max-height:calc(var(--mima-viewport-height,100dvh) - 16px);
     min-height:0;
     border-top-left-radius: calc(20px * var(--mima-component-unit)); border-top-right-radius: calc(20px * var(--mima-component-unit)); border-bottom-right-radius: 0px; border-bottom-left-radius: 0px;
   }
@@ -1201,13 +1199,13 @@ html #compat-lab.in-chat .compat-main{height: calc(100% - calc(70px * var(--mima
 
 /* R19 keyboard-safe shared overlays: one unscaled visualViewport coordinate frame. */
 .modal:not(.hidden){max-width:none;max-height:none;min-height:0;box-sizing:border-box;overflow:hidden}
-.modal > .modal-panel{min-height:0;min-width:0;max-height:calc((var(--mima-viewport-height,100dvh) - 16px) / var(--mima-ui-scale));overscroll-behavior:contain}
+.modal > .modal-panel{min-height:0;min-width:0;max-height:calc(var(--mima-viewport-height,100dvh) - 16px);overscroll-behavior:contain}
 .modal .editor-body,.modal .settings-content{scroll-padding-block-start: calc(18px * var(--mima-component-unit)); scroll-padding-block-end: calc(18px * var(--mima-component-unit));min-height:0;overscroll-behavior:contain}
 .modal :is(input,textarea,select){scroll-margin-block-start: calc(18px * var(--mima-component-unit)); scroll-margin-block-end: calc(18px * var(--mima-component-unit))}
 @media(max-width:620px),(max-height:500px) and (orientation:landscape){
  .modal{padding:8px max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));align-items:flex-end}
- #editor-modal>.editor-panel{height:calc((var(--mima-viewport-height,100dvh) - 16px) / var(--mima-ui-scale));max-height:calc((var(--mima-viewport-height,100dvh) - 16px) / var(--mima-ui-scale))}
- #settings-modal>.settings-panel{height:calc((var(--mima-viewport-height,100dvh) - 16px) / var(--mima-ui-scale));max-height:calc((var(--mima-viewport-height,100dvh) - 16px) / var(--mima-ui-scale))}
+ #editor-modal>.editor-panel{height:calc(var(--mima-viewport-height,100dvh) - 16px);max-height:calc(var(--mima-viewport-height,100dvh) - 16px)}
+ #settings-modal>.settings-panel{height:calc(var(--mima-viewport-height,100dvh) - 16px);max-height:calc(var(--mima-viewport-height,100dvh) - 16px)}
  .modal .modal-head{padding-top: calc(9px * var(--mima-component-unit)); padding-right: calc(12px * var(--mima-component-unit)); padding-bottom: calc(9px * var(--mima-component-unit)); padding-left: calc(12px * var(--mima-component-unit))}
  .modal .editor-actions{padding-top: calc(8px * var(--mima-component-unit)); padding-right: calc(12px * var(--mima-component-unit)); padding-bottom: calc(8px * var(--mima-component-unit)); padding-left: calc(12px * var(--mima-component-unit))}
 }
@@ -1216,7 +1214,7 @@ html #compat-lab.in-chat .compat-main{height: calc(100% - calc(70px * var(--mima
 .editor-discard-card{width: min(calc(350px * var(--mima-component-unit)), 100%);padding-top: calc(18px * var(--mima-component-unit)); padding-right: calc(18px * var(--mima-component-unit)); padding-bottom: calc(18px * var(--mima-component-unit)); padding-left: calc(18px * var(--mima-component-unit));background:#fff;border-top-left-radius: calc(18px * var(--mima-component-unit)); border-top-right-radius: calc(18px * var(--mima-component-unit)); border-bottom-right-radius: calc(18px * var(--mima-component-unit)); border-bottom-left-radius: calc(18px * var(--mima-component-unit));box-shadow: rgba(34, 23, 41, 0.267) 0px calc(15px * var(--mima-component-unit)) calc(46px * var(--mima-component-unit));display:grid;row-gap: calc(12px * var(--mima-component-unit)); column-gap: calc(12px * var(--mima-component-unit));font-size: calc(14px * var(--mima-component-unit));line-height:1.5}
 .editor-discard-card>div{display:flex;row-gap: calc(8px * var(--mima-component-unit)); column-gap: calc(8px * var(--mima-component-unit));flex-wrap:wrap;justify-content:flex-end}
 
-/* R19 iOS keyboard regression: the scaled story shell must follow the VISUAL
+/* The story shell must follow the VISUAL
    viewport origin as well as its size. The document is not the composer scroll
    surface; chat-box retains its own independent scroll position. */
 /* Keep the root canvas in the same overflow mode as message editing.
@@ -1225,10 +1223,10 @@ html.mima-composer-keyboard{overscroll-behavior:none}
 html.mima-composer-keyboard body{overflow:hidden;overscroll-behavior:none}
 html:is(.mima-composer-keyboard,.mima-viewport-zoomed) .app-shell{
   position:fixed;
-  top:calc(var(--mima-viewport-top,0px) / var(--mima-ui-scale,1));
-  left:calc(var(--mima-viewport-left,0px) / var(--mima-ui-scale,1));
-  width:calc(var(--mima-viewport-width,100vw) / var(--mima-ui-scale,1));
-  height:calc(var(--mima-viewport-height,100dvh) / var(--mima-ui-scale,1));
+  top:var(--mima-viewport-top,0px);
+  left:var(--mima-viewport-left,0px);
+  width:var(--mima-viewport-width,100vw);
+  height:var(--mima-viewport-height,100dvh);
   max-width:none;margin:0;overflow:hidden;
 }
 /* The keyboard already provides a bottom safe area; do not apply the home
@@ -1248,9 +1246,7 @@ html.mima-composer-keyboard .app-shell>.composer-shell{padding-bottom: calc(10px
   flex-grow: 1; flex-shrink: 1; flex-basis: calc(150px * var(--mima-component-unit));min-height: calc(56px * var(--mima-component-unit));padding-top: calc(10px * var(--mima-component-unit)); padding-right: calc(12px * var(--mima-component-unit)); padding-bottom: calc(10px * var(--mima-component-unit)); padding-left: calc(12px * var(--mima-component-unit));white-space:normal;
 }
 
-/* R19: Mobile settings density must include content and fixed-size form controls.
-   Preserve the 16px unscaled iOS focused input minimum; don't enlarge labels
-   and every control to 20px inside the already zoomed modal. */
+/* Mobile settings use the common component typography. */
 #settings-modal .settings-panel{font-size: calc(0.88rem * var(--mima-component-unit))}
 #settings-modal .settings-panel .settings-tabs button{font-size:.85em;padding-top: calc(7px * var(--mima-component-unit)); padding-right: calc(10px * var(--mima-component-unit)); padding-bottom: calc(7px * var(--mima-component-unit)); padding-left: calc(10px * var(--mima-component-unit))}
 #settings-modal .settings-content{font-size: calc(0.88rem * var(--mima-component-unit));line-height:1.5}
@@ -1267,11 +1263,7 @@ html.mima-composer-keyboard .app-shell>.composer-shell{padding-bottom: calc(10px
 .app-shell>.composer-shell .composer-toolbar :is(button,.ghost-btn,.primary-btn){font-size: calc(0.82rem * var(--mima-component-unit));line-height:1.3}
 .app-shell>.composer-shell .composer-row textarea{font-size: calc(1rem * var(--mima-component-unit));line-height:1.45}
 
-/* R51-R6: Preserve the verified R5 pre-focus protection without changing any
-   authored text, message sizes or UI label density. */
-html.mima-ios-webkit body > .app-shell > .composer-shell > .composer-row textarea#story-input{
-  font-size:calc(16px / var(--mima-ui-scale,1));
-}
+/* R51-R7: keep the pre-start iOS viewport policy; the real textarea uses its normal compact font at all focus states. */
 .app-shell>.composer-shell>.quick-actions{row-gap: calc(5px * var(--mima-component-unit)); column-gap: calc(5px * var(--mima-component-unit));scroll-snap-type:x proximity}
 .app-shell>.composer-shell>.quick-actions>.chip-btn{font-size: calc(0.75rem * var(--mima-component-unit));padding-top: calc(6px * var(--mima-component-unit)); padding-right: calc(9px * var(--mima-component-unit)); padding-bottom: calc(6px * var(--mima-component-unit)); padding-left: calc(9px * var(--mima-component-unit));min-height: calc(36px * var(--mima-component-unit));line-height:1.24;scroll-snap-align:start}
 #settings-modal .modal-head h2{font-size: calc(1.22rem * var(--mima-component-unit));line-height:1.3}
@@ -1542,7 +1534,7 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 .mima-release-footnote{font-size: calc(0.84rem * var(--mima-component-unit));color:var(--muted)}
 /* Counteract density zoom only for the release notice's reading width and font. */
 .modal > .mima-release-note-panel{
-  width:min(calc(550px / var(--mima-ui-scale,1)),calc((100vw - 24px) / var(--mima-ui-scale,1)));
+  width:min(calc(550px * var(--mima-component-unit)),calc(100vw - 24px));
   max-width:none;
 }
 .mima-release-note-content{font-size: calc(1.16rem * var(--mima-component-unit));line-height:1.7}
@@ -1580,10 +1572,10 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 .mima-css-category-title::after,.mima-appearance-fold>summary::after{content:'展开 ▾';flex:0 0 auto;margin-left:auto;color:var(--muted);font-size:.72em;font-weight:650;white-space:nowrap}
 .mima-css-category-fold[open]>.mima-css-category-title::after,.mima-appearance-fold[open]>summary::after{content:'收起 ▴'}
 /* Readable touch labels under the existing 80% UI density; do not change global scale. */
-#settings-modal .settings-content .mima-appearance-jumps button{font-size: calc(calc(13.5px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale,1));line-height:1.35}
-#settings-modal .settings-content .mima-font-manager-shortcuts button{font-size: calc(calc(13px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale,1));line-height:1.4}
-#settings-modal .settings-content .mima-css-list-quick-actions>button{font-size: calc(calc(13px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale,1));line-height:1.4}
-#settings-modal .settings-content .mima-css-category-title{font-size: calc(calc(14px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale,1));line-height:1.4}
+#settings-modal .settings-content .mima-appearance-jumps button{font-size: calc(13.5px * var(--mima-component-unit));line-height:1.35}
+#settings-modal .settings-content .mima-font-manager-shortcuts button{font-size: calc(13px * var(--mima-component-unit));line-height:1.4}
+#settings-modal .settings-content .mima-css-list-quick-actions>button{font-size: calc(13px * var(--mima-component-unit));line-height:1.4}
+#settings-modal .settings-content .mima-css-category-title{font-size: calc(14px * var(--mima-component-unit));line-height:1.4}
 
 /* V5.81 interaction repair — preserve 80% density while keeping actual touch targets. */
 .session-item.is-selected{border-color:var(--accent,#b58cac);background:var(--accent-soft,#f1e6f1);box-shadow: inset calc(3px * var(--mima-component-unit)) 0 var(--accent,#b58cac)}
@@ -1599,7 +1591,7 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 .mima-font-quick-menu{font-family:var(--font-ui);font-weight:var(--mima-ui-weight,inherit);display:flex;align-items:center;row-gap: calc(6px * var(--mima-component-unit)); column-gap: calc(6px * var(--mima-component-unit));flex-wrap:wrap;line-height:1.5}
 .mima-font-quick-menu strong{flex:1 1 auto}
 .mima-font-quick-button{padding-top: calc(6px * var(--mima-component-unit)); padding-right: calc(9px * var(--mima-component-unit)); padding-bottom: calc(6px * var(--mima-component-unit)); padding-left: calc(9px * var(--mima-component-unit));background:var(--accent-soft);border:1px solid var(--line);border-top-left-radius: calc(9px * var(--mima-component-unit)); border-top-right-radius: calc(9px * var(--mima-component-unit)); border-bottom-right-radius: calc(9px * var(--mima-component-unit)); border-bottom-left-radius: calc(9px * var(--mima-component-unit));font-size:.83em}
-.mima-font-quick-story{font-family:var(--font-story);font-weight:var(--mima-story-weight,inherit);font-size: var(--story-font-size,calc(16px * var(--mima-component-unit)));line-height:var(--story-line-height,1.78);letter-spacing:var(--story-letter-spacing,0em)}
+.mima-font-quick-story{font-family:var(--font-story);font-weight:var(--mima-story-weight,inherit);font-size:var(--mima-effective-story-font-size);line-height:var(--story-line-height,1.78);letter-spacing:var(--story-letter-spacing,0em)}
 .mima-font-quick-story p{font-size:inherit;line-height:inherit;margin:0;overflow-wrap:anywhere;letter-spacing:inherit}
 .mima-font-quick-story p+p{margin-top:var(--story-paragraph-gap,1.05em)}
 .mima-font-quick-story p::first-letter{letter-spacing:normal}
@@ -1672,7 +1664,7 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 
 /* V5.89: usable mobile drawer at both 80% and 100% density.
    The list owns the remaining room; batch operations never cover its rows. */
-.session-drawer{box-sizing:border-box;min-height:0;height:calc(var(--mima-viewport-height,100dvh) / var(--mima-ui-scale,1));bottom:auto;max-height:none}
+.session-drawer{box-sizing:border-box;min-height:0;height:var(--mima-viewport-height,100dvh);bottom:auto;max-height:none}
 .session-drawer .session-organizer-toolbar{flex:0 0 auto;row-gap: calc(5px * var(--mima-component-unit)); column-gap: calc(5px * var(--mima-component-unit));margin-top: calc(3px * var(--mima-component-unit)); margin-right: 0px; margin-bottom: calc(5px * var(--mima-component-unit)); margin-left: 0px}
 .session-drawer .session-search{min-height: calc(calc(40px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale,1));padding-top: calc(6px * var(--mima-component-unit)); padding-right: calc(10px * var(--mima-component-unit)); padding-bottom: calc(6px * var(--mima-component-unit)); padding-left: calc(10px * var(--mima-component-unit))}
 .session-drawer .session-list-tabs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.9fr);row-gap: calc(5px * var(--mima-component-unit)); column-gap: calc(5px * var(--mima-component-unit))}
@@ -1734,7 +1726,7 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 #settings-modal .mima-css-actions{display:flex;row-gap: calc(5px * var(--mima-component-unit)); column-gap: calc(5px * var(--mima-component-unit));align-items:center;position:relative;margin-top: calc(3px * var(--mima-component-unit));flex-wrap:nowrap}
 #settings-modal .mima-css-actions>button{flex:0 0 auto;min-width:0;min-height: calc(calc(44px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale,1));padding-top: calc(5px * var(--mima-component-unit)); padding-right: calc(8px * var(--mima-component-unit)); padding-bottom: calc(5px * var(--mima-component-unit)); padding-left: calc(8px * var(--mima-component-unit));font-size: calc(0.8rem * var(--mima-component-unit));border-top-left-radius: calc(9px * var(--mima-component-unit)); border-top-right-radius: calc(9px * var(--mima-component-unit)); border-bottom-right-radius: calc(9px * var(--mima-component-unit)); border-bottom-left-radius: calc(9px * var(--mima-component-unit))}
 #settings-modal .mima-css-actions>.mima-css-apply{flex:1 1 auto;font-weight:700}
-#settings-modal .mima-css-actions>.mima-css-star,#settings-modal .mima-css-actions>.mima-css-more{flex:0 0 calc(42px / var(--mima-ui-scale,1));padding-top: calc(3px * var(--mima-component-unit)); padding-right: calc(3px * var(--mima-component-unit)); padding-bottom: calc(3px * var(--mima-component-unit)); padding-left: calc(3px * var(--mima-component-unit));font-size: calc(1.1rem * var(--mima-component-unit))}
+#settings-modal .mima-css-actions>.mima-css-star,#settings-modal .mima-css-actions>.mima-css-more{flex:0 0 42px;padding-top: calc(3px * var(--mima-component-unit)); padding-right: calc(3px * var(--mima-component-unit)); padding-bottom: calc(3px * var(--mima-component-unit)); padding-left: calc(3px * var(--mima-component-unit));font-size: calc(1.1rem * var(--mima-component-unit))}
 #settings-modal .mima-css-actions .mima-css-more-menu{position:absolute;z-index:10;right:0;top: calc(calc(44px * var(--mima-component-unit)) / var(--mima-legacy-coordinate-scale,1));display:grid;row-gap: calc(3px * var(--mima-component-unit)); column-gap: calc(3px * var(--mima-component-unit));min-width: calc(170px * var(--mima-component-unit));max-width: min(calc(260px * var(--mima-component-unit)), 85vw);padding-top: calc(7px * var(--mima-component-unit)); padding-right: calc(7px * var(--mima-component-unit)); padding-bottom: calc(7px * var(--mima-component-unit)); padding-left: calc(7px * var(--mima-component-unit));border:1px solid var(--line);border-top-left-radius: calc(12px * var(--mima-component-unit)); border-top-right-radius: calc(12px * var(--mima-component-unit)); border-bottom-right-radius: calc(12px * var(--mima-component-unit)); border-bottom-left-radius: calc(12px * var(--mima-component-unit));background:var(--panel-solid,#fff);box-shadow: rgba(25, 20, 31, 0.2) 0px calc(12px * var(--mima-component-unit)) calc(30px * var(--mima-component-unit))}
 #settings-modal .mima-css-more-menu.hidden{display:none!important}
 #settings-modal .mima-css-more-menu>button{width:100%;min-height: calc(36px * var(--mima-component-unit));border:0;border-top-left-radius: calc(8px * var(--mima-component-unit)); border-top-right-radius: calc(8px * var(--mima-component-unit)); border-bottom-right-radius: calc(8px * var(--mima-component-unit)); border-bottom-left-radius: calc(8px * var(--mima-component-unit));padding-top: calc(5px * var(--mima-component-unit)); padding-right: calc(9px * var(--mima-component-unit)); padding-bottom: calc(5px * var(--mima-component-unit)); padding-left: calc(9px * var(--mima-component-unit));font:inherit;font-size: calc(0.82rem * var(--mima-component-unit));text-align:left;background:transparent;color:var(--text)}
@@ -2072,10 +2064,10 @@ html[data-mima-theme="midnight"][data-mima-effective-mode="night"] #mima-local-f
 @media (max-width:1024px) {
   body:not(.mima-reading-mode) > .app-shell {
     position:fixed;
-    left:calc(var(--mima-viewport-left,0px) / var(--mima-ui-scale,1));
-    top:calc(var(--mima-viewport-top,0px) / var(--mima-ui-scale,1));
-    width:calc(var(--mima-viewport-width,100vw) / var(--mima-ui-scale,1));
-    height:calc(var(--mima-viewport-height,100dvh) / var(--mima-ui-scale,1));
+    left:var(--mima-viewport-left,0px);
+    top:var(--mima-viewport-top,0px);
+    width:var(--mima-viewport-width,100vw);
+    height:var(--mima-viewport-height,100dvh);
     box-sizing:border-box;max-width:none;margin:0;
     grid-template-columns:minmax(0,1fr);
   }

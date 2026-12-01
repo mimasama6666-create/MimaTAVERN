@@ -53,10 +53,10 @@
     },
     "app.js": {
       "kind": "application-source",
-      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
-      "approval": "Owner-requested R50 P1-02 and P2-02 compatibility rework",
-      "sha256": "e1e994c99633d241467f1f1b8944dec9827ad64321df9313afe3a9aa5624ab22"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "a888d30e4123adb7e3f779246084a1be9cabf4fb2c1080a94f01f3d7c390420c"
     },
     "apple-touch-icon.png": {
       "kind": "product-asset",
@@ -445,24 +445,24 @@
     },
     "atelier/atelier-core.js": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "fdae8c5dcefeb335b7099eb45e7e7a1b07c8429986df84eb68be0218db4f8734"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "cb086acb2eb761782596f24f46d81f1bf64bc8c5f86194a685cfb13e24598f1b"
     },
     "atelier/atelier-ui.css": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "2a7c69b5bd99db7ce44d678fa18d59d4332064807db4d3c94c594af00effe256"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "3a34190a17abb287fefff1cea6b2b3b4eae8b003a47c6083e8d7c4cb63bd7df6"
     },
     "atelier/atelier-ui.js": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "7b0f50d092c58fbb4963d3f2eaf918e192d51a30b2d6d326b2a20240d14ee49e"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "62dedd3fa16f4744ef2550d562155fa4b48f774816a0045528b1d61ce2188fdc"
     },
     "atelier/atlas-adapter.js": {
       "kind": "application-source",
@@ -620,10 +620,10 @@
     },
     "compat-native-ui.css": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "062df190fd86db0633f09ae878b668c5cff32ac11a322877d106bf027075d22b"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "ebedb25ced39dc762ed938e54b9055365856e813f1e15d1a8a06cadea3ec6b2a"
     },
     "compat-onboarding.js": {
       "kind": "application-source",
@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
-      "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
-      "sha256": "3f13004a214c45fd4eb134cb8322fa5f219c77a80095acc04993ae5cbc7577d6"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "e8cb9819f4dad43be64f792ddf2d969319e78adf96db92d42d15d105a99627c9"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -991,10 +991,10 @@
     },
     "phone/phone-shell.css": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "8e0e2271dd412e7f0473ff4afd8426039f944ea8e556177c608a92780ff6414b"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "21894558c97b12398580a315822d226d7d7384991112a857ae67248305ecef9f"
     },
     "phone/phone-shell.js": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
-      "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
-      "sha256": "660253ff222bc1052c00927a7017a1bb66a25aaf9c62ade5c69a0341393b8e43"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "5797dfbe33afaec1b0d13d7e2108a1a8b6deedaca8ef322306c2b291afcc2c16"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1250,10 +1250,10 @@
     },
     "story-display.js": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "5e1a64debb378bfa1a48ab152348dc24faa000486a03c387ecc0d1380e03d924"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "f813f7ca4e52864bba8a57b28038d65e0a1850a2b621d549f2655fd721b402c5"
     },
     "story-play-tools.css": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
-      "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
-      "sha256": "9cb4f50427e17265a78152e4e0d474032e2f02ba49b8e14f3c30d67ff853c2f7"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "49ef684245802e1f27a38234960fb83a837da9f99b478c128333be6264cb79b9"
     },
     "tavern-backup.js": {
       "kind": "application-source",
@@ -1327,10 +1327,10 @@
     },
     "ui-density.js": {
       "kind": "application-source",
-      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
-      "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
-      "sha256": "92252da1a5c15888b689667fe4ed3f8494c9d3974f65c4c916f046288b230431"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "be1e1e84cc23672589f6cccdaad44fd1164b730a147b4ae44099254be06c9fac"
     },
     "ui-drafts.js": {
       "kind": "application-source",
@@ -1362,10 +1362,10 @@
     },
     "ui-upgrade.css": {
       "kind": "application-source",
-      "origin": "R51-R6 scoped restoration of R49 presentation semantics, preserving R5 input protection",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
-      "approval": "Current owner instruction: fix inconsistent interface scaling; preserve viewport, themes, functionality and data",
-      "sha256": "0cb4257c7c70029cc310a7bcb2af22843df8a293ae5b34bd1f22d8c9fdb2ddd8"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "49b1afe6586c3a772ab1280e4f31fdc947fe81c99799b99afd69a4bdd4bd5512"
     },
     "ui-upgrade.js": {
       "kind": "application-source",
@@ -1474,10 +1474,10 @@
     },
     "workspace-ui.css": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
       "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "50c85564ae4c84a046af4794b9b674a17f7dfcf006a9b23c9433f57609e9bed7"
+      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
+      "sha256": "d6ef156ab32a039bf6e469d5f6e0442b6c1e105b230a6f569960c084d8ab0c6f"
     },
     "worldbook-match-worker.js": {
       "kind": "application-source",

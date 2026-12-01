@@ -140,7 +140,7 @@
 #compat-lab.in-chat #compat-messages .compat-message{width: min(calc(760px * var(--mima-component-unit)), 100%);margin-top: 0px; margin-right: auto; margin-bottom: calc(21px * var(--mima-component-unit)); margin-left: auto;
  padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;line-height:1.78;white-space:normal;}
 #compat-lab.in-chat #compat-messages .compat-message .msg-header{margin-bottom: calc(7px * var(--mima-component-unit));font-size: calc(0.72rem * var(--mima-component-unit));color:var(--muted);font-family:var(--font-ui,inherit)}
-#compat-lab.in-chat #compat-messages .compat-message .msg-content{font-family:var(--font-story);font-size: var(--story-font-size,calc(16px * var(--mima-component-unit)));line-height:var(--story-line-height,1.78);letter-spacing:var(--story-letter-spacing,normal);
+#compat-lab.in-chat #compat-messages .compat-message .msg-content{font-family:var(--font-story);font-size:var(--mima-effective-story-font-size);line-height:var(--story-line-height,1.78);letter-spacing:var(--story-letter-spacing,normal);
  white-space:pre-wrap;overflow-wrap:anywhere;}
 #compat-lab.in-chat #compat-messages .compat-message.assistant .msg-content{padding-top: 0px; padding-right: calc(5px * var(--mima-component-unit)); padding-bottom: 0px; padding-left: calc(5px * var(--mima-component-unit));background:transparent;border:0;box-shadow:none}
 #compat-lab.in-chat #compat-messages .compat-message.user{width: min(calc(650px * var(--mima-component-unit)), 92%);margin-left:auto;margin-right: max(0px, 50% - calc(380px * var(--mima-component-unit)));}

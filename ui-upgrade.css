@@ -45,7 +45,7 @@
 .regex-static-styles{margin-top: calc(10px * var(--mima-component-unit)); margin-right: 0px; margin-bottom: calc(10px * var(--mima-component-unit)); margin-left: 0px;border:1px solid var(--line);border-top-left-radius: calc(10px * var(--mima-component-unit)); border-top-right-radius: calc(10px * var(--mima-component-unit)); border-bottom-right-radius: calc(10px * var(--mima-component-unit)); border-bottom-left-radius: calc(10px * var(--mima-component-unit));padding-top: 0px; padding-right: calc(10px * var(--mima-component-unit)); padding-bottom: 0px; padding-left: calc(10px * var(--mima-component-unit))}
 #regex-test-preview{width:100%;height: calc(360px * var(--mima-component-unit));border:1px solid var(--line);border-top-left-radius: calc(10px * var(--mima-component-unit)); border-top-right-radius: calc(10px * var(--mima-component-unit)); border-bottom-right-radius: calc(10px * var(--mima-component-unit)); border-bottom-left-radius: calc(10px * var(--mima-component-unit));background:var(--bg);margin-top: calc(10px * var(--mima-component-unit));display:block}#regex-test-preview[hidden]{display:none}
 .regex-tester{min-width:0}.regex-tester .prompt-pre{max-height: calc(240px * var(--mima-component-unit));overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-.novel-reading-body{font-family:var(--font-story,inherit);font-size: var(--story-font-size,calc(16px * var(--mima-component-unit)));line-height:var(--story-line-height,1.78);overflow-wrap:anywhere}
+.novel-reading-body{font-family:var(--font-story,inherit);font-size:var(--mima-effective-story-font-size);line-height:var(--story-line-height,1.78);overflow-wrap:anywhere}
 .novel-archive-tools>summary{min-height: calc(38px * var(--mima-component-unit));padding-top: calc(9px * var(--mima-component-unit)); padding-right: 0px; padding-bottom: calc(9px * var(--mima-component-unit)); padding-left: 0px;cursor:pointer}.novel-archive-tools{margin-top: calc(16px * var(--mima-component-unit));border-top:1px solid var(--line)}
 @media(max-width:560px){#settings-modal .settings-content{padding-top: calc(12px * var(--mima-component-unit)); padding-right: calc(13px * var(--mima-component-unit)); padding-bottom: calc(24px * var(--mima-component-unit)); padding-left: calc(13px * var(--mima-component-unit))}.mima-settings-groups{row-gap: calc(4px * var(--mima-component-unit)); column-gap: calc(4px * var(--mima-component-unit))}.mima-settings-groups button{flex:1 0 auto;padding-top: calc(6px * var(--mima-component-unit)); padding-right: calc(9px * var(--mima-component-unit)); padding-bottom: calc(6px * var(--mima-component-unit)); padding-left: calc(9px * var(--mima-component-unit))}#settings-modal .settings-tabs button{padding-top: calc(6px * var(--mima-component-unit)); padding-right: calc(8px * var(--mima-component-unit)); padding-bottom: calc(6px * var(--mima-component-unit)); padding-left: calc(8px * var(--mima-component-unit));font-size: calc(0.82rem * var(--mima-component-unit))}#settings-modal .novel-theme-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mima-settings-fold-body{padding-top: calc(2px * var(--mima-component-unit)); padding-right: calc(10px * var(--mima-component-unit)); padding-bottom: calc(10px * var(--mima-component-unit)); padding-left: calc(10px * var(--mima-component-unit))}}
 
@@ -79,25 +79,9 @@
 #story-chat-box.tavern-story-scope{isolation:isolate}
 [data-mima-display-boundary]{contain:layout;isolation:isolate}
 
-/* Content authored in the legacy HTML coordinate system retains its sizes. */
-@layer mima-builtins {
- body{font-size: calc(1rem * var(--mima-component-unit))}
- :root[data-mima-density-coordinates="components"] .tavern-story-content{zoom:.8;--mima-component-unit:1;--mima-display-rem-unit:1}
- :root[data-mima-density-story="legacy"] #story-chat-box{zoom:.8;--mima-component-unit:1;font-size: calc(1rem * var(--mima-component-unit))}
- :root[data-mima-density-story="legacy"] #story-chat-box .tavern-story-content{zoom:1}
- :root[data-mima-density-assistant="legacy"] #assistant-modal>.modal-panel,
- :root[data-mima-density-novel="legacy"] #novel-modal>.modal-panel{zoom:calc(var(--mima-ui-scale,1) * .8);--mima-component-unit:1;font-size: calc(1rem * var(--mima-component-unit))}
-}
-.assistant-task-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height: calc(320px * var(--mima-component-unit));overflow:auto;font:inherit;font-size: calc(0.86rem * var(--mima-component-unit))}
-
-/* External-card UI keeps one legacy coordinate transform. Its isolated HTML
-   and program controls must not mix an unscaled font shorthand with .8 boxes. */
-:root[data-mima-density-coordinates="components"] #compat-lab{
- zoom:var(--mima-legacy-coordinate-scale,.8);--mima-component-unit:1;font-size:1rem;
- width:calc(var(--mima-viewport-width,100vw) / var(--mima-legacy-coordinate-scale,.8));
- height:calc(var(--mima-viewport-height,100dvh) / var(--mima-legacy-coordinate-scale,.8));
-}
-:root[data-mima-density-coordinates="components"] #compat-lab .tavern-story-content{zoom:1}
+/* All app and author surfaces use one display-density coordinate system. */
+@layer mima-builtins { body{font-size:calc(1rem * var(--mima-component-unit))} }
+.assistant-task-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:calc(320px * var(--mima-component-unit));overflow:auto;font:inherit;font-size:calc(.86rem * var(--mima-component-unit))}
 
 /* Compact story-list appearance switch, shared with the existing appearance setting. */
 .session-drawer .drawer-footer>.mima-drawer-color{grid-column:1/-1;display:flex;align-items:center;gap:calc(5px * var(--mima-component-unit));min-width:0;padding:0 0 calc(4px * var(--mima-component-unit));font-size:calc(.8rem * var(--mima-component-unit));}

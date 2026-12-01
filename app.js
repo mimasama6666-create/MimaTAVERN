@@ -2930,7 +2930,7 @@ async function regexPreview(value,resources,edit,signal){
  const oldContainer=previous.closest('.mima-regex-preview-wrap')||previous,parent=oldContainer.parentElement;
  const wrap=document.createElement('div');wrap.className='mima-regex-preview-wrap';wrap.style.cssText='position:relative;overflow:auto;width:100%;height:360px;min-width:0;visibility:hidden';oldContainer.after(wrap);
  const frame=previous.cloneNode(false);frame.removeAttribute('id');frame.hidden=false;
- const zoom=MimaUiDensity.effectiveZoom(parent);frame.style.cssText='position:absolute;left:0;top:0;max-width:none;margin:0;border:0;box-sizing:content-box;zoom:'+1/zoom+';width:'+innerWidth+'px;height:'+innerHeight+'px';wrap.append(frame);
+ frame.style.cssText='position:absolute;left:0;top:0;max-width:none;margin:0;border:0;box-sizing:content-box;width:'+innerWidth+'px;height:'+innerHeight+'px';wrap.append(frame);
  const owns=()=>editorState===edit&&!signal.aborted&&frame.isConnected,abort=()=>wrap.remove();signal.addEventListener('abort',abort,{once:true});
  try{
   const html=document.documentElement.cloneNode(false);html.classList.remove('mima-settings-paint-guard','mima-editor-open','mima-composer-keyboard','mima-atl-editing');
@@ -2944,8 +2944,8 @@ async function regexPreview(value,resources,edit,signal){
   const header=realArticle?.querySelector('.msg-header');if(header)article.append(header.cloneNode(true));
   const content=document.createElement('div');content.className='msg-content tavern-story-content safe-html-content';article.append(content);chat.append(article);app.append(chat);body.append(app);
   // Keep the formal coordinate system and media viewport. Only the preview
-  // carrier scroll/height differs; outer editor zoom is cancelled on the iframe.
-  const style=document.createElement('style');style.textContent='html,body{height:auto!important;min-height:100%;overflow:auto!important;margin:0}body{display:block}.app-shell{height:auto!important;max-height:none!important}#story-chat-box{height:auto!important;max-height:none!important;overflow:visible!important}';head.append(style);html.append(head,body);
+  // carrier scroll/height differs; the iframe uses the same physical coordinates as the formal page.
+  const style=document.createElement('style');style.textContent='html,body{height:auto!important;min-height:100%;overflow:auto!important;margin:0}body{display:block}.app-shell{position:relative!important;left:0!important;top:0!important;width:100%!important;height:auto!important;max-height:none!important}#story-chat-box{height:auto!important;max-height:none!important;overflow:visible!important}';head.append(style);html.append(head,body);
   const doc=frame.contentDocument;doc.open();doc.write('<!doctype html>'+html.outerHTML);doc.close();
   await Promise.all([...doc.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.sheet?null:new Promise((resolve,reject)=>{link.addEventListener('load',resolve,{once:true});link.addEventListener('error',()=>reject(Error('预览样式载入失败')),{once:true});signal.addEventListener('abort',resolve,{once:true});})));
   if(!owns())return null;const sources=await MimaFontManager.frameFontSources();if(!owns())return null;
@@ -4990,8 +4990,8 @@ function applyCustomCss(options={}){
   if(currentSessionId!==paintSessionId)throw new DOMException('剧情已切换','AbortError');
   cssRecoveryPhase(generation,'painting');
   const next=pending[0];const accepted=await engine?.syncGlobalAppearance?.(appPreset,{allowLegacy:false,preparedProject:next.result?.project??(appPreset?.atelierReleaseKey?engine?.getApplied?.():null)});cssAbort(signal);if(accepted===false)throw new DOMException('外观请求已过时','AbortError');
-  cssPaintRollback=()=>{for(const x of old)if(x.tag.textContent!==x.css)x.tag.textContent=x.css;MimaThemeEngine?.apply?.(cssAppearanceForCurrentMode(lastCssThemeSettings||{...setting,globalCssEnabled:false}));MimaFontManager?.refreshUrlFontUsage?.();restoreLegacyFont({syncSelection:false});return engine?.syncGlobalAppearance?.(old[0].mounted?.p||null,{allowLegacy:false,preparedProject:priorProject});};
-  for(const x of pending)if(x.tag.textContent!==x.css){x.tag.textContent=x.css;perfCss?.detail('css_style_write');}mounted=true;
+  cssPaintRollback=()=>{for(const x of old)if(x.tag.textContent!==x.css){x.tag.textContent=x.css;MimaUiDensity.projectTag(x.tag);}MimaThemeEngine?.apply?.(cssAppearanceForCurrentMode(lastCssThemeSettings||{...setting,globalCssEnabled:false}));MimaFontManager?.refreshUrlFontUsage?.();restoreLegacyFont({syncSelection:false});return engine?.syncGlobalAppearance?.(old[0].mounted?.p||null,{allowLegacy:false,preparedProject:priorProject});};
+  mounted=true;for(const x of pending)if(x.tag.textContent!==x.css){x.tag.textContent=x.css;MimaUiDensity.projectTag(x.tag);perfCss?.detail('css_style_write');}
   const nextTheme=cssAppearanceForCurrentMode({...setting,globalCssPresetId:appPreset?.id||null,globalCssEnabled:!!appPreset});MimaThemeEngine?.apply?.(nextTheme);
   // Old CSS font imports are demand-driven by *mounted* authored CSS, so
   // revisit those references after a successful theme switch, not at startup

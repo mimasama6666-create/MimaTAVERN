@@ -144,6 +144,7 @@
    result.setProperty(name,value,style.getPropertyPriority(name));
    if(value.trim()&&!result.getPropertyValue(name))diagnostics.push({kind:'declaration',name,reason:'浏览器未保留处理后的声明',declaration:(name+':'+value).slice(0,240)});
   }
+  if(materialize&&!font)window.MimaUiDensity?.projectStyle(result,'author');
   return result.cssText;
  }
  function selectors(raw){
@@ -345,7 +346,7 @@
     if(!url)return whole;
     plan.urls.push(url);return `url("${url}")`;
    });
-   document.head.append(tag);plan.tag=tag;
+   document.head.append(tag);window.MimaUiDensity?.projectSheet(tag.sheet,'author');plan.tag=tag;
   }
   startGc();
  }
@@ -646,7 +647,7 @@
   images.clear();ownedUrls.clear();
  });
  window.MimaStoryDisplay={compile,inspectionHtml,compileCss:css,parseFragment,createContext,cleanFragment,scopeHost,
-  forWindow(target){if(target===window)return window.MimaStoryDisplay;if(!instances.has(target)){createStoryDisplay(target);instances.set(target,target.MimaStoryDisplay);}return instances.get(target);},
+  forWindow(target){if(target===window)return window.MimaStoryDisplay;if(!instances.has(target)){target.MimaUiDensity=window.MimaUiDensity;createStoryDisplay(target);instances.set(target,target.MimaStoryDisplay);}return instances.get(target);},
   layoutStats:()=>({hosts:layoutGuards.size,targets:[...layoutGuards.values()].reduce((n,g)=>n+g.targets.size,0),animated:[...layoutGuards.values()].reduce((n,g)=>n+g.animated.size,0)}),
   refreshInlineNames(host,context){
    for(const el of host.querySelectorAll('[style]')){

@@ -561,7 +561,7 @@ function syncPriority(){if(canonicalAppearanceId&&!livePreviewOrigin){releaseLeg
 }
 function activate(project){if(!livePreviewOrigin)canonicalAppearanceId='';if(bypass()){deactivate();return;}
  const result=compiledWithAssets(project,'live','atelier');
- try{const style=ensureStyle();if(style.textContent!==result.css)style.textContent=result.css;document.documentElement.setAttribute('data-mima-atelier-active','1');applied=clone(project);commitAssetOwner('atelier',result.used);syncPriority();if(applied.cssPriority==='legacy-only')removeDecor();else drawDecor(applied);window.dispatchEvent(new Event('mima-atelier-presentation-change'));}
+ try{const style=ensureStyle();if(style.textContent!==result.css){style.textContent=result.css;window.MimaUiDensity?.projectTag(style);}document.documentElement.setAttribute('data-mima-atelier-active','1');applied=clone(project);commitAssetOwner('atelier',result.used);syncPriority();if(applied.cssPriority==='legacy-only')removeDecor();else drawDecor(applied);window.dispatchEvent(new Event('mima-atelier-presentation-change'));}
  catch(e){for(const [src,url] of assetPool)if(![...assetOwners.values()].some(set=>set.has(src))){URL.revokeObjectURL(url);assetPool.delete(src)}throw e;}
 }
 function renderAudit(){
