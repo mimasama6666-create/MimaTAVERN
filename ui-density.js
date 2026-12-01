@@ -1,6 +1,6 @@
-/* R51-R7: physical viewport coordinates never depend on intended density.
-   Project CSS declarations once at their own mount boundary; density changes
-   update inherited variables, not DOM history or stored author CSS. */
+/* R51-R8: physical geometry, compact layout and authored typography have
+   separate baselines. Root is a sensor, never a participant in text projection.
+   Preserve native custom-property cascade; project only supported consumers. */
 (() => {
  'use strict';
  const doc=document,root=doc.documentElement;
@@ -9,13 +9,16 @@
  const themeTags='#mima-global-css-style,#mima-custom-css-style,#assistant-custom-css,#novel-project-custom-css,#mima-atelier-runtime-style,style[data-mima-display-sheet]';
  const textProperties=/^(?:font-size|font|line-height|letter-spacing|word-spacing|text-indent|text-decoration-thickness|text-underline-offset)$/;
  const geometryProperties=/^(?:width|height|min-width|min-height|max-width|max-height|(?:min-|max-)?(?:inline|block)-size|(?:margin|padding|border|outline|inset|scroll-padding|scroll-margin|gap|row-gap|column-gap)(?:-[a-z-]+)?|(?:top|left|right|bottom)$|(?:flex-basis|box-shadow|text-shadow|background(?:-size|-position(?:-[xy])?)?|filter|backdrop-filter|-webkit-backdrop-filter|transform|transform-origin|translate|perspective|perspective-origin|grid-template-(?:columns|rows)|grid-auto-(?:columns|rows)|column-width|stroke-width|border-spacing|clip-path|object-position|offset-distance))$/;
- const reserved=name=>/^--(?:mima-|story-|font-|phone-visible-|novel-reader-)/.test(name);
  const alreadyScaled=value=>/var\(\s*--mima-(?:component-unit|legacy-coordinate-scale|ui-scale|density-factor|effective-story-font-size|browser-text-factor|rem-text-correction|projected-font-)/.test(value);
- const fontAlias=name=>'--mima-projected-font-'+name.slice(2);
+ let nativeTextSizing=false;
+ // CSS custom properties remain untouched, including registered properties,
+ // resets, inline values and definitions in other sheets. Native text sizing
+ // handles their resolved lengths. Non-native engines use only literal
+ // declaration projection; never guess the type of an unresolved var().
  // Token-aware dimension projection of individual CSSOM declaration values.
  // Never touch strings, URLs, colors, custom identifiers, time, angle, em or
  // percentage sizes. The CSS parser retains selector/layer/priority semantics.
- function mapValue(value,{text=false,scale=true,aliases=false}={}){
+ function mapValue(value,{text=false,scale=true}={}){
   let out='';
   for(let i=0;i<value.length;){
    const c=value[i];
@@ -26,7 +29,7 @@
    if(dim&&!/[\w.-]/.test(value[i+dim[0].length]||'')){
     const raw=dim[0],unit=dim[1].toLowerCase(),number=parseFloat(raw);let factors=[];
     const relative=/^(?:ch|ex|cap|ic)$/.test(unit),viewport=/v(?:w|h|min|max)$/.test(unit);
-    if(!relative&&(!viewport||text)&&number!==0){if(scale)factors.push('var(--mima-component-unit,1)');if(text)factors.push(unit==='rem'?'var(--mima-rem-text-correction,1)':'var(--mima-browser-text-factor,1)');}
+    if(!relative&&(!viewport||text)&&number!==0){if(scale)factors.push(text?'var(--mima-font-unit,1)':'var(--mima-component-unit,1)');if(text)factors.push(unit==='rem'?'var(--mima-rem-text-correction,1)':'var(--mima-browser-text-factor,1)');}
     out+=factors.length?'calc('+raw+' * '+factors.join(' * ')+')':raw;i+=raw.length;continue;
    }
    const id=/^(?:--)?[-_a-zA-Z\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*/.exec(value.slice(i));
@@ -38,9 +41,9 @@
      else if(lower==='var'){
       const m=/^\s*(--[-\w\u0080-\uffff]+)\s*(?:,([\s\S]*))?$/.exec(inside);
       if(!m)out+=value.slice(i,end+1);
-      else if(m[1]==='--story-font-size'&&text)out+='calc(var(--story-font-size) * var(--mima-component-unit,1) * var(--mima-browser-text-factor,1))';
-      else {const fallback=m[2]===undefined?'':','+mapValue(m[2],{text,scale,aliases});const original='var('+m[1]+fallback+')';out+=aliases&&text&&!reserved(m[1])?'var('+fontAlias(m[1])+','+original+')':original;}
-     }else out+=name+'('+mapValue(inside,{text,scale,aliases})+')';
+      else if(m[1]==='--story-font-size'&&text)out+='var(--mima-effective-story-font-size)';
+      else out+=value.slice(i,end+1); // Native var() resolution, including fallback and CSS-wide resets.
+     }else out+=name+'('+mapValue(inside,{text,scale})+')';
      i=end+1;continue;
     }out+=name;i=j;continue;
    }
@@ -48,32 +51,30 @@
   }return out;
  }
  function dimensions(value){return mapValue(value,{scale:!alreadyScaled(value)});}
- function projectStyle(style,kind='author',rootRule=false){
+ function projectStyle(style,kind='author'){
   const author=kind==='author',allLengths=author||kind==='atelier';
   const values=[...style].map(name=>[name,style.getPropertyValue(name),style.getPropertyPriority(name)]);
-  // CSSOM exposes unresolved variable shorthands as empty longhands. Recover
-  // the actual font shorthand only if it is present; leave all other empty
-  // longhands alone (their authored shorthand still owns the cascade).
   if(!style.getPropertyValue('font-size')&&style.getPropertyValue('font'))values.push(['font',style.getPropertyValue('font'),style.getPropertyPriority('font')]);
   for(const [name,value,priority] of values){
-   if(!value.trim()||name.startsWith('--mima-projected-font-'))continue;
-   if(author&&name.startsWith('--')&&!reserved(name)){
-    if(/(?:url|image-set)\s*\(/i.test(value)&&value.length>2048)continue;
-    const plain=mapValue(value,{scale:!alreadyScaled(value)}),font=mapValue(value,{text:true,scale:!alreadyScaled(value),aliases:true});
-    if(plain!==value)style.setProperty(name,plain,priority);
-    if(font!==plain||/var\(|(?:[0-9.]+)(?:em|rem|px|%|vw|vh|ch|ex)\b/.test(value))style.setProperty(fontAlias(name),font,priority);
+   if(!value.trim()||name.startsWith('--'))continue; // Never mutate the author variable cascade.
+   if(name==='text-size-adjust'||name==='-webkit-text-size-adjust'){
+    // Invalid at root -> use the original authored value. On descendants the
+    // measured preference is supplied by the text projection, not twice by UA.
+    if(author&&!value.includes('--mima-normalized-text-adjust'))style.setProperty(name,'var(--mima-normalized-text-adjust,'+value+')',priority);
     continue;
    }
-   if(name==='text-size-adjust'||name==='-webkit-text-size-adjust'){
-    // Root is the preference sensor. Nested author resets become inheritance
-    // in the runtime projection only, so text is never adjusted a second time.
-    if(author&&!rootRule)style.setProperty(name,'inherit',priority);continue;
-   }
-   if(rootRule&&(textProperties.test(name)||name==='font-size-adjust'))continue;
    const text=textProperties.test(name),geometry=allLengths&&geometryProperties.test(name);
    if(!text&&!geometry)continue;
-   if(/var\(\s*--mima-(?:effective-story-font-size|browser-text-factor|rem-text-correction|projected-font-)/.test(value))continue;
-   const next=mapValue(value,{text,scale:!alreadyScaled(value),aliases:author});
+   if(/var\(\s*--mima-(?:effective-story-font-size|browser-text-factor|rem-text-correction|font-unit|density-text-unit|input-unit)/.test(value))continue;
+   let next=value;
+   if(text){
+    {
+     // The program's legacy component token encodes compact geometry. Text
+     // instead uses the authored 100% baseline. Relative em/% inherit once.
+     next=next.replace(/var\(\s*--mima-component-unit(?:\s*,[^)]*)?\)/g,'var(--mima-font-unit,1)');
+     if(!nativeTextSizing)next=mapValue(next,{text:true,scale:!alreadyScaled(next)&&!next.includes('--mima-font-unit')});
+    }
+   }else next=mapValue(value,{scale:!alreadyScaled(value)});
    if(next!==value)style.setProperty(name,next,priority);
   }
  }
@@ -82,12 +83,8 @@
   let rules;try{rules=sheet.cssRules;}catch(error){if(error.name==='SecurityError')return false;throw error;}
   projected.set(sheet,kind);
   function walk(list){for(const rule of list){
-   // Font-face descriptors are font metadata, not visual geometry.
    if(rule.type===3){if(rule.styleSheet)projectSheet(rule.styleSheet,kind);continue;}
-   if(rule.style&&(rule.type===1||rule.type===8||rule.constructor?.name==='CSSNestedDeclarations')){
-    let rootRule=false;if(rule.selectorText)try{rootRule=root.matches(rule.selectorText);}catch(_){}
-    projectStyle(rule.style,kind,rootRule);
-   }
+   if(rule.style&&(rule.type===1||rule.type===8||rule.constructor?.name==='CSSNestedDeclarations'))projectStyle(rule.style,kind);
    if(rule.cssRules)walk(rule.cssRules);
   }}walk(rules);return true;
  }
@@ -97,32 +94,95 @@
  // text-size-adjust. The root's percentage and the rem contribution are
  // independent; an already-adjusted rem is not multiplied a second time.
  const probe=doc.createElement('div');probe.setAttribute('aria-hidden','true');probe.style.cssText='position:fixed!important;left:0!important;top:0!important;visibility:hidden!important;pointer-events:none!important;z-index:-1!important;width:0!important;height:0!important;overflow:hidden!important;contain:strict!important';
- const rem=doc.createElement('span'),medium=doc.createElement('span');
- for(const [el,size]of [[rem,'1rem'],[medium,'medium']]){el.style.cssText='display:block!important;box-sizing:content-box!important;font-family:sans-serif!important;font-size:'+size+'!important;text-size-adjust:100%!important;-webkit-text-size-adjust:100%!important;line-height:1!important;width:1em!important;height:1em!important;padding:0!important;border:0!important;margin:0!important;zoom:1!important';probe.append(el);}
+ const rem=doc.createElement('span'),medium=doc.createElement('span'),nativeSample=doc.createElement('span');
+ for(const [el,size]of [[rem,'1rem'],[medium,'medium'],[nativeSample,'16px']]){el.style.cssText='display:block!important;box-sizing:content-box!important;font-family:sans-serif!important;font-size:'+size+'!important;text-size-adjust:100%!important;-webkit-text-size-adjust:100%!important;line-height:1!important;width:1em!important;height:1em!important;padding:0!important;border:0!important;margin:0!important;zoom:1!important';probe.append(el);}
+ nativeSample.style.setProperty('text-size-adjust','125%','important');nativeSample.style.setProperty('-webkit-text-size-adjust','125%','important');
+ // Some engines parse the property but do not actually resize rendered text.
+ // Measure capability rather than infer it from UA or CSS.supports().
  doc.body.append(probe);
+ nativeTextSizing=Math.abs(parseFloat(getComputedStyle(nativeSample).fontSize)-20)<.35;
  function readText(){
   const style=getComputedStyle(root),adjust=style.getPropertyValue('text-size-adjust')||style.getPropertyValue('-webkit-text-size-adjust');
   const pct=/^\s*(\d+(?:\.\d+)?)%\s*$/.exec(adjust),neutralRem=parseFloat(getComputedStyle(rem).fontSize),neutralMedium=parseFloat(getComputedStyle(medium).fontSize);
   const native=pct&&Number(pct[1])>0?Number(pct[1])/100:1,base=neutralMedium>0?neutralMedium:16;
-  textFactor=native*(base/16);
+  textFactor=native!==1?native:base/16;
   // In the observed Alook environment the neutral rem may already be reduced;
   // in Chromium it is not. The measured length distinguishes those paths.
-  remCorrection=native!==1&&Math.abs(neutralRem-base*native)<.35?1:native;
-  return {adjust,rootFont:style.fontSize,neutralRem,neutralMedium,textFactor,remCorrection};
+  remCorrection=native!==1&&(Math.abs(neutralRem-base*native)<.35||Math.abs(neutralRem-16*native)<.35)?1:(native===1?1:native);
+  return {adjust,rootFont:style.fontSize,neutralRem,neutralMedium,textFactor,remCorrection,nativeTextSizing};
  }
- function setVar(name,value){value=String(value);if(root.style.getPropertyValue(name)!==value)root.style.setProperty(name,value);}
- let lastText=null;
+ function setVar(name,value,node=root){value=String(value);if(node.style.getPropertyValue(name)!==value)node.style.setProperty(name,value);}
+ let lastText=null,rootFontOverride=null,rootObserver=null;
+ function restoreRawRoot(){
+  if(!rootFontOverride)return;
+  const current=root.style.getPropertyValue('font-size'),priority=root.style.getPropertyPriority('font-size');
+  if(current===rootFontOverride.applied&&priority==='important'){
+   if(rootFontOverride.value)root.style.setProperty('font-size',rootFontOverride.value,rootFontOverride.priority);
+   else root.style.removeProperty('font-size');
+  }
+  rootFontOverride=null;
+ }
+ function hasAuthoredRootSize(){
+  // Only user theme sheets are relevant: the application never owns root
+  // typography. Evaluate active rules anew, never classify an inactive rule
+  // permanently. If a theme authors its own root size, preserve that baseline.
+  function walk(rules){for(const rule of rules){
+   if(rule.type===4&&!matchMedia(rule.conditionText).matches)continue;
+   if(rule.type===12&&!CSS.supports(rule.conditionText))continue;
+   if(rule.selectorText&&rule.style?.getPropertyValue('font-size')){try{if(root.matches(rule.selectorText))return true;}catch(_){return true;}}
+   if(rule.type===3){try{if(rule.styleSheet&&walk(rule.styleSheet.cssRules))return true;}catch(_){return true;}}
+   if(rule.cssRules&&walk(rule.cssRules))return true;
+  }return false;}
+  for(const tag of doc.querySelectorAll(themeTags)){if(tag.disabled||tag.sheet?.disabled||tag.media&&!matchMedia(tag.media).matches)continue;try{if(tag.sheet&&walk(tag.sheet.cssRules))return true;}catch(_){return true;}}
+  return false;
+ }
+ function normalizeNativeRem(raw){
+  if(!nativeTextSizing||Math.abs(raw.textFactor-1)<.001||!(raw.neutralRem>0))return false;
+  const value=root.style.getPropertyValue('font-size'),priority=root.style.getPropertyPriority('font-size');
+  let base=0;
+  if(value){
+   // The app has no inline root font-size setting. Compare a browser-provided
+   // inline change against the live authored cascade with the inline removed.
+   // The temporary removal is synchronous, before paint, and restored exactly.
+   root.style.removeProperty('font-size');base=parseFloat(getComputedStyle(rem).fontSize);root.style.setProperty('font-size',value,priority);
+  }else if(!hasAuthoredRootSize()){
+   // If the browser also changed its default medium size, use the CSS initial
+   // design reference only when the measured root follows that browser value.
+   base=16;
+  }
+  if(!(base>0)||Math.abs(raw.neutralRem-base*raw.textFactor)>.35)return false;
+  const next=String(base)+'px';root.style.setProperty('font-size',next,'important');
+  rootFontOverride={value,priority,applied:root.style.getPropertyValue('font-size')};return true;
+ }
  function apply(){
-  lastText=readText();const scale=density/125;
+  restoreRawRoot();lastText=readText();const scale=density/125,typography=density/100;
+  const normalized=normalizeNativeRem(lastText);
+  // Root normalization is browser-only, never dependent on the app slider.
+  // The independent neutral probe always reads the original cascade above.
+  lastText.normalizedRem=parseFloat(getComputedStyle(rem).fontSize);
+  lastText.rootRemNormalized=normalized;
+  const nativeFactor=nativeTextSizing?typography*textFactor:1;
+  lastText.nativeFactor=nativeFactor;
   root.dataset.mimaDensityCoordinates='components';
   root.dataset.mimaAuthorThemeActive=[...doc.querySelectorAll('#mima-global-css-style,#mima-custom-css-style,#mima-atelier-runtime-style')].some(tag=>tag.textContent.trim()&&!tag.disabled&&!tag.sheet?.disabled&&(!tag.media||matchMedia(tag.media).matches))?'1':'0';
-  // Legacy read-only variable describes the actual program zoom (always 1).
-  // The persisted percentage is unchanged; all logical lengths use scale.
-  setVar('--mima-ui-scale',1);setVar('--mima-density-factor',scale);setVar('--mima-component-unit',scale);setVar('--mima-legacy-coordinate-scale',scale);setVar('--mima-browser-text-factor',textFactor);setVar('--mima-rem-text-correction',remCorrection);
-  const key=JSON.stringify([density,textFactor,remCorrection]);if(key!==lastApplied){lastApplied=key;requestAnimationFrame(()=>window.autoResizeInput?.());doc.dispatchEvent(new CustomEvent('mima-density-change'));}
+  setVar('--mima-ui-scale',1);setVar('--mima-density-factor',scale);setVar('--mima-component-unit',scale);setVar('--mima-legacy-coordinate-scale',scale);
+  setVar('--mima-density-text-unit',nativeTextSizing?1:typography);setVar('--mima-browser-text-global',nativeTextSizing?1:textFactor);
+  setVar('--mima-font-unit',1);setVar('--mima-browser-text-factor',1);setVar('--mima-rem-text-correction',1);
+  setVar('--mima-font-unit',nativeTextSizing?1:typography,doc.body);
+  setVar('--mima-browser-text-factor',nativeTextSizing?1:textFactor,doc.body);
+  setVar('--mima-rem-text-correction',nativeTextSizing?1:remCorrection,doc.body);
+  setVar('--mima-input-unit',nativeTextSizing?scale/typography:scale*remCorrection,doc.body);
+  setVar('--mima-normalized-text-adjust',(nativeFactor*100)+'%',doc.body);
+  // This is the global text policy, not a geometry scale. Descendant rules
+  // continue to resolve their own font and variable cascade natively.
+  for(const prop of ['text-size-adjust','-webkit-text-size-adjust'])if(doc.body.style.getPropertyValue(prop)!=='var(--mima-normalized-text-adjust,100%)')doc.body.style.setProperty(prop,'var(--mima-normalized-text-adjust,100%)','important');
+  // Discard only this synchronous commit's own root style mutations. Otherwise
+  // a reversible root probe could schedule itself indefinitely.
+  rootObserver?.takeRecords();
+  const key=JSON.stringify([density,textFactor,remCorrection,normalized,lastText.normalizedRem]);if(key!==lastApplied){lastApplied=key;requestAnimationFrame(()=>window.autoResizeInput?.());doc.dispatchEvent(new CustomEvent('mima-density-change'));}
  }
  let scheduled=false;function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;apply();});}
- function inlineFont(el){if(el.nodeType!==1||el.closest('.tavern-story-content,[data-mima-display-boundary],.novel-reading-body,.novel-prose-view,.novel-draft-prose'))return;const value=el.style.fontSize;if(!value||inlineFonts.get(el)===value)return;const next=mapValue(value,{text:true,scale:!alreadyScaled(value)});if(next!==value)el.style.setProperty('font-size',next,el.style.getPropertyPriority('font-size'));inlineFonts.set(el,el.style.fontSize);}
+ function inlineFont(el){if(el.nodeType!==1||el.closest('.tavern-story-content,[data-mima-display-boundary],.novel-reading-body,.novel-prose-view,.novel-draft-prose'))return;const value=el.style.fontSize;if(!value||inlineFonts.get(el)===value)return;const next=nativeTextSizing?value:mapValue(value,{text:true,scale:!alreadyScaled(value)&&!value.includes('--mima-font-unit')});if(next!==value)el.style.setProperty('font-size',next,el.style.getPropertyPriority('font-size'));inlineFonts.set(el,el.style.fontSize);}
  function adapt(node){if(!node)return;inlineFont(node);for(const el of node.querySelectorAll('[style*="font-size"]'))inlineFont(el);}
  const panels=['settings-content','assistant-studio-root','novel-studio-root','compat-lab'];
  for(const id of panels){const panel=doc.getElementById(id);if(!panel)continue;adapt(panel);new MutationObserver(records=>{for(const record of records){if(record.type==='attributes')inlineFont(record.target);else for(const node of record.addedNodes)if(node.nodeType===1&&!node.matches('.tavern-story-content,[data-mima-display-boundary]')&&!node.closest('.tavern-story-content,[data-mima-display-boundary]'))adapt(node);}}).observe(panel,{childList:true,subtree:true,attributes:true,attributeFilter:['style']});}
@@ -136,10 +196,22 @@
   }
  }
  function effectiveZoom(el){if(Number(el?.currentCSSZoom)>0)return Number(el.currentCSSZoom);let zoom=1;for(let node=el;node;node=node.parentElement)zoom*=parseFloat(getComputedStyle(node).zoom)||1;return zoom;}
- window.MimaUiDensity={adapt,set(value){density=value;apply();},install,dimensions,snapshotHead,effectiveZoom,projectStyle,projectSheet,projectTag,diagnostics:()=>({...lastText,density,scale:density/125})};
+ window.MimaUiDensity={adapt,set(value){density=value;apply();},install,dimensions,snapshotHead,effectiveZoom,projectStyle,projectSheet,projectTag,diagnostics:()=>({...lastText,density,scale:density/125,typography:density/100})};
+ // The application owns these physical anchors, not the author's density.
+ // Inline importance also protects against a legacy unlayered !important rule.
+ const physicalSelector='html,body,body>.app-shell,body>.modal,body>#compat-lab,body>.session-drawer,body>#drawer-scrim';
+ const anchorObserver=new MutationObserver(records=>{for(const {target} of records)if(target.matches(physicalSelector))protectAnchor(target);});
+ const watchedAnchors=new WeakSet();
+ function protectAnchor(el){if(el.style.getPropertyValue('zoom')!=='1'||el.style.getPropertyPriority('zoom')!=='important')el.style.setProperty('zoom','1','important');if(!watchedAnchors.has(el)){watchedAnchors.add(el);anchorObserver.observe(el,{attributes:true,attributeFilter:['style']});}}
+ function protectPhysical(){for(const el of doc.querySelectorAll(physicalSelector))protectAnchor(el);}
+ protectPhysical();
+ new MutationObserver(protectPhysical).observe(doc.body,{childList:true});
  install();
- if(doc.head)new MutationObserver(records=>{let changed=false;const tags=new Set();for(const record of records){const target=record.target.nodeType===1?record.target:record.target.parentElement;if(target?.matches(themeTags)){tags.add(target);changed=true;}for(const node of [...record.addedNodes||[],...record.removedNodes||[]])if(node.nodeType===1){if(node.matches(themeTags)){if(node.isConnected)tags.add(node);changed=true;}else if(node.matches('link[rel=stylesheet]')&&node.isConnected){projectTag(node);node.addEventListener('load',()=>{projectTag(node);schedule();},{once:true});}else if(node.matches('style'))changed=true;}}for(const tag of tags)projectTag(tag);if(changed)schedule();}).observe(doc.head,{childList:true,characterData:true,attributes:true,attributeFilter:['disabled','media'],subtree:true});
- new MutationObserver(schedule).observe(root,{attributes:true,attributeFilter:['style','class','data-theme','data-mima-theme','data-mima-effective-mode']});
+ if(doc.head)new MutationObserver(records=>{let changed=false;const tags=new Set();for(const record of records){const target=record.target.nodeType===1?record.target:record.target.parentElement;if(target?.matches(themeTags)){tags.add(target);if(!target.matches('style[data-mima-display-sheet]'))changed=true;}for(const node of [...record.addedNodes||[],...record.removedNodes||[]])if(node.nodeType===1){if(node.matches(themeTags)){if(node.isConnected)tags.add(node);if(!node.matches('style[data-mima-display-sheet]'))changed=true;}else if(node.matches('link[rel=stylesheet]')&&node.isConnected){projectTag(node);node.addEventListener('load',()=>{projectTag(node);schedule();},{once:true});}else if(node.matches('style:not([data-mima-display-guard])'))changed=true;}}for(const tag of tags)projectTag(tag);if(changed)schedule();}).observe(doc.head,{childList:true,characterData:true,attributes:true,attributeFilter:['disabled','media'],subtree:true});
+ // A keyboard/viewport commit changes root geometry variables repeatedly.
+ // Do not remove/reapply the root font or remeasure on those unrelated writes.
+ function rootTextSignature(css){const scratch=doc.createElement('i').style;scratch.cssText=css||'';return [...scratch].filter(name=>name==='font-size'||name==='font'||name==='text-size-adjust'||name==='-webkit-text-size-adjust'||name.startsWith('--')&&!/^--(?:mima-|phone-visible-)/.test(name)).sort().map(name=>name+':'+scratch.getPropertyValue(name)+':'+scratch.getPropertyPriority(name)).join(';');}
+ rootObserver=new MutationObserver(records=>{if(records.some(r=>r.attributeName!=='style'||rootTextSignature(r.oldValue)!==rootTextSignature(root.getAttribute('style'))))schedule();});rootObserver.observe(root,{attributes:true,attributeOldValue:true,attributeFilter:['style','class','data-theme','data-mima-theme','data-mima-effective-mode']});
  if(window.ResizeObserver){const observer=new ResizeObserver(schedule);observer.observe(rem);observer.observe(medium);}
  window.addEventListener('resize',schedule,{passive:true});window.addEventListener('pageshow',schedule);doc.addEventListener('visibilitychange',()=>{if(!doc.hidden)schedule();});
  apply();

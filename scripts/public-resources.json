@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
-      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
-      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
-      "sha256": "e8cb9819f4dad43be64f792ddf2d969319e78adf96db92d42d15d105a99627c9"
+      "origin": "R51-R8 owner-requested density compatibility repair based on the verified R51-R7 repository",
+      "purpose": "Separate physical coordinates, compact layout, and authored font baseline; preserve author variables and other resources",
+      "approval": "Owner requested R8 P1 repair; controlled-render source review only; deployment not approved",
+      "sha256": "cd7a33abf36ba85e57fde7be72e4e8c6ca94679be8979882e34da77a5496751a"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
-      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
-      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
-      "sha256": "5797dfbe33afaec1b0d13d7e2108a1a8b6deedaca8ef322306c2b291afcc2c16"
+      "origin": "R51-R8 owner-requested density compatibility repair based on the verified R51-R7 repository",
+      "purpose": "Separate physical coordinates, compact layout, and authored font baseline; preserve author variables and other resources",
+      "approval": "Owner requested R8 P1 repair; controlled-render source review only; deployment not approved",
+      "sha256": "e94a3f5f8396ca60df51fe5bf2ec9dcb3598d87f32537be5155f9b8c36439569"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
-      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
-      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
-      "sha256": "49ef684245802e1f27a38234960fb83a837da9f99b478c128333be6264cb79b9"
+      "origin": "R51-R8 owner-requested density compatibility repair based on the verified R51-R7 repository",
+      "purpose": "Separate physical coordinates, compact layout, and authored font baseline; preserve author variables and other resources",
+      "approval": "Owner requested R8 P1 repair; controlled-render source review only; deployment not approved",
+      "sha256": "2fb48ca9e5cfc28d66b3285fbb2f8042f3b67400eb91be9b5caaeec0a6d0a774"
     },
     "tavern-backup.js": {
       "kind": "application-source",
@@ -1327,10 +1327,10 @@
     },
     "ui-density.js": {
       "kind": "application-source",
-      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
-      "purpose": "Restore historical density/layout compatibility or its direct dependent release binding",
-      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
-      "sha256": "be1e1e84cc23672589f6cccdaad44fd1164b730a147b4ae44099254be06c9fac"
+      "origin": "R51-R8 owner-requested density compatibility repair based on the verified R51-R7 repository",
+      "purpose": "Separate physical coordinates, compact layout, and authored font baseline; preserve author variables and other resources",
+      "approval": "Owner requested R8 P1 repair; controlled-render source review only; deployment not approved",
+      "sha256": "b6c24fa0e3789313d2780f5c8650ae45e8d55d39a01573def2d483def2f921e9"
     },
     "ui-drafts.js": {
       "kind": "application-source",

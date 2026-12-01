@@ -1,11 +1,11 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R7",
+  "revision": "R51-R8",
   "date": "2026-12-01",
-  "source_base": "R51-R6-R49-presentation-baseline",
-  "production_base_sha256": "8f88cbe4997583b3f836df3ecf45576321c87622972e2c9ef262b7cf48d808fd",
-  "repository_base_sha256": "e47e6fffa9da34e6c4cb9c308937cdcad92208d0b2038cdb97b0f7f6bc271b94",
+  "source_base": "R51-R7",
+  "production_base_sha256": "d3d20d9171ca2d987b21001196b2cc373079adceaaed8c9ea7855b187a5f31a5",
+  "repository_base_sha256": "1264166caacec86e532df7a8be728f04a0fc02ba98e1f738afd2cdf37b5a8c34",
   "user_resources": "explicit import only",
-  "presentation_reference": "R51-R6 exact repository, controlled R7 viewport and typography replay",
-  "validation_status": "controlled-render-candidate; native iOS and full application regression not verified"
+  "presentation_reference": "V5.94 source, R48/R49 source, R6 recorded device baseline",
+  "validation_status": "NO-GO; controlled-render source review candidate; non-native variable typography and full application/native iOS unverified or incomplete"
 }
