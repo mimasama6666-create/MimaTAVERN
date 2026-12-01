@@ -51,27 +51,33 @@ function viewport(){
  const v=window.visualViewport,root=doc.documentElement,r=root.style;
  const height=Math.max(1,v?.height||innerHeight),width=Math.max(1,v?.width||innerWidth);
  const top=v?.offsetTop||0,left=v?.offsetLeft||0;
+ const scale=v?.scale||1,zoomed=Math.abs(scale-1)>.001;
+ // Compare keyboard occlusion in one scale basis. A magnified visual viewport
+ // is shorter even without an IME, and its offset can be ordinary panning.
+ // The raw CSS-pixel bounds below still belong exclusively to physical hosts.
+ const unzoomedHeight=height*scale,unzoomedWidth=width*scale;
  // Page magnification and the IME are separate states. Width and height of
  // the app must share one visual viewport whenever the page is magnified.
- root.classList.toggle('mima-viewport-zoomed',Math.abs((v?.scale||1)-1)>.001);
+ root.classList.toggle('mima-viewport-zoomed',zoomed);
  // Only a numerical viewport transition can demonstrate a keyboard geometry
  // transition. A duplicate/stale resize/scroll event is never close evidence.
  const viewportMoved=lastViewport.height!==undefined &&
-  (Math.abs(lastViewport.height-height)>1||Math.abs(lastViewport.top-top)>1);
+  (Math.abs(lastViewport.height-height)>1||Math.abs(lastViewport.top-top)>1||Math.abs((lastViewport.scale||1)-scale)>.001);
  for(const [name,value] of [['height',height],['width',width],['top',top],['left',left]]){
   if(lastViewport[name]!==value){lastViewport[name]=value;r.setProperty('--mima-viewport-'+name,value+'px');}
  }
+ lastViewport.scale=scale;
  const focused=isComposerControl(doc.activeElement);
  const editableFocused=isEditableControl(doc.activeElement);
  // Store a baseline only while the viewport is known to be unobscured.
- if(!restingViewportHeight || Math.abs(width-restingViewportWidth)>40){
-  restingViewportHeight=Math.max(height,window.innerHeight||0,root.clientHeight||0);
-  restingViewportWidth=width;
+ if(!restingViewportHeight || Math.abs(unzoomedWidth-restingViewportWidth)>40){
+  restingViewportHeight=Math.max(unzoomedHeight,window.innerHeight||0,root.clientHeight||0);
+  restingViewportWidth=unzoomedWidth;
  }else if(!editableFocused && !keyboardSessionActive()){
-  restingViewportHeight=Math.max(restingViewportHeight,height);
+  restingViewportHeight=Math.max(restingViewportHeight,unzoomedHeight);
  }
  const referenceHeight=Math.max(restingViewportHeight,window.innerHeight||0,root.clientHeight||0);
- const obscured=!!(v && (referenceHeight-height>100 || Math.abs(top)>30));
+ const obscured=!!(v && (referenceHeight-unzoomedHeight>100 || !zoomed&&Math.abs(top)>30));
  if(keyboardSessionActive()){
   if(obscured){
    keyboardViewportWasObscured=true;
@@ -89,7 +95,7 @@ function viewport(){
   root.classList.toggle('mima-composer-keyboard',geometry);
  }
  if(keyboardSessionActive() && !focused && keyboardDismissPending){
-  const viewportClosed=referenceHeight-height<=55 && Math.abs(top)<=20;
+  const viewportClosed=referenceHeight-unzoomedHeight<=55 && (zoomed||Math.abs(top)<=20);
   // Once we have observed an obscured viewport, the matching recovery is
   // required. Before any obscuration was observed, allow the ordinary no-IME
   // exit only after focus has actually departed editable controls. Focus

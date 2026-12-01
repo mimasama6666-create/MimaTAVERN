@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
-      "purpose": "R51 identity and cache keys for root canvas and history locate source",
-      "approval": "Current owner R51 order; preserve the accepted R50-R1 viewport host and business modules",
-      "sha256": "08377099e94aa53abab8abafebfb45ed2858bb5aa78dc8112eb60c318e73c9eb"
+      "origin": "MimaTAVERN R51-R1 complete distribution; owner-requested R51-R2 viewport/composer rework",
+      "purpose": "R51-R2 entry: permit browser magnification and refresh viewport/layout modules",
+      "approval": "Current owner instruction: continue viewport/keyboard/composer repairs, preserve existing UI density, themes, functionality and data",
+      "sha256": "82cf0843c426343b73dbc6f906e807219be34d363b03db91aba366c13d156adf"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
-      "purpose": "Record R51 identity and exact R50-R1 repository and production archive ancestry",
-      "approval": "Current owner R51 complete repository and production delivery",
-      "sha256": "93502a907fa0d8968d9db722d880a581040347c31144b6d349cffe7a83ecbb49"
+      "origin": "MimaTAVERN R51-R1 complete distribution; owner-requested R51-R2 viewport/composer rework",
+      "purpose": "R51-R2 identity and exact complete R51-R1 archive ancestry",
+      "approval": "Current owner instruction: continue viewport/keyboard/composer repairs, preserve existing UI density, themes, functionality and data",
+      "sha256": "79741a8ac0ecf8293182366774308146afe1fe913535ff1d976adf13658e0dd7"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
-      "purpose": "Keep root paint independent of internal canvas readiness and provide a matching body fallback",
-      "approval": "Current owner R51 RootCanvas order; freeze viewport geometry, density and composer appearance",
-      "sha256": "bb56cad53416355bff66d7af99bc061b7e099a905f9ca5778c9398651fd2ca13"
+      "origin": "MimaTAVERN R51-R1 complete distribution; owner-requested R51-R2 viewport/composer rework",
+      "purpose": "Keep physical hosts non-scrollable and bound the composer to remaining grid space",
+      "approval": "Current owner instruction: continue viewport/keyboard/composer repairs, preserve existing UI density, themes, functionality and data",
+      "sha256": "af7eaf8ba9d0049ca0a75fd2da5c6e48feed6ac63789e831b3af596526c9d58e"
     },
     "tavern-backup.js": {
       "kind": "application-source",
@@ -1327,10 +1327,10 @@
     },
     "ui-density.js": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
-      "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "92252da1a5c15888b689667fe4ed3f8494c9d3974f65c4c916f046288b230431"
+      "origin": "Owner-requested R51-R1 UI size regression repair of the complete R51 repository",
+      "purpose": "Use one stable UI transform without switching coordinate systems when CSS surfaces mount",
+      "approval": "Current owner instruction: fix inconsistent interface scaling; preserve viewport, themes, functionality and data",
+      "sha256": "76e8d01d70a87adede8d4d30259dc0b5f2f9fd04f183ba3d2ead93cc839b78cb"
     },
     "ui-drafts.js": {
       "kind": "application-source",
@@ -1355,17 +1355,17 @@
     },
     "ui-layout.js": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
-      "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "2ca1dac6c4df94a83540d646ee9128998d084a12dc5b162592e4a0ff540980a8"
+      "origin": "MimaTAVERN R51-R1 complete distribution; owner-requested R51-R2 viewport/composer rework",
+      "purpose": "Separate magnification and panning from keyboard occlusion in the existing lifecycle",
+      "approval": "Current owner instruction: continue viewport/keyboard/composer repairs, preserve existing UI density, themes, functionality and data",
+      "sha256": "b7eb9384f3f35352724726115179aa0539e8bc2179edcf7e0874dfcc0e456f79"
     },
     "ui-upgrade.css": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
-      "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "0cb4257c7c70029cc310a7bcb2af22843df8a293ae5b34bd1f22d8c9fdb2ddd8"
+      "origin": "Owner-requested R51-R1 UI size regression repair of the complete R51 repository",
+      "purpose": "Remove nested story/panel zoom compensation and retain density ownership for detached UI surfaces",
+      "approval": "Current owner instruction: fix inconsistent interface scaling; preserve viewport, themes, functionality and data",
+      "sha256": "a5ebe27b3588473d5d8d57e3736d7fb9cbb88e2d3a4377ce73f675a34556232b"
     },
     "ui-upgrade.js": {
       "kind": "application-source",

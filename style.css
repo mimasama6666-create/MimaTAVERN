@@ -38,7 +38,7 @@ button { border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .auth-card { width: min(calc(410px * var(--mima-component-unit)), 100%); padding-top: calc(28px * var(--mima-component-unit)); padding-right: calc(28px * var(--mima-component-unit)); padding-bottom: calc(28px * var(--mima-component-unit)); padding-left: calc(28px * var(--mima-component-unit)); border-top-left-radius: calc(28px * var(--mima-component-unit)); border-top-right-radius: calc(28px * var(--mima-component-unit)); border-bottom-right-radius: calc(28px * var(--mima-component-unit)); border-bottom-left-radius: calc(28px * var(--mima-component-unit)); display:grid; row-gap: calc(14px * var(--mima-component-unit)); column-gap: calc(14px * var(--mima-component-unit)); }
 .brand-mark { font-size: calc(2rem * var(--mima-component-unit)); }.auth-title{font-size: calc(1.6rem * var(--mima-component-unit));font-weight:800}.auth-subtitle{color:var(--muted);line-height:1.55}.danger-text{color:var(--danger);min-height:1.2em}
 
-.app-shell { height:100dvh; display:grid; grid-template-rows:auto auto minmax(0,1fr) max-content; max-width: calc(1100px * var(--mima-component-unit)); margin:auto; position:relative; }
+.app-shell { height:100dvh; display:grid; grid-template-rows:max-content max-content minmax(0,1fr) minmax(0,max-content); max-width: calc(1100px * var(--mima-component-unit)); margin:auto; position:relative; }
 .topbar { min-height: calc(68px * var(--mima-component-unit)); display:flex; align-items:center; row-gap: calc(10px * var(--mima-component-unit)); column-gap: calc(10px * var(--mima-component-unit)); padding:calc(10px + env(safe-area-inset-top)) 12px 10px; border-bottom:1px solid var(--line); z-index:10; }
 .icon-btn { min-width: calc(40px * var(--mima-component-unit)); height: calc(40px * var(--mima-component-unit)); border-top-left-radius: calc(14px * var(--mima-component-unit)); border-top-right-radius: calc(14px * var(--mima-component-unit)); border-bottom-right-radius: calc(14px * var(--mima-component-unit)); border-bottom-left-radius: calc(14px * var(--mima-component-unit)); background:rgba(255,255,255,.62); border:1px solid var(--line); display:grid; place-items:center; }
 .icon-btn:active,.chip-btn:active,.primary-btn:active,.ghost-btn:active { transform:scale(.97); }
@@ -1169,16 +1169,21 @@ body.mima-reading-mode #story-chat-box[data-mima-chat-wallpaper="1"]::before{
  width:var(--mima-viewport-width,100vw);
  height:var(--mima-viewport-height,100dvh);
  min-width:0;min-height:0;box-sizing:border-box;
- overflow:hidden;zoom:1;
+ overflow:hidden;overflow:clip;zoom:1;
 }
 #mima-app-viewport > .app-shell{
  position:relative;left:0;top:0;
  /* zoom already resolves percentages against the unscaled parent. */
  width:100%;
  height:100%;
- max-height:none;overflow:hidden;
+ max-height:none;overflow:hidden;overflow:clip;
  zoom:var(--mima-ui-scale);margin-inline:auto;
 }
+/* Only the chat and textarea scroll. The composer can consume the space left
+   by fixed chrome; its input row yields before the whole page overflows. */
+.app-shell > .composer-shell{min-height:0;display:flex;flex-direction:column;align-self:stretch}
+.app-shell > .composer-shell > *{flex:0 0 auto}
+.app-shell > .composer-shell > .composer-row{flex:0 1 auto;min-height:0}
 .session-drawer{zoom:var(--mima-ui-scale)}
 /* Keep the dialog viewport anchor at physical 100%, but scale its actual panel,
    including px-sized buttons, headings, spacing, and content. */
@@ -1621,7 +1626,7 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 @media (max-width:700px){
   html.mima-composer-keyboard .app-shell > .composer-shell .composer-row textarea#story-input{
     min-height: calc(58px * var(--mima-component-unit)) !important;
-    max-height:min(360px,calc(var(--mima-viewport-height,100dvh) * .56))!important;
+    max-height:min(360px,calc(var(--mima-viewport-height,100dvh) * .56),100%)!important;
     overflow-y:auto;
     overscroll-behavior:contain;
     -webkit-overflow-scrolling:touch;
@@ -1868,7 +1873,7 @@ button>.mima-gothic-ui-icon,summary>.mima-gothic-ui-icon{vertical-align:middle;m
   border-top-width: calc(1px * var(--mima-component-unit)); border-right-width: calc(1px * var(--mima-component-unit)); border-bottom-width: calc(1px * var(--mima-component-unit)); border-left-width: calc(1px * var(--mima-component-unit));
   min-height: calc(58px * var(--mima-component-unit));
   min-width:0;
-  max-height:min(360px,calc(var(--mima-viewport-height,100dvh) * .56));
+  max-height:min(360px,calc(var(--mima-viewport-height,100dvh) * .56),100%);
   overflow-y:auto;
   overscroll-behavior:contain;
 }
