@@ -1,10 +1,12 @@
-/* R51-R8: physical geometry, compact layout and authored typography have
-   separate baselines. Root is a sensor, never a participant in text projection.
-   Preserve native custom-property cascade; project only supported consumers. */
+/* R51-R9: legacy compact program typography and authored rich-content sizes
+   respond to the same relative display preference. Physical geometry is independent. */
 (() => {
  'use strict';
  const doc=document,root=doc.documentElement;
- let density=100,lastApplied='',textFactor=1,remCorrection=1;
+ // V5.94 default UI density was 80%, migrated to display 100% in app.js.
+ const LEGACY_DEFAULT_UI_DENSITY=80,DISPLAY_DEFAULT_DENSITY=100;
+ const compactBaseline=LEGACY_DEFAULT_UI_DENSITY/DISPLAY_DEFAULT_DENSITY;
+ let density=DISPLAY_DEFAULT_DENSITY,lastApplied='',textFactor=1,remCorrection=1;
  const projected=new WeakMap(),inlineFonts=new WeakMap();
  const themeTags='#mima-global-css-style,#mima-custom-css-style,#assistant-custom-css,#novel-project-custom-css,#mima-atelier-runtime-style,style[data-mima-display-sheet]';
  const textProperties=/^(?:font-size|font|line-height|letter-spacing|word-spacing|text-indent|text-decoration-thickness|text-underline-offset)$/;
@@ -18,7 +20,7 @@
  // Token-aware dimension projection of individual CSSOM declaration values.
  // Never touch strings, URLs, colors, custom identifiers, time, angle, em or
  // percentage sizes. The CSS parser retains selector/layer/priority semantics.
- function mapValue(value,{text=false,scale=true}={}){
+ function mapValue(value,{text=false,scale=true,author=false}={}){
   let out='';
   for(let i=0;i<value.length;){
    const c=value[i];
@@ -29,7 +31,7 @@
    if(dim&&!/[\w.-]/.test(value[i+dim[0].length]||'')){
     const raw=dim[0],unit=dim[1].toLowerCase(),number=parseFloat(raw);let factors=[];
     const relative=/^(?:ch|ex|cap|ic)$/.test(unit),viewport=/v(?:w|h|min|max)$/.test(unit);
-    if(!relative&&(!viewport||text)&&number!==0){if(scale)factors.push(text?'var(--mima-font-unit,1)':'var(--mima-component-unit,1)');if(text)factors.push(unit==='rem'?'var(--mima-rem-text-correction,1)':'var(--mima-browser-text-factor,1)');}
+    if(!relative&&(!viewport||text)&&number!==0){if(scale)factors.push(text?(author?'var(--mima-author-font-unit,1)':'var(--mima-font-unit,1)'):'var(--mima-component-unit,1)');if(text)factors.push(unit==='rem'?'var(--mima-rem-text-correction,1)':'var(--mima-browser-text-factor,1)');}
     out+=factors.length?'calc('+raw+' * '+factors.join(' * ')+')':raw;i+=raw.length;continue;
    }
    const id=/^(?:--)?[-_a-zA-Z\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*/.exec(value.slice(i));
@@ -43,7 +45,7 @@
       if(!m)out+=value.slice(i,end+1);
       else if(m[1]==='--story-font-size'&&text)out+='var(--mima-effective-story-font-size)';
       else out+=value.slice(i,end+1); // Native var() resolution, including fallback and CSS-wide resets.
-     }else out+=name+'('+mapValue(inside,{text,scale})+')';
+     }else out+=name+'('+mapValue(inside,{text,scale,author})+')';
      i=end+1;continue;
     }out+=name;i=j;continue;
    }
@@ -65,15 +67,13 @@
    }
    const text=textProperties.test(name),geometry=allLengths&&geometryProperties.test(name);
    if(!text&&!geometry)continue;
-   if(/var\(\s*--mima-(?:effective-story-font-size|browser-text-factor|rem-text-correction|font-unit|density-text-unit|input-unit)/.test(value))continue;
+   if(/var\(\s*--mima-(?:effective-story-font-size|browser-text-factor|rem-text-correction|font-unit|author-font-unit|density-text-unit|input-unit)/.test(value))continue;
    let next=value;
    if(text){
-    {
-     // The program's legacy component token encodes compact geometry. Text
-     // instead uses the authored 100% baseline. Relative em/% inherit once.
-     next=next.replace(/var\(\s*--mima-component-unit(?:\s*,[^)]*)?\)/g,'var(--mima-font-unit,1)');
-     if(!nativeTextSizing)next=mapValue(next,{text:true,scale:!alreadyScaled(next)&&!next.includes('--mima-font-unit')});
-    }
+    // Restore compact program text. Author sizes are not chrome coordinates.
+    // Relative em/% continue to inherit once; preserve the native variable cascade.
+    if(!author)next=next.replace(/var\(\s*--mima-component-unit(?:\s*,[^)]*)?\)/g,'var(--mima-font-unit,1)');
+    if(!nativeTextSizing||!author)next=mapValue(next,{text:true,author,scale:!alreadyScaled(next)&&!next.includes('--mima-font-unit')});
    }else next=mapValue(value,{scale:!alreadyScaled(value)});
    if(next!==value)style.setProperty(name,next,priority);
   }
@@ -155,7 +155,7 @@
   rootFontOverride={value,priority,applied:root.style.getPropertyValue('font-size')};return true;
  }
  function apply(){
-  restoreRawRoot();lastText=readText();const scale=density/125,typography=density/100;
+  restoreRawRoot();lastText=readText();const typography=density/DISPLAY_DEFAULT_DENSITY,scale=compactBaseline*typography;
   const normalized=normalizeNativeRem(lastText);
   // Root normalization is browser-only, never dependent on the app slider.
   // The independent neutral probe always reads the original cascade above.
@@ -166,9 +166,10 @@
   root.dataset.mimaDensityCoordinates='components';
   root.dataset.mimaAuthorThemeActive=[...doc.querySelectorAll('#mima-global-css-style,#mima-custom-css-style,#mima-atelier-runtime-style')].some(tag=>tag.textContent.trim()&&!tag.disabled&&!tag.sheet?.disabled&&(!tag.media||matchMedia(tag.media).matches))?'1':'0';
   setVar('--mima-ui-scale',1);setVar('--mima-density-factor',scale);setVar('--mima-component-unit',scale);setVar('--mima-legacy-coordinate-scale',scale);
-  setVar('--mima-density-text-unit',nativeTextSizing?1:typography);setVar('--mima-browser-text-global',nativeTextSizing?1:textFactor);
+  setVar('--mima-density-text-unit',compactBaseline*(nativeTextSizing?1:typography));setVar('--mima-browser-text-global',nativeTextSizing?1:textFactor);
   setVar('--mima-font-unit',1);setVar('--mima-browser-text-factor',1);setVar('--mima-rem-text-correction',1);
-  setVar('--mima-font-unit',nativeTextSizing?1:typography,doc.body);
+  setVar('--mima-font-unit',compactBaseline*(nativeTextSizing?1:typography),doc.body);
+  setVar('--mima-author-font-unit',nativeTextSizing?1:typography,doc.body);
   setVar('--mima-browser-text-factor',nativeTextSizing?1:textFactor,doc.body);
   setVar('--mima-rem-text-correction',nativeTextSizing?1:remCorrection,doc.body);
   setVar('--mima-input-unit',nativeTextSizing?scale/typography:scale*remCorrection,doc.body);
@@ -182,7 +183,7 @@
   const key=JSON.stringify([density,textFactor,remCorrection,normalized,lastText.normalizedRem]);if(key!==lastApplied){lastApplied=key;requestAnimationFrame(()=>window.autoResizeInput?.());doc.dispatchEvent(new CustomEvent('mima-density-change'));}
  }
  let scheduled=false;function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;apply();});}
- function inlineFont(el){if(el.nodeType!==1||el.closest('.tavern-story-content,[data-mima-display-boundary],.novel-reading-body,.novel-prose-view,.novel-draft-prose'))return;const value=el.style.fontSize;if(!value||inlineFonts.get(el)===value)return;const next=nativeTextSizing?value:mapValue(value,{text:true,scale:!alreadyScaled(value)&&!value.includes('--mima-font-unit')});if(next!==value)el.style.setProperty('font-size',next,el.style.getPropertyPriority('font-size'));inlineFonts.set(el,el.style.fontSize);}
+ function inlineFont(el){if(el.nodeType!==1||el.closest('.tavern-story-content,[data-mima-display-boundary],.novel-reading-body,.novel-prose-view,.novel-draft-prose'))return;const value=el.style.fontSize;if(!value||inlineFonts.get(el)===value)return;const next=mapValue(value,{text:true,scale:!alreadyScaled(value)&&!value.includes('--mima-font-unit')});if(next!==value)el.style.setProperty('font-size',next,el.style.getPropertyPriority('font-size'));inlineFonts.set(el,el.style.fontSize);}
  function adapt(node){if(!node)return;inlineFont(node);for(const el of node.querySelectorAll('[style*="font-size"]'))inlineFont(el);}
  const panels=['settings-content','assistant-studio-root','novel-studio-root','compat-lab'];
  for(const id of panels){const panel=doc.getElementById(id);if(!panel)continue;adapt(panel);new MutationObserver(records=>{for(const record of records){if(record.type==='attributes')inlineFont(record.target);else for(const node of record.addedNodes)if(node.nodeType===1&&!node.matches('.tavern-story-content,[data-mima-display-boundary]')&&!node.closest('.tavern-story-content,[data-mima-display-boundary]'))adapt(node);}}).observe(panel,{childList:true,subtree:true,attributes:true,attributeFilter:['style']});}
@@ -196,7 +197,7 @@
   }
  }
  function effectiveZoom(el){if(Number(el?.currentCSSZoom)>0)return Number(el.currentCSSZoom);let zoom=1;for(let node=el;node;node=node.parentElement)zoom*=parseFloat(getComputedStyle(node).zoom)||1;return zoom;}
- window.MimaUiDensity={adapt,set(value){density=value;apply();},install,dimensions,snapshotHead,effectiveZoom,projectStyle,projectSheet,projectTag,diagnostics:()=>({...lastText,density,scale:density/125,typography:density/100})};
+ window.MimaUiDensity={adapt,set(value){density=value;apply();},install,dimensions,snapshotHead,effectiveZoom,projectStyle,projectSheet,projectTag,diagnostics:()=>({...lastText,density,scale:compactBaseline*density/DISPLAY_DEFAULT_DENSITY,typography:density/DISPLAY_DEFAULT_DENSITY,compactBaseline})};
  // The application owns these physical anchors, not the author's density.
  // Inline importance also protects against a legacy unlayered !important rule.
  const physicalSelector='html,body,body>.app-shell,body>.modal,body>#compat-lab,body>.session-drawer,body>#drawer-scrim';

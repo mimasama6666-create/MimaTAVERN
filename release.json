@@ -1,11 +1,11 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R8",
+  "revision": "R51-R9",
   "date": "2026-12-01",
-  "source_base": "R51-R7",
-  "production_base_sha256": "d3d20d9171ca2d987b21001196b2cc373079adceaaed8c9ea7855b187a5f31a5",
-  "repository_base_sha256": "1264166caacec86e532df7a8be728f04a0fc02ba98e1f738afd2cdf37b5a8c34",
+  "source_base": "R51-R8",
+  "production_base_sha256": "ebca8921fa5bd7afc87e0f2c7d07e24e5ba395fbc25ec074a2fead2811abea75",
+  "repository_base_sha256": "19c759c82bf5764873e5e368b054737fc625fe4f79a851da2fce943c3e15a5f3",
   "user_resources": "explicit import only",
-  "presentation_reference": "V5.94 source, R48/R49 source, R6 recorded device baseline",
-  "validation_status": "NO-GO; controlled-render source review candidate; non-native variable typography and full application/native iOS unverified or incomplete"
+  "presentation_reference": "V5.94 compact application baseline; preserve explicit author rich-content font sizes",
+  "validation_status": "Controlled Chromium render verified; full application and native iOS unverified; non-native author variable scale incomplete"
 }
