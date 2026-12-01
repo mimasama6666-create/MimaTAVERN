@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R1 complete distribution; owner-requested R51-R2 viewport/composer rework",
-      "purpose": "R51-R2 entry: permit browser magnification and refresh viewport/layout modules",
-      "approval": "Current owner instruction: continue viewport/keyboard/composer repairs, preserve existing UI density, themes, functionality and data",
-      "sha256": "82cf0843c426343b73dbc6f906e807219be34d363b03db91aba366c13d156adf"
+      "origin": "MimaTAVERN R51-R2 complete distribution; owner-requested R51-R3 iOS density/focus rework",
+      "purpose": "R51-R3 entry and cache key for iOS density/focus synchronization fix",
+      "approval": "Current owner instruction: make generated HTML follow global density and remove iOS focus auto-zoom without changing existing themes, data or business behavior",
+      "sha256": "3937ca70f8ca7591cd0c38d5a7fa837938539e40bef7d52b147fe2201070a495"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R1 complete distribution; owner-requested R51-R2 viewport/composer rework",
-      "purpose": "R51-R2 identity and exact complete R51-R1 archive ancestry",
-      "approval": "Current owner instruction: continue viewport/keyboard/composer repairs, preserve existing UI density, themes, functionality and data",
-      "sha256": "79741a8ac0ecf8293182366774308146afe1fe913535ff1d976adf13658e0dd7"
+      "origin": "MimaTAVERN R51-R2 complete distribution; owner-requested R51-R3 iOS density/focus rework",
+      "purpose": "R51-R3 identity and exact complete R51-R2 archive ancestry",
+      "approval": "Current owner instruction: make generated HTML follow global density and remove iOS focus auto-zoom without changing existing themes, data or business behavior",
+      "sha256": "3ce2b1e53ff25174b46a848f264f6f8d04b165bbb93cafd128678350791eab78"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R1 complete distribution; owner-requested R51-R2 viewport/composer rework",
-      "purpose": "Keep physical hosts non-scrollable and bound the composer to remaining grid space",
-      "approval": "Current owner instruction: continue viewport/keyboard/composer repairs, preserve existing UI density, themes, functionality and data",
-      "sha256": "af7eaf8ba9d0049ca0a75fd2da5c6e48feed6ac63789e831b3af596526c9d58e"
+      "origin": "MimaTAVERN R51-R2 complete distribution; owner-requested R51-R3 iOS density/focus rework",
+      "purpose": "Disable iOS text inflation inside generated HTML and restore V5.94 focus anti-auto-zoom behavior",
+      "approval": "Current owner instruction: make generated HTML follow global density and remove iOS focus auto-zoom without changing existing themes, data or business behavior",
+      "sha256": "f17309ff70e25f839ab52fcd58c3152276a86bc3789c98fe14a28eade9f10762"
     },
     "tavern-backup.js": {
       "kind": "application-source",
