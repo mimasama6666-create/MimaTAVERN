@@ -1,10 +1,10 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R4",
+  "revision": "R51-R5",
   "date": "2026-12-01",
-  "source_base": "R51-R3-complete-repository",
-  "production_base_sha256": "bdb8f9953c7e53f153abd1abd0f78b13b79cf6bacff234c919d70d3f0c01e39d",
-  "repository_base_sha256": "6d682994ab56dea08381a8f296d5c485a064ff5709fd33e71f022240466358da",
+  "source_base": "R51-R4-complete-repository",
+  "production_base_sha256": "d00278f96cfca1bd7d23ff1c1b8ce2129c6aff611ecd2730b715f46a2a5b8b27",
+  "repository_base_sha256": "12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
   "user_resources": "explicit import only",
   "source_parent": "b249cf59c58750525c7e08382e9357f721b96424"
 }

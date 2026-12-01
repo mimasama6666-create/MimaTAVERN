@@ -1179,19 +1179,21 @@ body.mima-reading-mode #story-chat-box[data-mima-chat-wallpaper="1"]::before{
  max-height:none;overflow:hidden;overflow:clip;
  zoom:var(--mima-ui-scale);margin-inline:auto;
 }
-/* R51-R4: On iOS WebKit, CSS zoom and text autosizing can disagree about
-   the physical font scale of authored HTML. The *same* density must apply to
-   text, authored HTML, cards and chrome. Paint the shell as a single uniformly
-   transformed surface while its unscaled physical host retains viewport/IME
-   ownership. The inverse width/height belongs only to transform geometry,
-   never to the default CSS zoom path. Do not modify any authored font-size. */
+/* R51-R5: Retain R50's physical viewport host and the pre-R4 layout-aware
+   zoom, not a transform with a 125%-wide unscaled layout. iOS must not
+   counter-scale story prose or authored HTML independently of their cards. */
+html.mima-ios-webkit{
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+}
 html.mima-ios-webkit #mima-app-viewport > .app-shell{
-  zoom:1;
-  width:calc(100% / var(--mima-ui-scale,1));
-  height:calc(100% / var(--mima-ui-scale,1));
-  transform:scale(var(--mima-ui-scale,1));
-  transform-origin:top left;
-  margin:0;
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+}
+/* Text adjustment is inherited, but authored HTML can declare its own CSS.
+   Limit the consistent mobile text baseline to message content boundaries,
+   never rewrite an author's font-size, markup, dimensions or descendants. */
+html.mima-ios-webkit #story-chat-box .msg-content{
   -webkit-text-size-adjust:100%;
   text-size-adjust:100%;
 }
@@ -1292,10 +1294,11 @@ html.mima-composer-keyboard .app-shell>.composer-shell{padding-bottom: calc(10px
 .app-shell>.composer-shell .composer-toolbar :is(button,.ghost-btn,.primary-btn){font-size: calc(0.82rem * var(--mima-component-unit));line-height:1.3}
 .app-shell>.composer-shell .composer-row textarea{font-size: calc(1rem * var(--mima-component-unit));line-height:1.45}
 
-@supports (-webkit-touch-callout:none){
- /* Keep the existing visual size on focus; the iOS-only viewport policy
-    prevents focus auto-magnification without a dynamic font-size jump. */
- .app-shell>.composer-shell>.composer-row textarea#story-input{font-size: calc(16px * var(--mima-component-unit))}
+/* iOS detection is set at parse time in index.html, before stylesheet and focus.
+   Keep this selector testable with the same UA as production (no @supports
+   branch that desktop's emulation silently omits). */
+html.mima-ios-webkit #mima-app-viewport > .app-shell > .composer-shell > .composer-row textarea#story-input{
+  font-size:calc(16px / var(--mima-ui-scale,1));
 }
 .app-shell>.composer-shell>.quick-actions{row-gap: calc(5px * var(--mima-component-unit)); column-gap: calc(5px * var(--mima-component-unit));scroll-snap-type:x proximity}
 .app-shell>.composer-shell>.quick-actions>.chip-btn{font-size: calc(0.75rem * var(--mima-component-unit));padding-top: calc(6px * var(--mima-component-unit)); padding-right: calc(9px * var(--mima-component-unit)); padding-bottom: calc(6px * var(--mima-component-unit)); padding-left: calc(9px * var(--mima-component-unit));min-height: calc(36px * var(--mima-component-unit));line-height:1.24;scroll-snap-align:start}

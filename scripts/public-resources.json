@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R2 complete distribution; owner-requested R51-R3 iOS density/focus rework",
-      "purpose": "R51-R3 entry and cache key for iOS density/focus synchronization fix",
-      "approval": "Current owner instruction: make generated HTML follow global density and remove iOS focus auto-zoom without changing existing themes, data or business behavior",
-      "sha256": "3937ca70f8ca7591cd0c38d5a7fa837938539e40bef7d52b147fe2201070a495"
+      "origin": "MimaTAVERN R51-R4 candidate 12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
+      "purpose": "R51-R5 candidate cache/version + iOS early viewport policy; retains no user-scalable=no",
+      "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
+      "sha256": "ae51f91c697e12d1a922bb46fcd28c5cd2779ac1eda91441574e3f30d60aee86"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R2 complete distribution; owner-requested R51-R3 iOS density/focus rework",
-      "purpose": "R51-R3 identity and exact complete R51-R2 archive ancestry",
-      "approval": "Current owner instruction: make generated HTML follow global density and remove iOS focus auto-zoom without changing existing themes, data or business behavior",
-      "sha256": "3ce2b1e53ff25174b46a848f264f6f8d04b165bbb93cafd128678350791eab78"
+      "origin": "MimaTAVERN R51-R4 candidate 12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
+      "purpose": "Describe R51-R5 candidate rooted in exact R51-R4 complete repository with original 215 file inventory",
+      "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
+      "sha256": "6c552cc60cf21c99899f2776428f7834fa8321dd85d6db5fe7791d1df182cf6d"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R51-R2 complete distribution; owner-requested R51-R3 iOS density/focus rework",
-      "purpose": "Disable iOS text inflation inside generated HTML and restore V5.94 focus anti-auto-zoom behavior",
-      "approval": "Current owner instruction: make generated HTML follow global density and remove iOS focus auto-zoom without changing existing themes, data or business behavior",
-      "sha256": "f17309ff70e25f839ab52fcd58c3152276a86bc3789c98fe14a28eade9f10762"
+      "origin": "MimaTAVERN R51-R4 candidate 12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
+      "purpose": "Revert unverified iOS-wide transform, preserve R50 viewport host and CSS zoom; narrow text autosizing normalization and pre-focus input scale threshold",
+      "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
+      "sha256": "2eb201a178509c86c24af75d47552326e1db39b356d2248bb97094603dccf356"
     },
     "tavern-backup.js": {
       "kind": "application-source",
@@ -1306,9 +1306,9 @@
     },
     "theme-canvas.js": {
       "kind": "application-source",
-      "origin": "Owner-requested R51 work on the complete R50-R1 repository",
-      "purpose": "Permanent root paint ownership tied to authored appearance rather than readiness, focus or keyboard geometry",
-      "approval": "Current owner R51 RootCanvas order; preserve custom CSS, wallpaper sources, pseudo decorations and animations",
+      "origin": "MimaTAVERN R51-R4 candidate 12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
+      "purpose": "Reinstate stable root canvas zoom geometry without R4 transform-only compensation",
+      "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
       "sha256": "1c56ab062a28cddb601e6573e523ce7792ee7910661b8ef9458697caa8e96380"
     },
     "theme-engine.js": {
@@ -1327,9 +1327,9 @@
     },
     "ui-density.js": {
       "kind": "application-source",
-      "origin": "Owner-requested R51-R1 UI size regression repair of the complete R51 repository",
-      "purpose": "Use one stable UI transform without switching coordinate systems when CSS surfaces mount",
-      "approval": "Current owner instruction: fix inconsistent interface scaling; preserve viewport, themes, functionality and data",
+      "origin": "MimaTAVERN R51-R4 candidate 12bfed59edfc27a520a0f96124070cf8d502da3bba7949a941217b3dc94da003",
+      "purpose": "Reinstate stable CSS zoom effective physical coordinate service; remove R4 transform-only compensation",
+      "approval": "Owner-requested correction of R51-R4 visual regression without modifying user theme, data, or business logic",
       "sha256": "76e8d01d70a87adede8d4d30259dc0b5f2f9fd04f183ba3d2ead93cc839b78cb"
     },
     "ui-drafts.js": {
