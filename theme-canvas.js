@@ -259,7 +259,10 @@
  observeAppearance();
  function plainStyle(css){const values={};for(const name of ['position','transform','transformOrigin','translate','rotate','scale','perspective','filter','contain','willChange','boxSizing','width','height','zoom',...['Top','Right','Bottom','Left'].flatMap(side=>['padding'+side,'border'+side+'Width'])])values[name]=css[name];return values;}
  function boxSize(css,node){const number=name=>parseFloat(css[name])||0;let width=parseFloat(css.width),height=parseFloat(css.height);if(css.boxSizing!=='border-box'){width+=number('paddingLeft')+number('paddingRight')+number('borderLeftWidth')+number('borderRightWidth');height+=number('paddingTop')+number('paddingBottom')+number('borderTopWidth')+number('borderBottomWidth');}return {width:Number.isFinite(width)?width:node.offsetWidth,height:Number.isFinite(height)?height:node.offsetHeight};}
- function zoomOf(node){if(Number(node.currentCSSZoom)>0)return Number(node.currentCSSZoom);let zoom=1;for(let p=node;p;p=p.parentElement)zoom*=parseFloat(getComputedStyle(p).zoom)||1;return zoom;}
+ function zoomOf(node){
+  return window.MimaUiDensity?.effectiveZoom?.(node) ||
+    (Number(node.currentCSSZoom)>0?Number(node.currentCSSZoom):1);
+ }
  function frameFor(rect,size,linear){const corners=[[0,0],[size.width,0],[size.width,size.height],[0,size.height]].map(([x,y])=>new DOMPoint(x,y).matrixTransform(linear)),left=Math.min(...corners.map(p=>p.x)),top=Math.min(...corners.map(p=>p.y));return new DOMMatrix([linear.a,linear.b,linear.c,linear.d,rect.left-left,rect.top-top]);}
  function updateGeometry(){
   geometryFrame=0;const mobile=root.clientWidth<=1024;if(mobile!==shellViewportActive){shellViewportActive=mobile;dirty=true;schedule();}if(!backing)return;stats.geometryUpdates++;

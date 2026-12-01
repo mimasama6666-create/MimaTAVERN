@@ -1179,30 +1179,21 @@ body.mima-reading-mode #story-chat-box[data-mima-chat-wallpaper="1"]::before{
  max-height:none;overflow:hidden;overflow:clip;
  zoom:var(--mima-ui-scale);margin-inline:auto;
 }
-/* R51-R3 iOS density contract. Generated HTML already lives inside the same
-   zoomed story shell as the application UI. Mobile WebKit can nevertheless
-   inflate text inside wide generated blocks and leave their font-size visually
-   unzoomed while box geometry is zoomed. Disable only that browser inflation
-   inside generated HTML boundaries; authored font-size/layout remains intact.
-   The viewport id intentionally gives this invariant higher specificity than
-   imported theme rules that request mobile text inflation. */
-#mima-app-viewport .tavern-story-content.safe-html-content,
-#mima-app-viewport .tavern-story-content.safe-html-content *,
-#mima-app-viewport [data-mima-display-boundary],
-#mima-app-viewport [data-mima-display-boundary] *{
- -webkit-text-size-adjust:none!important;
- text-size-adjust:none!important;
-}
-/* Restore the V5.94 iOS focus guard without disabling user-initiated page zoom.
-   At compact density the control's CSS font is raised only while focused so
-   its post-zoom visible size reaches the iOS 16px focus threshold. */
-@supports (-webkit-touch-callout:none){
- .app-shell :is(input,textarea,select):focus,
- .modal :is(input,textarea,select):focus,
- .mima-compose-expanded :is(input,textarea,select):focus,
- body>dialog :is(input,textarea,select):focus{
-  font-size:max(calc(16px / var(--mima-ui-scale,1)),1em);
- }
+/* R51-R4: On iOS WebKit, CSS zoom and text autosizing can disagree about
+   the physical font scale of authored HTML. The *same* density must apply to
+   text, authored HTML, cards and chrome. Paint the shell as a single uniformly
+   transformed surface while its unscaled physical host retains viewport/IME
+   ownership. The inverse width/height belongs only to transform geometry,
+   never to the default CSS zoom path. Do not modify any authored font-size. */
+html.mima-ios-webkit #mima-app-viewport > .app-shell{
+  zoom:1;
+  width:calc(100% / var(--mima-ui-scale,1));
+  height:calc(100% / var(--mima-ui-scale,1));
+  transform:scale(var(--mima-ui-scale,1));
+  transform-origin:top left;
+  margin:0;
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
 }
 /* Only the chat and textarea scroll. The composer can consume the space left
    by fixed chrome; its input row yields before the whole page overflows. */
@@ -1302,13 +1293,9 @@ html.mima-composer-keyboard .app-shell>.composer-shell{padding-bottom: calc(10px
 .app-shell>.composer-shell .composer-row textarea{font-size: calc(1rem * var(--mima-component-unit));line-height:1.45}
 
 @supports (-webkit-touch-callout:none){
- /* Keep the compact idle size, but make the focused control reach iOS's
-    effective 16px threshold after the shell density zoom. This prevents
-    focus-driven page magnification without locking user-initiated page zoom. */
+ /* Keep the existing visual size on focus; the iOS-only viewport policy
+    prevents focus auto-magnification without a dynamic font-size jump. */
  .app-shell>.composer-shell>.composer-row textarea#story-input{font-size: calc(16px * var(--mima-component-unit))}
- .app-shell>.composer-shell>.composer-row textarea#story-input:focus{
-  font-size:max(calc(16px / var(--mima-ui-scale,1)),16px)!important;
- }
 }
 .app-shell>.composer-shell>.quick-actions{row-gap: calc(5px * var(--mima-component-unit)); column-gap: calc(5px * var(--mima-component-unit));scroll-snap-type:x proximity}
 .app-shell>.composer-shell>.quick-actions>.chip-btn{font-size: calc(0.75rem * var(--mima-component-unit));padding-top: calc(6px * var(--mima-component-unit)); padding-right: calc(9px * var(--mima-component-unit)); padding-bottom: calc(6px * var(--mima-component-unit)); padding-left: calc(9px * var(--mima-component-unit));min-height: calc(36px * var(--mima-component-unit));line-height:1.24;scroll-snap-align:start}

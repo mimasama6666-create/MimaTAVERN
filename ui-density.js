@@ -33,7 +33,23 @@
    head.append(head.ownerDocument.importNode(node,true));
   }
  }
- function effectiveZoom(el){if(Number(el?.currentCSSZoom)>0)return Number(el.currentCSSZoom);let zoom=1;for(let node=el;node;node=node.parentElement)zoom*=parseFloat(getComputedStyle(node).zoom)||1;return zoom;}
+ function effectiveZoom(el){
+  if(!el)return 1;
+  let zoom=Number(el.currentCSSZoom)||0;
+  if(!zoom){zoom=1;for(let node=el;node;node=node.parentElement)zoom*=parseFloat(getComputedStyle(node).zoom)||1;}
+  // The WebKit story surface uses transform rather than CSS zoom so the entire
+  // authored HTML paints as one density layer. Its physical size still counts
+  // for history cues and scroll offsets, but never double-count CSS zoom.
+  const shell=el.matches?.('#mima-app-viewport > .app-shell')?el:el.closest?.('#mima-app-viewport > .app-shell');
+  if(shell && document.documentElement.classList.contains('mima-ios-webkit')){
+   const css=getComputedStyle(shell);
+   if(css.zoom==='1'&&css.transform!=='none'){
+    const m=new DOMMatrixReadOnly(css.transform);
+    if(m.is2D && Math.abs(m.b)<.00001 && Math.abs(m.c)<.00001 && Math.abs(m.a-m.d)<.00001)zoom*=Math.abs(m.a);
+   }
+  }
+  return zoom;
+ }
  window.MimaUiDensity={adapt,set(value){density=value;apply();},install,dimensions,snapshotHead,effectiveZoom};
  const themeTags='#mima-global-css-style,#mima-custom-css-style,#assistant-custom-css,#novel-project-custom-css';
  if(document.head)new MutationObserver(records=>{let changed=false;for(const r of records){const target=r.target.nodeType===1?r.target:r.target.parentElement;if(target?.matches(themeTags))changed=true;for(const node of [...r.addedNodes||[],...r.removedNodes||[]])if(node.nodeType===1){if(node.matches(themeTags))changed=true;else if(node.matches('link[rel=stylesheet]'))node.addEventListener('load',apply,{once:true});}}if(changed)apply();}).observe(document.head,{childList:true,characterData:true,attributes:true,attributeFilter:['disabled','media'],subtree:true});
