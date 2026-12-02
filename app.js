@@ -10,6 +10,10 @@ const cssRecoveryState=(()=>{
   const interrupted=[...(value.unsettled||[]),...(value.pending?[value.pending]:[])];value.unsettled=[];
   for(const tx of interrupted){
    if(!tx||tx.phase==='committed')continue;
+   // Restoring a saved selection can be interrupted by another reload
+   // while its assets are still being read, before any stylesheet is mounted.
+   // Only quarantine an interrupted explicit selection or a paint attempt.
+   if(!tx.commitIntent&&['preparing','visual_ready'].includes(tx.phase))continue;
    tx.key=tx.key||'legacy:'+String(tx.generation)+':'+String(tx.sessionId);
    if(value.unsettled.some(x=>x.key===tx.key))continue;
    value.unsettled.push(tx);
@@ -102,6 +106,13 @@ function cssRecoveryPhase(generation,phase){
  cssRecoverySave();
 }
 function cssRecoveryClearPending(generation){if(cssRecoveryState.pending?.generation===generation){cssRecoveryState.pending=null;cssRecoverySave();}}
+window.addEventListener('pagehide',event=>{
+ const pending=cssRecoveryState.pending;
+ // A browser navigation is an orderly interruption of a passive repaint.
+ // Retain crash receipts when the page cannot run this handler, and preserve
+ // explicit selection/disable transactions and any already recorded error.
+ if(!event.persisted&&pending&&!pending.commitIntent)cssRecoveryClearPending(pending.generation);
+});
 function cssRecoveryCommitResult(generation,confirmed){
  const key=cssReceiptPage+':'+generation,tx=cssRecoveryState.unsettled.find(x=>x.key===key);
  cssActiveCommits.delete(key);if(!tx)return;
@@ -331,27 +342,90 @@ const LEGACY_FONT_FAMILY_KEY = 'storyFontFamily';
 const STORY_TYPO_KEY = 'MIMAMAO_TAVERN_STORY_TYPO_V1';
 const MIMA_UI_DENSITY_KEY = 'MIMATAVERN_UI_DENSITY_V1';
 const MIMA_DISPLAY_DENSITY_KEY='MIMATAVERN_DISPLAY_DENSITY_V2';
-let mimaDensityOverride=null;
+const MIMA_DENSITY_MIN=70,MIMA_DENSITY_MAX=150,MIMA_DENSITY_DEFAULT=100;
+let mimaDensityOverride=null,mimaDensityPreview=null,mimaDensityFrame=0;
+const isMimaDisplayDensity=n=>Number.isFinite(n)&&n>=MIMA_DENSITY_MIN&&n<=MIMA_DENSITY_MAX;
 function getMimaDisplayDensity(){
+ if(mimaDensityPreview)return mimaDensityPreview.value;
  if(mimaDensityOverride!==null)return mimaDensityOverride;
- try{const v=localStorage.getItem(MIMA_DISPLAY_DENSITY_KEY),n=Number(v);if(v!==null&&n>=70&&n<=150)return n;
-  const old=localStorage.getItem(MIMA_UI_DENSITY_KEY),legacy=old===null?80:Number(old);return [70,80,90,100,110].includes(legacy)?legacy/0.8:100;
- }catch(_){return 100;}
+ try{const v=localStorage.getItem(MIMA_DISPLAY_DENSITY_KEY),n=Number(v);if(v!==null&&isMimaDisplayDensity(n))return n;
+  const old=localStorage.getItem(MIMA_UI_DENSITY_KEY),legacy=old===null?80:Number(old);return [70,80,90,100,110].includes(legacy)?legacy/0.8:MIMA_DENSITY_DEFAULT;
+ }catch(_){return MIMA_DENSITY_DEFAULT;}
 }
 // Legacy persisted percentages keep their original physical size. Component
 // density itself now uses a 100% scale; theme coordinates are adapted separately.
 function getMimaUiDensity(){return getMimaDisplayDensity()*0.8;}
+function mimaDensityText(n){return `${Number(n.toFixed(2))}%`;}
+function syncMimaDensityControl(n){
+ const picker=qs('mima-ui-density');if(!picker)return;
+ const step=Number.isInteger(n)?'1':'any';
+ if(picker.step!==step)picker.step=step;
+ picker.value=String(n);picker.setAttribute('aria-valuetext',mimaDensityText(n));
+ qs('mima-ui-density-value').value=mimaDensityText(n);
+ for(const button of picker.closest('.mima-density-settings').querySelectorAll('[data-density-preset]'))
+  button.setAttribute('aria-pressed',String(n===Number(button.dataset.densityPreset)));
+}
 function applyMimaUiDensity({reload=false}={}){
- if(reload)mimaDensityOverride=null;
+ if(reload){stopMimaDensityPreview();mimaDensityOverride=null;}
  const n=getMimaDisplayDensity();MimaUiDensity.set(n);
  document.documentElement.dataset.mimaDisplayDensity=String(n);
- const picker=document.getElementById('mima-ui-density');if(picker){
-  if(![...picker.options].some(o=>Number(o.value)===n))picker.add(new Option(n+'% · 保留原设置',String(n)));picker.value=String(n);
- }
+ syncMimaDensityControl(n);
 }
-function changeMimaDisplayDensity(raw){const n=Number(raw);if(!Number.isFinite(n)||n<70||n>150)return;mimaDensityOverride=n;
- try{localStorage.setItem(MIMA_DISPLAY_DENSITY_KEY,String(n));}catch(error){toast('显示比例本次已生效，保存失败：'+error.message);}applyMimaUiDensity();}
+function mimaDensityReadingPosition(){
+ const box=qs('story-chat-box');if(!currentSessionId||!box?.clientHeight)return null;
+ const atEnd=box.scrollHeight-box.clientHeight-box.scrollTop<=2;
+ return {box,sessionId:currentSessionId,navEpoch:sessionNavigationEpoch,atEnd,anchor:atEnd?null:r19CaptureImmersiveAnchor(box)};
+}
+function paintMimaDensity(position){
+ const value=getMimaDisplayDensity();
+ if(document.documentElement.dataset.mimaDisplayDensity===String(value)){syncMimaDensityControl(value);return;}
+ applyMimaUiDensity();
+ if(!position||position.sessionId!==currentSessionId||position.navEpoch!==sessionNavigationEpoch)return;
+ if(position.atEnd)position.box.scrollTop=position.box.scrollHeight;
+ else if(position.anchor)r19RestoreImmersiveAnchor(position.box,position.anchor);
+}
+function previewMimaDisplayDensity(raw){
+ const input=Number(raw);if(!isMimaDisplayDensity(input)||input===getMimaDisplayDensity())return;
+ // Legacy half steps stay exact until the first user adjustment.
+ const value=Math.round(input);
+ if(!mimaDensityPreview)mimaDensityPreview={value,position:mimaDensityReadingPosition()};
+ mimaDensityPreview.value=value;
+ syncMimaDensityControl(value);
+ if(!mimaDensityFrame)mimaDensityFrame=requestAnimationFrame(()=>{
+  mimaDensityFrame=0;
+  if(mimaDensityPreview)paintMimaDensity(mimaDensityPreview.position);
+ });
+}
+function stopMimaDensityPreview(){
+ if(mimaDensityFrame)cancelAnimationFrame(mimaDensityFrame);
+ mimaDensityFrame=0;
+ const previous=mimaDensityPreview;
+ mimaDensityPreview=null;
+ return previous;
+}
+function cancelMimaDensityPreview(){
+ const previous=stopMimaDensityPreview();
+ if(previous)paintMimaDensity(previous.position);
+}
+function changeMimaDisplayDensity(raw){
+ const n=Number(raw);if(!isMimaDisplayDensity(n))return;
+ const preview=stopMimaDensityPreview();
+ const position=preview?preview.position:mimaDensityReadingPosition();
+ mimaDensityOverride=n;
+ try{localStorage.setItem(MIMA_DISPLAY_DENSITY_KEY,String(n));}catch(error){toast('显示比例本次已生效，保存失败：'+error.message);}
+ paintMimaDensity(position);
+}
 function changeMimaUiDensity(raw){const n=Number(raw);if([70,80,90,100,110].includes(n))changeMimaDisplayDensity(n/0.8);}
+function mimaDensityControlMarkup(){
+ const value=getMimaDisplayDensity();
+ const presets=[80,100,120,125].map(n=>`<button class="ghost-btn" type="button" data-density-preset="${n}" aria-pressed="${value===n}"${n===125?' title="旧版原尺寸"':''} onclick="changeMimaDisplayDensity(${n})">${n}%</button>`).join('');
+ return `<section class="settings-section mima-appearance-display mima-density-settings">
+  <div class="mima-density-heading"><h3><label for="mima-ui-density">界面显示大小</label></h3><output id="mima-ui-density-value" class="value-pill" for="mima-ui-density" aria-live="off">${mimaDensityText(value)}</output></div>
+  <input id="mima-ui-density" class="mima-density-slider" type="range" min="${MIMA_DENSITY_MIN}" max="${MIMA_DENSITY_MAX}" step="${Number.isInteger(value)?'1':'any'}" value="${value}" aria-valuetext="${mimaDensityText(value)}" oninput="previewMimaDisplayDensity(this.value)" onchange="changeMimaDisplayDensity(this.value)" onpointercancel="cancelMimaDensityPreview()" onblur="cancelMimaDensityPreview()">
+  <div class="mima-density-endpoints" aria-hidden="true"><span>${MIMA_DENSITY_MIN}%</span><span>${MIMA_DENSITY_MAX}%</span></div>
+  <div class="mima-density-actions">${presets}<button class="ghost-btn" type="button" onclick="changeMimaDisplayDensity(${MIMA_DENSITY_DEFAULT})">恢复默认</button></div>
+ </section>`;
+}
 applyMimaUiDensity();
 
 const DEFAULT_STORY_TYPO = Object.freeze({ fontSize:16, lineHeight:1.78, paragraphGap:1.05, letterSpacing:0, firstLineIndent:0 });
@@ -2934,7 +3008,7 @@ async function regexPreview(value,resources,edit,signal){
  const owns=()=>editorState===edit&&!signal.aborted&&frame.isConnected,abort=()=>wrap.remove();signal.addEventListener('abort',abort,{once:true});
  try{
   const html=document.documentElement.cloneNode(false);html.classList.remove('mima-settings-paint-guard','mima-editor-open','mima-composer-keyboard','mima-atl-editing');
-  const head=document.createElement('head'),base=document.createElement('base');base.href=document.baseURI;head.append(base);MimaUiDensity.snapshotHead(head);
+  const head=document.createElement('head'),base=document.createElement('base');base.href=document.baseURI;head.append(base);
   const body=document.body.cloneNode(false);
   const realApp=document.querySelector('.app-shell'),realChat=qs('story-chat-box'),realArticle=realChat?.querySelector('.message.assistant-msg');
   const canvas=document.getElementById('mima-keyboard-theme-underlay');if(canvas)body.append(canvas.cloneNode(true));
@@ -2945,13 +3019,16 @@ async function regexPreview(value,resources,edit,signal){
   const content=document.createElement('div');content.className='msg-content tavern-story-content safe-html-content';article.append(content);chat.append(article);app.append(chat);body.append(app);
   // Keep the formal coordinate system and media viewport. Only the preview
   // carrier scroll/height differs; the iframe uses the same physical coordinates as the formal page.
-  const style=document.createElement('style');style.textContent='html,body{height:auto!important;min-height:100%;overflow:auto!important;margin:0}body{display:block}.app-shell{position:relative!important;left:0!important;top:0!important;width:100%!important;height:auto!important;max-height:none!important}#story-chat-box{height:auto!important;max-height:none!important;overflow:visible!important}';head.append(style);html.append(head,body);
+  const style=document.createElement('style');style.textContent='html,body{height:auto!important;min-height:100%;overflow:auto!important;margin:0}body{display:block}.app-shell{position:relative!important;left:0!important;top:0!important;width:100%!important;height:auto!important;max-height:none!important}#story-chat-box{height:auto!important;max-height:none!important;overflow:visible!important}';html.append(head,body);
   const doc=frame.contentDocument;doc.open();doc.write('<!doctype html>'+html.outerHTML);doc.close();
+  MimaUiDensity.snapshotHead(doc.head);doc.head.append(doc.importNode(style,true));
   await Promise.all([...doc.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.sheet?null:new Promise((resolve,reject)=>{link.addEventListener('load',resolve,{once:true});link.addEventListener('error',()=>reject(Error('预览样式载入失败')),{once:true});signal.addEventListener('abort',resolve,{once:true});})));
   if(!owns())return null;const sources=await MimaFontManager.frameFontSources();if(!owns())return null;
   await Promise.all(sources.map(source=>{const face=new frame.contentWindow.FontFace(source.family,source.source,source.descriptors);doc.fonts.add(face);return face.load();}));if(!owns())return null;
   const displayCompiler=MimaStoryDisplay.forWindow(frame.contentWindow),host=doc.querySelector('.tavern-story-content'),context=appendRenderedContent(host,value,true,true,{resources:resources instanceof Map?[...resources.values()]:resources,displayCompiler});
-  await doc.fonts.ready;await new Promise(resolve=>frame.contentWindow.requestAnimationFrame(()=>frame.contentWindow.requestAnimationFrame(resolve)));if(!owns())return null;
+  // A staged offscreen iframe can suspend its own animation frames. The
+  // visible editor owns the commit, and the geometry reads lay out the frame.
+  await doc.fonts.ready;await new Promise(resolve=>requestAnimationFrame(resolve));if(!owns())return null;
   const border=getComputedStyle(frame);frame.style.width=innerWidth+(parseFloat(border.borderLeftWidth)||0)+(parseFloat(border.borderRightWidth)||0)+'px';frame.style.height=innerHeight+(parseFloat(border.borderTopWidth)||0)+(parseFloat(border.borderBottomWidth)||0)+'px';
   const carrier=doc.getElementById('story-chat-box').getBoundingClientRect();frame.style.transform='translate('+(-carrier.left)+'px,'+(-carrier.top)+'px)';
   frame.id='regex-test-preview';wrap.style.visibility='visible';const oldHost=previous.contentDocument?.querySelector('[data-mima-display-boundary]');if(oldHost)previous.contentWindow?.MimaStoryDisplay?.clearHost(oldHost);oldContainer.remove();return context.diagnostics;
@@ -4578,7 +4655,7 @@ async function renderAppearanceTab(box,renderEpoch=++settingsRenderEpoch){
     if(!settingsRenderIsCurrent('appearance',renderEpoch,box))return;
     window.MimaInteraction?.ready?.then(updateAppearanceSoundRows).catch(error=>console.warn('[Appearance] 个人音效读取失败，原始数据未修改',error));
     if(needsFontInventory&&!fontReadError)fontRecords=records;
-    const ui=MimaFontManager.getSelected('ui'),story=MimaFontManager.getSelected('story'),typo=getStoryTypography();const opts=localFontOptions(fontReadError?[]:fontRecords);const themeState=MimaStandalone.getThemeSettings?.()||{theme:'default'},themeCards=(MimaThemeEngine?.getBuiltins?.()||[]).map(t=>`<button class="novel-theme-card ${themeState.theme===t.id?'active':''}" data-theme-choice="${t.id}" onclick="setBuiltInTheme('${t.id}')"><strong>${escapeHtml(t.name)}</strong><span>${escapeHtml(t.description)}</span></button>`).join('');box.innerHTML=`${appearanceFeedbackHtml()}${currentSessionData?.customCssId&&!isStoryCss(cssPresets.find(p=>p.id===currentSessionData.customCssId))?'<p class="mima-draft-note">此剧情保留了旧版误挂的助手或小说 CSS 引用。请在下方找到该 CSS，点击「应用到助手」或「应用到当前小说」；原剧情资料已保留。</p>':''}<nav class="mima-appearance-jumps" aria-label="外观设置快捷入口"><button type="button" onclick="mimaOpenAppearanceSection('font-settings')">🔤 字体设置</button><button type="button" onclick="mimaOpenAppearanceSection('local-fonts')">📁 本地字体管理</button><button type="button" onclick="mimaOpenAppearanceSection('remote-fonts')">🔗 网络字体管理</button><button type="button" onclick="mimaOpenAppearanceSection('css-presets')">🎨 CSS 列表</button></nav><section class="settings-section"><h3>日夜模式</h3><label class="form-label" for="mima-color-mode">主题日夜外观</label><select id="mima-color-mode" class="field" style="max-width:240px" onchange="setMimaColorMode(this.value)"><option value="system" ${!themeState.colorMode||themeState.colorMode==='system'?'selected':''}>跟随系统（默认）</option><option value="day" ${themeState.colorMode==='day'?'selected':''}>固定日间</option><option value="night" ${themeState.colorMode==='night'?'selected':''}>固定夜间</option></select></section><section class="settings-section"><h3>🌓 Built-in Theme（内置主题）</h3><p class="helper">Default 保留原始外观；深色、电子墨水、暖纸与韩系柔色主题覆盖聊天、设置、小说及助手的常用组件。启用全局 CSS 时内置皮肤暂停；停用全局 CSS 后恢复这里选择的主题。基础布局始终保留。</p><div class="novel-theme-grid">${themeCards}</div></section><section class="settings-section"><h3>📐 界面显示大小</h3><p class="helper">100% 为紧凑标准尺寸。控件、设置面板与工坊使用统一比例；旧版显示比例会保留实际大小。剧情正文字号仍在字体设置中调整。</p><label class="form-label" for="mima-ui-density">界面显示比例</label><select id="mima-ui-density" class="field" style="max-width:240px" onchange="changeMimaDisplayDensity(this.value)"><option value="80">80% · 更紧凑</option><option value="90">90%</option><option value="100">100% · 标准</option><option value="110">110%</option><option value="125">125% · 旧版原始大小</option><option value="140">140%</option></select></section><section class="settings-section mima-font-settings-card" id="mima-font-settings"><h3>🔤 字体设置 <span class="mima-fold-hint">界面和正文分别选择，随时可改</span></h3><p class="helper">这里始终显示当前正在使用的字体、字重和补字组合；管理字体文件请使用下方的「本地字体管理」或「网络字体管理」。收起字体库不会停用已选字体。</p><div class="form-grid"><div><label class="form-label">UI（界面）字体</label><select id="font-ui-select" class="field" onchange="changeFont('ui',this.value)">${opts}</select></div><div><label class="form-label">剧情正文字体</label><select id="font-story-select" class="field" onchange="changeFont('story',this.value)">${opts}</select></div></div><div class="mima-weight-grid">${fontWeightControlsHtml('ui')}${fontWeightControlsHtml('story')}</div><div class="mima-font-quick-preview" aria-label="正在使用的界面与正文实时字体预览"><div class="mima-preview-label">实时预览 · 当前选中字体与字重</div><div class="mima-font-quick-ui"><small>界面 / 菜单</small><div class="mima-font-quick-menu"><strong>✦ 咪嘛馆</strong><span class="mima-font-quick-button">保存设置</span><span class="mima-font-quick-button">剧情列表</span></div></div><div class="mima-font-quick-story"><small>剧情正文 / 中日英文</small><p class="story-prose story-paragraph">雨停了，她轻声说：「おかえり、咪嘛。」The moon is beautiful.</p><p class="story-prose story-paragraph">第二段用来观察字号、行高、字重与段落间距。</p></div><button type="button" class="ghost-btn mima-preview-full" onclick="mimaExpandAppearancePreview()">展开完整聊天 / 小说 / 助手预览 ↗</button></div><div id="font-bundle-status" class="mima-bundle-status"></div><div id="font-application-status" class="mima-font-load-status" role="status" aria-live="polite"></div><div class="toolbar mima-font-manager-shortcuts"><button type="button" class="ghost-btn" onclick="mimaOpenAppearanceSection('local-fonts')">📁 管理本地字体（${fontRecords.length} 款）</button><button type="button" class="ghost-btn" onclick="mimaOpenAppearanceSection('remote-fonts')">🔗 管理网络字体（${MimaFontManager.urlFonts().length} 款）</button></div></section><section class="settings-section mima-appearance-group"><details id="mima-local-fonts" class="mima-appearance-fold" ${mimaAppearanceFoldAttr('local-fonts',false)} ontoggle="mimaAppearanceFoldChanged('local-fonts',this)"><summary>📁 本地字体管理 <span class="mima-fold-hint">${fontRecords.length} 款 · 导入 / 预览 / 补字 / 批量删除 / 备份</span></summary><div class="mima-appearance-fold-body"><p class="helper">可一次选择多个字体文件；TTC 可勾选需要的字形。字体仅保存在本机，不会上传。</p><div class="toolbar"><button class="primary-btn" id="font-import-batch-button" onclick="chooseFontImport()">＋ 导入字体</button><button class="ghost-btn" type="button" onclick="exportReadableFonts()">⇩ 分卷备份本地字体</button><button class="ghost-btn" type="button" onclick="exportReadableFontsToFolder()" ${typeof window.showDirectoryPicker==='function'?'':'hidden'}>⇩ 一键保存到文件夹</button><button class="ghost-btn" type="button" onclick="importLocalFontBackup()">⇧ 导入本地字体备份</button></div><pre id="font-local-import-status" class="row-sub" hidden role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;margin:8px 0"></pre><div id="font-volume-export-status" class="row-sub" role="status" style="margin:8px 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px"></div><p class="helper">单独字体备份每卷最多 16 MiB；支持的浏览器可以一键保存到选定文件夹，手机上可逐卷保存并在刷新后继续；恢复时一次选择同轮清单和所有分卷。旧版 JSON 仍可导入。未完成全部卷不能视为完整备份。异常字体若保留了原始字节，也会正常备份。若存在真正无法读取的文件，单独备份会明确列出缺失记录；这不是完整字体备份。旧版导入字体移除后原始字节暂时保留，不会立即腾出旧库存储。</p><label class="check-row" for="mima-auto-font-preview" style="margin:10px 0 3px"><input id="mima-auto-font-preview" type="checkbox" ${autoFontPreviewEnabled?'checked':''} onchange="setAutoFontPreview(this.checked)"> 自动预览字体（默认关闭）</label><p class="helper" id="mima-auto-font-preview-hint">关闭后不会因滚动字体列表而批量加载字体；仍可点击每款字体的「预览」，已应用字体和 CSS 不受影响。</p><label class="form-label" for="mima-font-test-text">自定义字形测试句（按需检查，不会扫描全部字体）</label><input id="mima-font-test-text" class="field" value="咪嘛馆 中文简体 你好 字体预览 日本語 あいうえお 漢字 Aa 0123"><pre id="mima-font-coverage-output" class="mima-font-coverage" hidden aria-live="polite"></pre><div id="font-list" style="margin-top:14px"></div><div id="font-preview-sample" class="row-sub" aria-live="polite">${autoFontPreviewEnabled?'自动预览已开启：滚动到可见区域时才加载该字体。':'自动预览已关闭：点击某款字体的「预览」可单独查看效果。'}</div><details class="mima-font-diagnostics"><summary>字体检查与诊断</summary><div class="mima-font-diagnostic-actions"><button type="button" class="ghost-btn" onclick="mimaAuditFontData()">本地字体紧急检查（只读）</button><button type="button" class="ghost-btn" onclick="mimaInspectFontFailure()">检查字体为什么没生效（只读）</button><button type="button" class="ghost-btn" onclick="mimaCopyFontReport()">复制字体诊断</button></div><pre id="mima-font-diagnostic-output" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:auto;padding:10px;margin-top:8px;border:1px solid var(--line);border-radius:12px;font:12px/1.55 ui-monospace,monospace;background:var(--surface,white)"></pre></details></div></details></section>
+    const ui=MimaFontManager.getSelected('ui'),story=MimaFontManager.getSelected('story'),typo=getStoryTypography();const opts=localFontOptions(fontReadError?[]:fontRecords);const themeState=MimaStandalone.getThemeSettings?.()||{theme:'default'},themeCards=(MimaThemeEngine?.getBuiltins?.()||[]).map(t=>`<button class="novel-theme-card ${themeState.theme===t.id?'active':''}" data-theme-choice="${t.id}" onclick="setBuiltInTheme('${t.id}')"><strong>${escapeHtml(t.name)}</strong><span>${escapeHtml(t.description)}</span></button>`).join('');box.innerHTML=`${appearanceFeedbackHtml()}${currentSessionData?.customCssId&&!isStoryCss(cssPresets.find(p=>p.id===currentSessionData.customCssId))?'<p class="mima-draft-note">此剧情保留了旧版误挂的助手或小说 CSS 引用。请在下方找到该 CSS，点击「应用到助手」或「应用到当前小说」；原剧情资料已保留。</p>':''}<nav class="mima-appearance-jumps" aria-label="外观设置快捷入口"><button type="button" onclick="mimaOpenAppearanceSection('font-settings')">🔤 字体设置</button><button type="button" onclick="mimaOpenAppearanceSection('local-fonts')">📁 本地字体管理</button><button type="button" onclick="mimaOpenAppearanceSection('remote-fonts')">🔗 网络字体管理</button><button type="button" onclick="mimaOpenAppearanceSection('css-presets')">🎨 CSS 列表</button></nav><section class="settings-section"><h3>日夜模式</h3><label class="form-label" for="mima-color-mode">主题日夜外观</label><select id="mima-color-mode" class="field" style="max-width:240px" onchange="setMimaColorMode(this.value)"><option value="system" ${!themeState.colorMode||themeState.colorMode==='system'?'selected':''}>跟随系统（默认）</option><option value="day" ${themeState.colorMode==='day'?'selected':''}>固定日间</option><option value="night" ${themeState.colorMode==='night'?'selected':''}>固定夜间</option></select></section><section class="settings-section"><h3>🌓 Built-in Theme（内置主题）</h3><p class="helper">Default 保留原始外观；深色、电子墨水、暖纸与韩系柔色主题覆盖聊天、设置、小说及助手的常用组件。启用全局 CSS 时内置皮肤暂停；停用全局 CSS 后恢复这里选择的主题。基础布局始终保留。</p><div class="novel-theme-grid">${themeCards}</div></section>${mimaDensityControlMarkup()}<section class="settings-section mima-font-settings-card" id="mima-font-settings"><h3>🔤 字体设置 <span class="mima-fold-hint">界面和正文分别选择，随时可改</span></h3><p class="helper">这里始终显示当前正在使用的字体、字重和补字组合；管理字体文件请使用下方的「本地字体管理」或「网络字体管理」。收起字体库不会停用已选字体。</p><div class="form-grid"><div><label class="form-label">UI（界面）字体</label><select id="font-ui-select" class="field" onchange="changeFont('ui',this.value)">${opts}</select></div><div><label class="form-label">剧情正文字体</label><select id="font-story-select" class="field" onchange="changeFont('story',this.value)">${opts}</select></div></div><div class="mima-weight-grid">${fontWeightControlsHtml('ui')}${fontWeightControlsHtml('story')}</div><div class="mima-font-quick-preview" aria-label="正在使用的界面与正文实时字体预览"><div class="mima-preview-label">实时预览 · 当前选中字体与字重</div><div class="mima-font-quick-ui"><small>界面 / 菜单</small><div class="mima-font-quick-menu"><strong>✦ 咪嘛馆</strong><span class="mima-font-quick-button">保存设置</span><span class="mima-font-quick-button">剧情列表</span></div></div><div class="mima-font-quick-story"><small>剧情正文 / 中日英文</small><p class="story-prose story-paragraph">雨停了，她轻声说：「おかえり、咪嘛。」The moon is beautiful.</p><p class="story-prose story-paragraph">第二段用来观察字号、行高、字重与段落间距。</p></div><button type="button" class="ghost-btn mima-preview-full" onclick="mimaExpandAppearancePreview()">展开完整聊天 / 小说 / 助手预览 ↗</button></div><div id="font-bundle-status" class="mima-bundle-status"></div><div id="font-application-status" class="mima-font-load-status" role="status" aria-live="polite"></div><div class="toolbar mima-font-manager-shortcuts"><button type="button" class="ghost-btn" onclick="mimaOpenAppearanceSection('local-fonts')">📁 管理本地字体（${fontRecords.length} 款）</button><button type="button" class="ghost-btn" onclick="mimaOpenAppearanceSection('remote-fonts')">🔗 管理网络字体（${MimaFontManager.urlFonts().length} 款）</button></div></section><section class="settings-section mima-appearance-group"><details id="mima-local-fonts" class="mima-appearance-fold" ${mimaAppearanceFoldAttr('local-fonts',false)} ontoggle="mimaAppearanceFoldChanged('local-fonts',this)"><summary>📁 本地字体管理 <span class="mima-fold-hint">${fontRecords.length} 款 · 导入 / 预览 / 补字 / 批量删除 / 备份</span></summary><div class="mima-appearance-fold-body"><p class="helper">可一次选择多个字体文件；TTC 可勾选需要的字形。字体仅保存在本机，不会上传。</p><div class="toolbar"><button class="primary-btn" id="font-import-batch-button" onclick="chooseFontImport()">＋ 导入字体</button><button class="ghost-btn" type="button" onclick="exportReadableFonts()">⇩ 分卷备份本地字体</button><button class="ghost-btn" type="button" onclick="exportReadableFontsToFolder()" ${typeof window.showDirectoryPicker==='function'?'':'hidden'}>⇩ 一键保存到文件夹</button><button class="ghost-btn" type="button" onclick="importLocalFontBackup()">⇧ 导入本地字体备份</button></div><pre id="font-local-import-status" class="row-sub" hidden role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;margin:8px 0"></pre><div id="font-volume-export-status" class="row-sub" role="status" style="margin:8px 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px"></div><p class="helper">单独字体备份每卷最多 16 MiB；支持的浏览器可以一键保存到选定文件夹，手机上可逐卷保存并在刷新后继续；恢复时一次选择同轮清单和所有分卷。旧版 JSON 仍可导入。未完成全部卷不能视为完整备份。异常字体若保留了原始字节，也会正常备份。若存在真正无法读取的文件，单独备份会明确列出缺失记录；这不是完整字体备份。旧版导入字体移除后原始字节暂时保留，不会立即腾出旧库存储。</p><label class="check-row" for="mima-auto-font-preview" style="margin:10px 0 3px"><input id="mima-auto-font-preview" type="checkbox" ${autoFontPreviewEnabled?'checked':''} onchange="setAutoFontPreview(this.checked)"> 自动预览字体（默认关闭）</label><p class="helper" id="mima-auto-font-preview-hint">关闭后不会因滚动字体列表而批量加载字体；仍可点击每款字体的「预览」，已应用字体和 CSS 不受影响。</p><label class="form-label" for="mima-font-test-text">自定义字形测试句（按需检查，不会扫描全部字体）</label><input id="mima-font-test-text" class="field" value="咪嘛馆 中文简体 你好 字体预览 日本語 あいうえお 漢字 Aa 0123"><pre id="mima-font-coverage-output" class="mima-font-coverage" hidden aria-live="polite"></pre><div id="font-list" style="margin-top:14px"></div><div id="font-preview-sample" class="row-sub" aria-live="polite">${autoFontPreviewEnabled?'自动预览已开启：滚动到可见区域时才加载该字体。':'自动预览已关闭：点击某款字体的「预览」可单独查看效果。'}</div><details class="mima-font-diagnostics"><summary>字体检查与诊断</summary><div class="mima-font-diagnostic-actions"><button type="button" class="ghost-btn" onclick="mimaAuditFontData()">本地字体紧急检查（只读）</button><button type="button" class="ghost-btn" onclick="mimaInspectFontFailure()">检查字体为什么没生效（只读）</button><button type="button" class="ghost-btn" onclick="mimaCopyFontReport()">复制字体诊断</button></div><pre id="mima-font-diagnostic-output" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:auto;padding:10px;margin-top:8px;border:1px solid var(--line);border-radius:12px;font:12px/1.55 ui-monospace,monospace;background:var(--surface,white)"></pre></details></div></details></section>
 <section class="settings-section"><h3><img src="./assets/mima-gothic-guide.png" class="mima-gothic-ui-icon" alt="" aria-hidden="true" draggable="false"> Novel Typography（小说正文排版）</h3><p class="helper">进入本页会自动打开上方实时预览。字号、正文字体、行高与字间距也会作为 Safe HTML 的基础继承值；段间距与首行缩进仍只作用于咪嘛馆识别出的普通小说段落，不会强行挤压 &lt;system&gt; / &lt;details&gt; / 表格等状态栏结构。</p>
 <div class="typography-grid">
 ${typographyControlHtml('字号','fontSize',12,26,.5,typo.fontSize,'px')}
@@ -4706,146 +4783,29 @@ function scopeCssWithBrowserParser(css,scope){
     const directives=String(css).replace(/\/\*[\s\S]*?\*\//g,'').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,'');
     if(/@import\s/i.test(directives))throw Error('Scoped CSS 不支持 @import；请使用全局 CSS');
     let sheet;try{sheet=new CSSStyleSheet();if(typeof sheet.replaceSync!=='function')throw Error('CSSOM unavailable');sheet.replaceSync(css);}catch(_){return scopeCssBlock(css,scope);}
-    const mapRules=rules=>Array.from(rules).map(rule=>{
-        if(rule.type===CSSRule.STYLE_RULE)return splitCssSelectorList(rule.selectorText).map(sel=>cssScopeSelector(sel,scope)).join(', ')+'{'+rule.style.cssText+'}';
+    const preservePaint=window.MimaStoryDisplay;
+    preservePaint?.indexPaintSources(css,sheet.cssRules);
+    const declarations=(selectors,style)=>selectors.join(', ')+'{'+(preservePaint?.scopedPaintText(style)??style.cssText)+'}';
+    const mapRules=(rules,parents=null)=>Array.from(rules).map(rule=>{
+        if(rule.type===CSSRule.STYLE_RULE){
+            const selectors=parents?preservePaint.nestedSelectors(rule.selectorText,parents,scope):splitCssSelectorList(rule.selectorText).map(sel=>cssScopeSelector(sel,scope));
+            return declarations(selectors,rule.style)+(preservePaint&&rule.cssRules?.length?mapRules(rule.cssRules,selectors):'');
+        }
+        if(parents&&rule.constructor.name==='CSSNestedDeclarations')return declarations(parents,rule.style);
         if(rule.type===CSSRule.IMPORT_RULE)throw new Error('Scoped CSS 不允许 @import 跨作用域加载外部样式；请使用全局 CSS 或直接粘贴规则');
-        if(rule.cssRules&&rule.type!==CSSRule.KEYFRAMES_RULE)return rule.cssText.slice(0,rule.cssText.indexOf('{'))+'{'+mapRules(rule.cssRules)+'}';
+        if(rule.cssRules&&rule.type!==CSSRule.KEYFRAMES_RULE)return rule.cssText.slice(0,rule.cssText.indexOf('{'))+'{'+mapRules(rule.cssRules,parents)+'}';
         return rule.cssText; // keyframes/font-face preserve legacy behavior (global namespaces)
     }).join('\n');
     return mapRules(sheet.cssRules);
 }
-// Make authored prefers-color-scheme rules respect the in-app mode even when
-// the host OS reports the opposite scheme. Only rewrite the *mounted* CSS;
-// original presets and their large artwork are never modified or duplicated.
-function modeScopeSelector(selector,mode){
- const scope='html[data-mima-effective-mode="'+mode+'"]';
- let s=selector.trim();
- // Legacy CSS often uses html[data-mima-selected-theme="default"] inside
- // @media (prefers-color-scheme: dark). The engine selects "midnight" at
- // night, so combining both attributes made that rule impossible to match.
- // Consume ONLY the old default/midnight identity on the document root within
- // a color-media block. Named built-in identities and descendant attributes
- // retain their authored meaning.
- const root=s.match(/^(?:html|:root)(?=[.#[:\s>+~]|$)/i);
- if(root){
-  const remaining=s.slice(root[0].length);
-  let end=0,quote='',square=0,round=0;
-  while(end<remaining.length){
-   const ch=remaining[end];
-   if(quote){if(ch==='\\'){end+=2;continue;}if(ch===quote)quote='';end++;continue;}
-   if(ch==='"'||ch==="'"){quote=ch;end++;continue;}
-   if(ch==='[')square++;else if(ch===']')square--;
-   else if(ch==='(')round++;else if(ch===')')round--;
-   if(square===0&&round===0&&(/[\s>+~]/.test(ch)))break;
-   end++;
-  }
-  // Preserve the identity that already agrees with the effective mode.
-  // Only an incompatible legacy root identity must be removed; otherwise a
-  // color block with separate default/midnight rules would merge both sides.
-  const incompatible=mode==='night'?'default':'midnight';
-  const head=remaining.slice(0,end).replace(/\[\s*data-mima-selected-theme\s*=\s*(?:"(default|midnight)"|'(default|midnight)'|(default|midnight))\s*\]/gi,(whole,a,b,c)=>String(a||b||c).toLowerCase()===incompatible?'':whole);
-  return scope+head+remaining.slice(end);
- }
- return scope+' '+s;
+function compileCustomCss(preset,targetSurface=null){
+ if(!preset?.css)return '';
+ const clean=stripEmbeddedStyleTags(preset.css);
+ if(preset.scope==='app')return clean;
+ const surface=targetSurface||preset.surface||(preset.scope==='novel'?'novel':preset.scope==='assistant'?'assistant':'chat');
+ const scope=surface==='novel'?'.novel-studio-root':surface==='assistant'?'.assistant-studio-panel':preset.scope==='global'?'#story-chat-box.tavern-story-scope':'.tavern-story-content';
+ return scopeCssWithBrowserParser(clean,scope);
 }
-function modeScopeBlock(css,mode){
- let out='',cursor=0;
- while(cursor<css.length){
-  let open=-1,quote='',comment=false,round=0,square=0;
-  for(let i=cursor;i<css.length;i++){const ch=css[i],next=css[i+1];
-   if(comment){if(ch==='*'&&next==='/'){comment=false;i++;}continue;}
-   if(quote){if(ch==='\\'){i++;continue;}if(ch===quote)quote='';continue;}
-   if(ch==='/'&&next==='*'){comment=true;i++;continue;}
-   if(ch==='"'||ch==="'"){quote=ch;continue;}
-   if(ch==='(')round++;else if(ch===')')round--;
-   else if(ch==='[')square++;else if(ch===']')square--;
-   if(ch==='{'&&round===0&&square===0){open=i;break;}
-  }
-  if(open<0){out+=css.slice(cursor);break;}
-  const close=findMatchingBrace(css,open);if(close<0)throw Error('CSS 日夜模式区块未闭合');
-  const header=css.slice(cursor,open);
-  const leading=header.match(/^(?:\s|\/\*[\s\S]*?\*\/)*/)?.[0]||'';
-  const clean=header.slice(leading.length).trim(),body=css.slice(open+1,close);
-  // Comments before an at-rule are not selectors. Classify the first actual
-  // token before recursing so @supports/@container/@layer keep their grammar.
-  if(/^@(media|supports|container|layer|scope|starting-style)\b/i.test(clean))out+=header+'{'+modeScopeBlock(body,mode)+'}';
-  else if(clean.startsWith('@'))out+=header+'{'+body+'}';
-  else out+=leading+splitCssSelectorList(clean).map(sel=>modeScopeSelector(sel,mode)).join(', ')+'{'+body+'}';
-  cursor=close+1;
- }
- return out;
-}
-// A media query may combine color scheme with viewport constraints, media type,
-// or comma-separated alternatives. Remove ONLY the OS color condition and
-// scope that branch to the saved effective mode. Keep all other constraints.
-function mimaColorMediaBranch(query,body){
- const q=String(query).trim();
- const condition=/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi;
- const hits=[...q.matchAll(condition)];
- if(hits.length!==1)return {query:q,body:compileColorModeCss(body)};
- // Boolean OR and whole-query negation cannot be reduced to one mode without
- // a full media-condition expression tree; preserve their authored semantics.
- if(/\bor\b/i.test(q.replace(/\([^()]*\)/g,''))||/^not\s+(?:screen|all|print)\b/i.test(q))
-  return {query:q,body:compileColorModeCss(body)};
- const hit=hits[0];
- const prefix=q.slice(0,hit.index),suffix=q.slice(hit.index+hit[0].length);
- const directNot=/^\s*not\s*$/i.test(prefix);
- if(/\bnot\s*$/i.test(prefix)&&!directNot)return {query:q,body:compileColorModeCss(body)};
- if(directNot&&/\band\b/i.test(suffix))return {query:q,body:compileColorModeCss(body)};
- let mode=hit[1].toLowerCase()==='dark'?'night':'day';
- if(directNot)mode=mode==='night'?'day':'night';
- // Always true in CSS layout space; unlike @media all, this preserves the
- // other `and` terms and media-type qualifiers without reordering them.
- const remaining=(directNot?'':prefix)+'(min-width: 0px)'+suffix;
- return {query:remaining.trim(),body:modeScopeBlock(body,mode)};
-}
-function compileColorModeCss(css){
- // Preserve the database's authored CSS bytes; only this mounted projection
- // changes. Keep comments and CSS strings (which can contain '@media') intact.
- const src=String(css);
- if(!/prefers-color-scheme/i.test(src))return src;
- let out='',from=0,i=0;
- while(i<src.length){
-  const ch=src[i],next=src[i+1];
-  if(ch==='/'&&next==='*'){const end=src.indexOf('*/',i+2);i=end<0?src.length:end+2;continue;}
-  if(ch==='"'||ch==="'"){
-   const quote=ch;i++;
-   while(i<src.length){if(src[i]==='\\'){i+=2;continue;}if(src[i++]===quote)break;}
-   continue;
-  }
-  if(ch!=='@'||!/^@media\b/i.test(src.slice(i,i+7))){i++;continue;}
-  // Find the actual rule header, including compound feature queries.
-  let open=i+6,quote='',comment=false;
-  for(;open<src.length;open++){
-   const c=src[open],n=src[open+1];
-   if(comment){if(c==='*'&&n==='/'){comment=false;open++;}continue;}
-   if(quote){if(c==='\\'){open++;continue;}if(c===quote)quote='';continue;}
-   if(c==='/'&&n==='*'){comment=true;open++;continue;}
-   if(c==='"'||c==="'"){quote=c;continue;}
-   if(c==='{')break;
-   if(c===';'||c==='}')break;
-  }
-  if(src[open]!=='{'){i++;continue;}
-  const close=findMatchingBrace(src,open);
-  if(close<0)throw Error('CSS 日夜模式区块未闭合');
-  const header=src.slice(i+6,open),body=src.slice(open+1,close);
-  const queries=splitCssSelectorList(header);
-  if(!queries.some(q=>/\(\s*prefers-color-scheme\s*:/i.test(q))){
-   // Other media queries may contain nested color-mode rules.
-   out+=src.slice(from,i)+src.slice(i,open+1)+compileColorModeCss(body)+'}';
-  }else{
-   const rewritten=queries.map(q=>{
-    const part=mimaColorMediaBranch(q,body);
-    return '@media '+part.query+'{'+part.body+'}';
-   }).join('\n');
-   out+=src.slice(from,i)+rewritten;
-  }
-  i=from=close+1;
- }
- return out+src.slice(from);
-}
-
-function compileCustomCss(preset,targetSurface=null){if(!preset?.css)return'';const clean=stripEmbeddedStyleTags(preset.css);if(preset.scope==='app'||preset.surface==='global'&&preset.scope==='app')return compileColorModeCss(clean);const surface=targetSurface||preset.surface||(preset.scope==='novel'?'novel':preset.scope==='assistant'?'assistant':'chat');if(surface==='novel')return compileColorModeCss(scopeCssWithBrowserParser(clean,'.novel-studio-root'));if(surface==='assistant')return compileColorModeCss(scopeCssWithBrowserParser(clean,'.assistant-studio-panel'));const scope=preset.scope==='global'?'#story-chat-box.tavern-story-scope':'.tavern-story-content';return compileColorModeCss(scopeCssWithBrowserParser(clean,scope))}
 function ensureGlobalCssStyle(){let tag=qs('mima-global-css-style');if(!tag){tag=document.createElement('style');tag.id='mima-global-css-style';document.head.appendChild(tag)}return tag}
 // One visible CSS version. Prepare immutable assets before touching either mounted
 // stylesheet. A failed/newer request cannot tear down the last successful view.
@@ -4983,14 +4943,16 @@ function applyCustomCss(options={}){
      try{result={...prepared,css:compileCustomCss({...p,css:prepared.css})};}
      catch(error){prepared.discard();throw error;}
      perfCss?.detail('css_resource_prepare',began===null?0:performance.now()-began,{bytes:p.css?.length||0});}
-    cssAbort(signal);pending.push({...item,css:compileColorModeCss(result.css),source:p.contentHash?'':p.css||'',hash:p.contentHash||'',signature,result});
+    cssAbort(signal);pending.push({...item,css:result.css,source:p.contentHash?'':p.css||'',hash:p.contentHash||'',signature,result});
    }catch(e){result?.discard?.();throw e;}
   }
   cssAbort(signal);
   if(currentSessionId!==paintSessionId)throw new DOMException('剧情已切换','AbortError');
-  cssRecoveryPhase(generation,'painting');
-  const next=pending[0];const accepted=await engine?.syncGlobalAppearance?.(appPreset,{allowLegacy:false,preparedProject:next.result?.project??(appPreset?.atelierReleaseKey?engine?.getApplied?.():null)});cssAbort(signal);if(accepted===false)throw new DOMException('外观请求已过时','AbortError');
+  const next=pending[0];
+  if(appPreset?.atelierReleaseKey)cssRecoveryPhase(generation,'painting');
+  const accepted=await engine?.syncGlobalAppearance?.(appPreset,{allowLegacy:false,preparedProject:next.result?.project??(appPreset?.atelierReleaseKey?engine?.getApplied?.():null)});cssAbort(signal);if(accepted===false)throw new DOMException('外观请求已过时','AbortError');
   cssPaintRollback=()=>{for(const x of old)if(x.tag.textContent!==x.css){x.tag.textContent=x.css;MimaUiDensity.projectTag(x.tag);}MimaThemeEngine?.apply?.(cssAppearanceForCurrentMode(lastCssThemeSettings||{...setting,globalCssEnabled:false}));MimaFontManager?.refreshUrlFontUsage?.();restoreLegacyFont({syncSelection:false});return engine?.syncGlobalAppearance?.(old[0].mounted?.p||null,{allowLegacy:false,preparedProject:priorProject});};
+  if(!appPreset?.atelierReleaseKey)cssRecoveryPhase(generation,'painting');
   mounted=true;for(const x of pending)if(x.tag.textContent!==x.css){x.tag.textContent=x.css;MimaUiDensity.projectTag(x.tag);perfCss?.detail('css_style_write');}
   const nextTheme=cssAppearanceForCurrentMode({...setting,globalCssPresetId:appPreset?.id||null,globalCssEnabled:!!appPreset});MimaThemeEngine?.apply?.(nextTheme);
   // Old CSS font imports are demand-driven by *mounted* authored CSS, so

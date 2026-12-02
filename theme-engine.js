@@ -19,6 +19,158 @@
   const systemDark=typeof root.matchMedia==='function'?root.matchMedia('(prefers-color-scheme: dark)'):null;
   let appliedSettings=null;
   function normalizeSettings(input={}){const requested=String(input?.theme||input?.themeId||'default').trim().toLowerCase();const mode=String(input?.colorMode||(requested==='midnight'?'night':'system')).toLowerCase();return{theme:IDS.has(requested)?requested:'default',colorMode:COLOR_MODES.has(mode)?mode:'system',globalCssPresetId:typeof input?.globalCssPresetId==='string'?input.globalCssPresetId:null,globalCssEnabled:input?.globalCssEnabled!==false,updatedAt:input?.updatedAt||''};}
+
+  // Each authored rule stays in its own stylesheet. Replacing the preference
+  // atom in the native media list keeps the entire branch together, including
+  // definitions, layers, CSS nesting, and import qualifiers.
+  const authorPlans=new WeakMap(), watchedImports=new WeakSet();
+  let authorMode='system';
+  const colorMediaText=/prefers-color-scheme|\\[\da-z-]/i;
+  let mediaTokens;
+  function colorMediaLeaves(query){
+   const {cssName,unescapeCss}=root.MimaStoryDisplay;
+   mediaTokens??=new RegExp(String.raw`/\*[\s\S]*?\*/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[\t\n\f\r ]+|${cssName}|[\s\S]`,'gi');
+   const tokens=[...query.matchAll(mediaTokens)].filter(token=>!/^\s|^\/\*/.test(token[0]));
+   const word=at=>unescapeCss(tokens[at]?.[0]||'').toLowerCase();
+   const groups=[],leaves=[];
+   for(let i=0;i<tokens.length;i++){
+    const [token]=tokens[i];
+    if(token===')'){groups.pop();continue;}
+    if(token!=='(')continue;
+    const prev=tokens[i-1];
+    const functionCall=prev&&prev.index+prev[0].length===tokens[i].index&&/^[\w\\-]/.test(prev[0]);
+    const condition=(!groups.length||groups.at(-1))&&!functionCall;
+    const next=word(i+1);
+    groups.push(condition&&(next==='('||next==='not'));
+    if(!condition||next!=='prefers-color-scheme')continue;
+    const value=word(i+3),specified=tokens[i+2]?.[0]===':'&&['dark','light'].includes(value)&&tokens[i+4]?.[0]===')';
+    if(!specified&&tokens[i+2]?.[0]!==')')continue;
+    const last=i+(specified?4:2),close=tokens[last];
+    leaves.push({start:tokens[i].index,end:close.index+1,mode:specified?(value==='dark'?'night':'day'):null});
+   }
+   return leaves;
+  }
+  function mediaForColorMode(query,leaves,mode){
+   let out='',cursor=0;
+   for(const leaf of leaves){
+    // Color capability is a nonnegative bit count even on monochrome output.
+    // Substitute only the preference atom with a true/false media condition.
+    // The browser still evaluates the original not/and/or, types and lists.
+    out+=query.slice(cursor,leaf.start)+(!leaf.mode||leaf.mode===mode?'(min-color: 0)':'(color: -1)');
+    cursor=leaf.end;
+   }
+   return out+query.slice(cursor);
+  }
+  function legacyMediaThemeMode(query,leaves){
+   if(leaves.length!==1||!leaves[0].mode)return null;
+   const leaf=leaves[0];
+   const before=query.slice(0,leaf.start).replace(/\/\*[\s\S]*?\*\//g,' ').trim().toLowerCase();
+   const after=query.slice(leaf.end).replace(/\/\*[\s\S]*?\*\//g,' ').trim().toLowerCase();
+   if(before==='not'&&!after)return leaf.mode==='night'?'day':'night';
+   // An unrelated OR/list branch must keep its authored theme selectors.
+   if(/\bor\b|\bnot\b|,/.test(before+' '+after))return null;
+   return leaf.mode;
+  }
+
+  function legacyRootSelector(selector,mode){
+   const root=selector.match(/^(?:html|:root)(?=[.#[:\s>+~]|$)/i);
+   if(!root)return selector;
+   const incompatible=mode==='night'?'default':'midnight';
+   const attr=/^\[\s*data-mima-selected-theme\s*=\s*(?:"(default|midnight)"|'(default|midnight)'|(default|midnight))\s*\]$/i;
+   const start=root[0].length;
+   let out=selector.slice(0,start),cursor=start,quote='',round=0;
+   for(let i=start;i<selector.length;i++){
+    const ch=selector[i];
+    if(ch==='\\'){i++;continue;}
+    if(quote){if(ch===quote)quote='';continue;}
+    if(ch==='"'||ch==="'"){quote=ch;continue;}
+    if(ch==='(')round++;
+    if(ch===')')round--;
+    if(round)continue;
+    if(/[\s>+~]/.test(ch))break;
+    if(ch!=='[')continue;
+    const end=/^\[(?:[^\]"'\\]|\\[\s\S]|"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*')*\]/.exec(selector.slice(i));
+    if(!end)break;
+    const match=attr.exec(end[0]);
+    if(match&&(match[1]||match[2]||match[3])===incompatible){
+     // Keep the fallback specificity of the old default/midnight alias. A
+     // matching authored root identity still takes precedence over this alias.
+     out+=selector.slice(cursor,i)+':where([data-mima-effective-mode="'+mode+'"])';
+     cursor=i+end[0].length;
+    }
+    i+=end[0].length-1;
+   }
+   return out+selector.slice(cursor);
+  }
+  function planAuthorMedia(sheet){
+   if(!sheet)return null;
+   if(authorPlans.has(sheet))return authorPlans.get(sheet);
+   let rules;
+   try{rules=sheet.cssRules;}catch(error){if(error.name==='SecurityError')return null;throw error;}
+   if(!rules.length)return null;
+   const plan={conditions:[],imports:[],aliases:[]};
+   function walk(rules,legacyMode=null,inStyle=false){
+    for(const rule of rules){
+     let alias=legacyMode;
+     if(rule.type===3)plan.imports.push(rule);
+     if(rule.type===3||rule.type===4){
+      const query=rule.media.mediaText;
+      if(colorMediaText.test(query)){
+       const leaves=colorMediaLeaves(query);
+       if(leaves.length){
+        plan.conditions.push({media:rule.media,system:query,day:mediaForColorMode(query,leaves,'day'),night:mediaForColorMode(query,leaves,'night')});
+        alias=legacyMediaThemeMode(query,leaves)||alias;
+       }
+      }
+     }
+     if(alias&&!inStyle&&rule.type===1&&rule.selectorText.includes('data-mima-selected-theme')){
+      const selector=root.MimaStoryDisplay.selectors(rule.selectorText).map(s=>legacyRootSelector(s,alias)).join(', ');
+      if(selector!==rule.selectorText)plan.aliases.push({rule,selector});
+     }
+     if(rule.cssRules&&rule.type!==7)walk(rule.cssRules,alias,inStyle||rule.type===1);
+    }
+   }
+   walk(rules);
+   authorPlans.set(sheet,plan);
+   return plan;
+  }
+  function projectAuthorMedia(sheet,mode){
+   const plan=planAuthorMedia(sheet);
+   if(!plan)return false;
+   let changed=false;
+   for(const {rule,selector} of plan.aliases){
+    rule.selectorText=selector;
+    changed=true;
+   }
+   plan.aliases.length=0;
+   for(const condition of plan.conditions){
+    if(condition.mode===mode)continue;
+    condition.mode=mode;
+    const before=condition.media.mediaText;
+    if(mode==='system'&&before===condition.system)continue;
+    condition.media.mediaText=condition[mode];
+    changed ||= before!==condition.media.mediaText;
+   }
+   for(const rule of plan.imports)if(projectAuthorMedia(rule.styleSheet,mode))changed=true;
+   return changed;
+  }
+  function projectAuthorStyle(tag){
+   const sheet=tag.sheet;
+   const plan=planAuthorMedia(sheet);
+   if(!plan)return;
+   const local=tag.ownerDocument===root.document;
+   const mode=local?authorMode:(tag.ownerDocument.documentElement.dataset.mimaEffectiveMode||'system');
+   if(local&&plan.imports.length&&!watchedImports.has(tag)){
+    watchedImports.add(tag);
+    tag.addEventListener('load',()=>{
+     if(!tag.isConnected||!tag.sheet)return;
+     projectAuthorStyle(tag);
+     // An @import can finish after the original canvas collected its rules.
+     root.MimaThemeCanvas?.authorSheetChanged(tag.sheet);
+    });
+   }
+   if(projectAuthorMedia(sheet,mode)&&local&&!tag.hasAttribute('data-mima-display-sheet'))root.MimaThemeCanvas?.authorSheetChanged(sheet);
+  }
   function apply(input={}){
     const settings=normalizeSettings(input);
     appliedSettings=settings;
@@ -28,7 +180,6 @@
       // Reapplying a theme after CSS/Atelier notifications must not needlessly
       // invalidate the entire DOM's styles when the effective theme is unchanged.
       const element=document.documentElement;
-      // The effective scheme is CSS-owned: never remount or rewrite a large theme when it changes.
       const effective=settings.colorMode==='system'?(systemDark?.matches?'night':'day'):settings.colorMode;
       if(element.getAttribute('data-mima-effective-mode')!==effective)element.setAttribute('data-mima-effective-mode',effective);
       // The original default theme has no separate dark preset. In automatic
@@ -60,6 +211,10 @@
         if(meta.getAttribute('content')!==nextColor)meta.setAttribute('content',nextColor);
       }
     }
+    if(authorMode!==settings.colorMode){
+      authorMode=settings.colorMode;
+      root.MimaUiDensity?.projectAuthorMedia();
+    }
     root.MimaThemeCanvas?.sync?.();
     return settings;
   }
@@ -68,5 +223,5 @@
   const systemChanged=()=>{if(appliedSettings?.colorMode==='system')apply(appliedSettings);};
   if(systemDark?.addEventListener)systemDark.addEventListener('change',systemChanged);
   else if(systemDark?.addListener)systemDark.addListener(systemChanged);
-  root.MimaThemeEngine={normalizeSettings,apply,getBuiltins};
+  root.MimaThemeEngine={normalizeSettings,apply,getBuiltins,projectAuthorStyle};
 })();

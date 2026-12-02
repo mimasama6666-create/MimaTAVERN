@@ -24,7 +24,7 @@
     },
     {
       "path": "app.js",
-      "sha256": "a0f7b730b93bb1f47bf94af6780e7f2228d7d0ed2e31a24c0ac494c4044c38fb"
+      "sha256": "730b26187fdaa6e47eb92647d245ac2d63dbc6dc7418a94f3792fb0be4fe36ef"
     },
     {
       "path": "apple-touch-icon.png",
@@ -244,19 +244,19 @@
     },
     {
       "path": "assistant-studio.js",
-      "sha256": "bbbf609f384ecd5c65347e5a502d050df0b63ca65e468de064b753f87f65d953"
+      "sha256": "089624355d52f83bc51531ca07d99c959a3918fcf28a7ea1eb9b8b93dcd3ec4a"
     },
     {
       "path": "atelier/atelier-core.js",
-      "sha256": "fdae8c5dcefeb335b7099eb45e7e7a1b07c8429986df84eb68be0218db4f8734"
+      "sha256": "cb086acb2eb761782596f24f46d81f1bf64bc8c5f86194a685cfb13e24598f1b"
     },
     {
       "path": "atelier/atelier-ui.css",
-      "sha256": "2a7c69b5bd99db7ce44d678fa18d59d4332064807db4d3c94c594af00effe256"
+      "sha256": "3a34190a17abb287fefff1cea6b2b3b4eae8b003a47c6083e8d7c4cb63bd7df6"
     },
     {
       "path": "atelier/atelier-ui.js",
-      "sha256": "7b0f50d092c58fbb4963d3f2eaf918e192d51a30b2d6d326b2a20240d14ee49e"
+      "sha256": "62dedd3fa16f4744ef2550d562155fa4b48f774816a0045528b1d61ce2188fdc"
     },
     {
       "path": "atelier/atlas-adapter.js",
@@ -348,7 +348,7 @@
     },
     {
       "path": "compat-native-ui.css",
-      "sha256": "062df190fd86db0633f09ae878b668c5cff32ac11a322877d106bf027075d22b"
+      "sha256": "ebedb25ced39dc762ed938e54b9055365856e813f1e15d1a8a06cadea3ec6b2a"
     },
     {
       "path": "compat-onboarding.js",
@@ -452,11 +452,11 @@
     },
     {
       "path": "history-navigator.css",
-      "sha256": "e7697f1fc1987b1305c4ae03c18588860cd0c270b18e282af30f14d9b30bf13f"
+      "sha256": "b86a1e6fd17cf1e275a751b213404e88c60e4593c6f6dfd8fa21d127ba1ee1d6"
     },
     {
       "path": "history-navigator.js",
-      "sha256": "9e51e26372ebaf5da2a39589be3e5eaddc8e9a421d728a05efe895fbf1ab8855"
+      "sha256": "63ffa753f7ef91d1044d56fa58ab0b0e30f33a213f2c03c1bfa9a15746f6afb8"
     },
     {
       "path": "history-search.js",
@@ -476,7 +476,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "3bade40a24e909357335eee3e66a4010f66c9d04bab36c174849f884d16e0faf"
+      "sha256": "0f10a3cb44ebf806513e1d13137b12b89968f6493b3471f87e6ae8dd2f6befcf"
     },
     {
       "path": "license-policy.json",
@@ -528,7 +528,7 @@
     },
     {
       "path": "novel-studio.js",
-      "sha256": "676abaf7bd75f2af1ec00bb85e4f8f2ff86edb8cc3b58853fbac64a575e9d79a"
+      "sha256": "b3141da150642252bdb925040c0d5dff6af370d4905ae832df3bf71858593eea"
     },
     {
       "path": "performance-diagnostics.js",
@@ -560,7 +560,7 @@
     },
     {
       "path": "phone/phone-shell.css",
-      "sha256": "8e0e2271dd412e7f0473ff4afd8426039f944ea8e556177c608a92780ff6414b"
+      "sha256": "21894558c97b12398580a315822d226d7d7384991112a857ae67248305ecef9f"
     },
     {
       "path": "phone/phone-shell.js",
@@ -624,7 +624,7 @@
     },
     {
       "path": "release.json",
-      "sha256": "d768c57eeb7e9d1fad195b3f47802549b58ab093d46c8201ad2824b088a28b3e"
+      "sha256": "d1a81e00e05fa160fe9305ee6ba2696afe270fe70060bd7f4e3cddc6c61f78c2"
     },
     {
       "path": "request-hash-worker.js",
@@ -660,7 +660,7 @@
     },
     {
       "path": "story-display.js",
-      "sha256": "5e1a64debb378bfa1a48ab152348dc24faa000486a03c387ecc0d1380e03d924"
+      "sha256": "8c464e4ac488b6800ec15ffee50e3376814f782f17c71eb16ff44fd0e4f877eb"
     },
     {
       "path": "story-play-tools.css",
@@ -684,7 +684,7 @@
     },
     {
       "path": "style.css",
-      "sha256": "f40b9a7d8a9d1d2a16b7f2fe8def96b0250c4df1258ee4c1d81a9d7cbe1ce478"
+      "sha256": "4685060dc147f1333bffb031ab8fd9c6ad17292fd4aa18bb5ab5c4a8292f04b6"
     },
     {
       "path": "tavern-backup.js",
@@ -692,11 +692,11 @@
     },
     {
       "path": "theme-canvas.js",
-      "sha256": "97ffde3500470254ccd0a90777a7dc85e38e633c0433ca90cff7bcd9c34d4ce8"
+      "sha256": "34f399ed7d7dd4f460f4a99842d7d8af62b1deddbfc0b73c86917929508c8412"
     },
     {
       "path": "theme-engine.js",
-      "sha256": "45517c79d14fe5683310dd21b1ed03cbe3f1c4030a4b26a275bbcf9fe91c004d"
+      "sha256": "8c28b9014d8a7d13e3abd702630e06e4f93862e3938edce81e21d514e67b7139"
     },
     {
       "path": "theme-skin.css",
@@ -704,7 +704,7 @@
     },
     {
       "path": "ui-density.js",
-      "sha256": "8c335ced9f9fa711b9548d48f78a789cea1468e50cdb4dcd717c7d0f347427d3"
+      "sha256": "10ccb6c6b53694da4743eb96876f7f5a943722282e7796249ccc506b31e078db"
     },
     {
       "path": "ui-drafts.js",
@@ -724,7 +724,7 @@
     },
     {
       "path": "ui-upgrade.css",
-      "sha256": "a5ebe27b3588473d5d8d57e3736d7fb9cbb88e2d3a4377ce73f675a34556232b"
+      "sha256": "49b1afe6586c3a772ab1280e4f31fdc947fe81c99799b99afd69a4bdd4bd5512"
     },
     {
       "path": "ui-upgrade.js",
@@ -788,7 +788,7 @@
     },
     {
       "path": "workspace-ui.css",
-      "sha256": "50c85564ae4c84a046af4794b9b674a17f7dfcf006a9b23c9433f57609e9bed7"
+      "sha256": "d6ef156ab32a039bf6e469d5f6e0442b6c1e105b230a6f569960c084d8ab0c6f"
     },
     {
       "path": "worldbook-match-worker.js",

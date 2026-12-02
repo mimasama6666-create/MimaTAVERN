@@ -1,11 +1,11 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R12",
-  "date": "2026-12-02",
-  "source_base": "R51-R11",
-  "production_base_sha256": "7faed54f3b4eb1081d779fada37aa4169f8ffd19f1b5f30ee14be7594697b176",
-  "repository_base_sha256": "3ea7b02516538807342af03d4e46300728eb241e893aae083269e177b0cefc5f",
+  "revision": "R51-R17",
+  "date": "2026-12-03",
+  "source_base": "R51-R16",
+  "production_base_sha256": "cdd21bb549c76aaf0546ca64dc44dcc30426ee3be862f1717c7196a864175662",
+  "repository_base_sha256": "4968384efd6692bd63d53274fafa60091107b63ca20fd34d66112eb94c686cf1",
   "user_resources": "explicit import only",
-  "presentation_reference": "R51-R11 program and viewport with scalable author typography and explicit daytime paint",
-  "validation_status": "Candidate. Local browser rendering and browser auto-dark reproduction; native iOS pending."
+  "presentation_reference": "R51-R16 typography, with intact native media groups and orderly theme restoration",
+  "validation_status": "Candidate. Physical iPhone rendering remains pending."
 }
