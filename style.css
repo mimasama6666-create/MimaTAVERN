@@ -1174,19 +1174,21 @@ body.mima-reading-mode #story-chat-box[data-mima-chat-wallpaper="1"]::before{
    normalized text contribution. Prefer native resolved-font adjustment; the
    non-native path projects supported literal declarations only. */
 body{-webkit-text-size-adjust:var(--mima-normalized-text-adjust,100%);text-size-adjust:var(--mima-normalized-text-adjust,100%)}
-/* The display boundary may also contain ordinary story paragraphs. They keep
-   the app's font projection while adjacent authored HTML follows its own cascade. */
+/* The message renders author typography at its authored size. A stylesheet can
+   set its own text adjustment; otherwise it inherits the browser preference. */
 :where([data-mima-display-boundary]){
-  --mima-normalized-text-adjust:var(--mima-html-text-adjust,100%);
+  --mima-normalized-text-adjust:initial;
   --mima-effective-story-font-size:var(--mima-html-inherited-font,var(--mima-app-story-font-size));
-  --mima-author-font-unit:var(--mima-font-unit,1);
-  -webkit-text-size-adjust:var(--mima-normalized-text-adjust);
-  text-size-adjust:var(--mima-normalized-text-adjust);
+  --mima-author-font-unit:1;
+  --mima-author-text-correction:1;
+  -webkit-text-size-adjust:var(--mima-html-text-adjust,100%);
+  text-size-adjust:var(--mima-html-text-adjust,100%);
 }
 :where([data-mima-display-boundary] .story-prose){
   --mima-normalized-text-adjust:var(--mima-app-text-adjust,100%);
   --mima-effective-story-font-size:var(--mima-app-story-font-size);
   --mima-author-font-unit:var(--mima-app-author-font-unit,1);
+  --mima-author-text-correction:initial;
   -webkit-text-size-adjust:var(--mima-normalized-text-adjust);
   text-size-adjust:var(--mima-normalized-text-adjust);
 }

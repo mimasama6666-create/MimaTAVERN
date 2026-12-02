@@ -1,11 +1,11 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R10",
+  "revision": "R51-R11",
   "date": "2026-12-02",
-  "source_base": "R51-R9",
-  "production_base_sha256": "61b6d12b78f7a30b7dd5179328662c952716dc4a7d54a5398494fea64f27d51e",
-  "repository_base_sha256": "f3a4ebf676738f0df22e1469b0e7c3b3338fade73c11c4b3f1afd9e67842ed37",
+  "source_base": "R51-R10",
+  "production_base_sha256": "14bcec20fa513ebf2a66a9b1e8ee9325824fb5bf026f4fc967ffc96a32be6388",
+  "repository_base_sha256": "f762a400b532eaf445a011a8ef4bf4efd015a1fafe1ba7d8ce3796f1a3c0b37b",
   "user_resources": "explicit import only",
-  "presentation_reference": "R51-R9 application geometry and typography with compact authored HTML proportions",
-  "validation_status": "Candidate. Chromium application and Linux WebKit rendering verified. Native iOS and reported color incident pending verification."
+  "presentation_reference": "R51-R10 program typography and viewport with original typography of rendered HTML",
+  "validation_status": "Candidate. Full-browser HTML rendering and Linux WebKit comparison, native iOS pending."
 }

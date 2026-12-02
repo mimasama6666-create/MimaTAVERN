@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "R51-R10 owner-requested display rework of R51-R9",
+      "origin": "R51-R11 owner-requested HTML typography repair of R51-R10",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner-requested HTML typography and color-mode appearance update",
-      "sha256": "197c319eb3a5d3f0730f6dba32e5b82818381eb0f580d5d411bc9260bf4afb67"
+      "approval": "Owner-requested display boundary typography correction",
+      "sha256": "c2577a6b4bcc756a0abea4256065513242808725f06b3740fd93677f93e71ee2"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "R51-R10 owner-requested display rework of R51-R9",
+      "origin": "R51-R11 owner-requested HTML typography repair of R51-R10",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner-requested HTML typography and color-mode appearance update",
-      "sha256": "6884b7e643350c6f8c8f83c502f1459a992b37b03f143bc509e2bd21f908132f"
+      "approval": "Owner-requested display boundary typography correction",
+      "sha256": "04643790013982b79d21e2af5d489ef73f60c945207d15c9aa35465fbef42b6b"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "R51-R10 owner-requested display rework of R51-R9",
+      "origin": "R51-R11 owner-requested HTML typography repair of R51-R10",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner-requested HTML typography and color-mode appearance update",
-      "sha256": "5b7a248494eada1ce5a3307619c5f7b24e03e0f7aab779c4a7db8657a4f92a5f"
+      "approval": "Owner-requested display boundary typography correction",
+      "sha256": "a5e466fe9d933db502a17cad0afba7016f6ca955f38a7b185ca395c7dabb34ec"
     },
     "tavern-backup.js": {
       "kind": "application-source",
@@ -1327,10 +1327,10 @@
     },
     "ui-density.js": {
       "kind": "application-source",
-      "origin": "R51-R10 owner-requested display rework of R51-R9",
+      "origin": "R51-R11 owner-requested HTML typography repair of R51-R10",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner-requested HTML typography and color-mode appearance update",
-      "sha256": "d3bcbffea85627b93b231ae1716f0010ff64a7be8ebb722da25a429f7d22317e"
+      "approval": "Owner-requested display boundary typography correction",
+      "sha256": "86478e6630a945e9e316910d09c06ef539e0dfe28d84a2d3f0259ef621e5f324"
     },
     "ui-drafts.js": {
       "kind": "application-source",

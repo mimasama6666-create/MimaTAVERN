@@ -30,7 +30,13 @@
    if(dim&&!/[\w.-]/.test(value[i+dim[0].length]||'')){
     const raw=dim[0],unit=dim[1].toLowerCase(),number=parseFloat(raw);let factors=[];
     const relative=/^(?:ch|ex|cap|ic)$/.test(unit),viewport=/v(?:w|h|min|max)$/.test(unit);
-    if(!relative&&(!viewport||text)&&number!==0){if(scale)factors.push(text?(author?'var(--mima-author-font-unit,1)':'var(--mima-font-unit,1)'):'var(--mima-component-unit,1)');if(text)factors.push(unit==='rem'?'var(--mima-rem-text-correction,1)':'var(--mima-browser-text-factor,1)');}
+    if(!relative&&(!viewport||text)&&number!==0){
+     if(scale)factors.push(text?(author?'var(--mima-author-font-unit,1)':'var(--mima-font-unit,1)'):'var(--mima-component-unit,1)');
+     if(text){
+      const correction=unit==='rem'?'var(--mima-rem-text-correction,1)':'var(--mima-browser-text-factor,1)';
+      factors.push(author?'var(--mima-author-text-correction,'+correction+')':correction);
+     }
+    }
     out+=factors.length?'calc('+raw+' * '+factors.join(' * ')+')':raw;i+=raw.length;continue;
    }
    const id=/^(?:--)?[-_a-zA-Z\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*/.exec(value.slice(i));
@@ -59,8 +65,8 @@
   for(const [name,value,priority] of values){
    if(!value.trim()||name.startsWith('--'))continue; // Never mutate the author variable cascade.
    if(name==='text-size-adjust'||name==='-webkit-text-size-adjust'){
-    // Invalid at root -> use the original authored value. On descendants the
-    // measured preference is supplied by the text projection, not twice by UA.
+    // Program surfaces supply their normalized adjustment. The root and the
+    // HTML message boundary leave that override unset, allowing authored CSS.
     if(author&&!value.includes('--mima-normalized-text-adjust'))style.setProperty(name,'var(--mima-normalized-text-adjust,'+value+')',priority);
     continue;
    }
@@ -174,11 +180,10 @@
   setVar('--mima-rem-text-correction',nativeTextSizing?1:remCorrection,doc.body);
   setVar('--mima-input-unit',nativeTextSizing?scale/typography:scale*remCorrection,doc.body);
   setVar('--mima-app-text-adjust',(nativeFactor*100)+'%',doc.body);
-  setVar('--mima-html-text-adjust',(nativeFactor*(nativeTextSizing?compactBaseline:1)*100)+'%',doc.body);
-  // In native engines the HTML boundary adjusts the resolved author sizes,
-  // including variables, percentages and inheritance. Its inherited app font
-  // needs the unscaled reading size here because the browser supplies the scale.
-  if(nativeTextSizing)setVar('--mima-html-inherited-font','var(--story-font-size)',doc.body);
+  // HTML without its own text adjustment follows the browser preference.
+  // The app density only carries through the message's default reader font.
+  setVar('--mima-html-text-adjust',(nativeTextSizing?textFactor*100:100)+'%',doc.body);
+  if(nativeTextSizing)setVar('--mima-html-inherited-font','calc(var(--mima-app-story-font-size) * '+typography+')',doc.body);
   setVar('--mima-normalized-text-adjust','var(--mima-app-text-adjust)',doc.body);
   // This is the global text policy, not a geometry scale. Descendant rules
   // continue to resolve their own font and variable cascade natively.
