@@ -17,7 +17,7 @@
   const IDS=new Set(BUILTINS.map(x=>x.id));
   const COLOR_MODES=new Set(['system','day','night']);
   const systemDark=typeof root.matchMedia==='function'?root.matchMedia('(prefers-color-scheme: dark)'):null;
-  let appliedSettings=null;
+  let appliedSettings=null,chromeColor='';
   function normalizeSettings(input={}){const requested=String(input?.theme||input?.themeId||'default').trim().toLowerCase();const mode=String(input?.colorMode||(requested==='midnight'?'night':'system')).toLowerCase();return{theme:IDS.has(requested)?requested:'default',colorMode:COLOR_MODES.has(mode)?mode:'system',globalCssPresetId:typeof input?.globalCssPresetId==='string'?input.globalCssPresetId:null,globalCssEnabled:input?.globalCssEnabled!==false,updatedAt:input?.updatedAt||''};}
 
   // Each authored rule stays in its own stylesheet. Replacing the preference
@@ -208,14 +208,19 @@
         const nightColors={default:'#111216',midnight:'#111216',eink:'#1a1e1a',paper:'#201c19','seoul-mist':'#151a20','sakura-milk':'#20171d','lilac-cloud':'#191721','aqua-sky':'#121e25','material-snow':'#171b22','fluent-blue':'#151c26'};
         const chromeTheme=custom||settings.theme==='default'?themeIdentity:settings.theme;
         const nextColor=(effective==='night'?nightColors:dayColors)[chromeTheme]||(effective==='night'?nightColors.default:dayColors.default);
-        if(meta.getAttribute('content')!==nextColor)meta.setAttribute('content',nextColor);
+        if(chromeColor!==nextColor){
+          chromeColor=nextColor;
+          if(meta.getAttribute('content')!==nextColor)meta.setAttribute('content',nextColor);
+        }
       }
     }
     if(authorMode!==settings.colorMode){
       authorMode=settings.colorMode;
       root.MimaUiDensity?.projectAuthorMedia();
     }
-    root.MimaThemeCanvas?.sync?.();
+    const canvas=root.MimaThemeCanvas;
+    if(canvas?.requestSync)canvas.requestSync();
+    else canvas?.sync?.();
     return settings;
   }
   function getBuiltins(){return BUILTINS.map(x=>({...x}));}

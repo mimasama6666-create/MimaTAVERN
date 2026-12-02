@@ -24,7 +24,6 @@
     if(!matches.length){const empty=document.createElement('span');empty.textContent='没有匹配项，可换一个关键词。';results.append(empty);}
    });
   }
-  window.MimaUiIcons?.decorate(nav);
   const current=groups.find(g=>g[2].includes(tab))||groups[0];
   for(const b of nav.querySelectorAll('[data-group]')){const active=b.dataset.group===current[0];b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false');}
   for(const b of strip.querySelectorAll('button')){const extra=/openMimaGuide/.test(b.getAttribute('onclick')||'')?'tools':'library';b.hidden=b.dataset.tab?!current[2].includes(b.dataset.tab):current[0]!==extra;}

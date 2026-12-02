@@ -223,12 +223,18 @@ function search(){
 async function rebuildSearch(page){
  if(!searchTerm)return;const epoch=++searchEpoch,list=messages.slice(),term=searchTerm,raw=searchMode==='raw',needle=term.toLocaleLowerCase(),hits=[];
  const nodes=raw?null:makeMessageIndex();report('正在核对完整历史中的可见文字…');
+ let slice=performance.now();
  for(let i=0;i<list.length;i++){
   if(epoch!==searchEpoch)return;const msg=list[i];if(!msg?.id)continue;
   const source=raw?rawText(msg):window.MimaNativeHistoryWindow?await MimaNativeHistoryWindow.readVisibleText(msg.id,{settle:()=>window.MimaHistoryDisplaySettled?.()}):visibleText(msg,nodes);
   if(epoch!==searchEpoch)return;const pos=source.toLocaleLowerCase().indexOf(needle);
   if(pos>=0)hits.push({msg,i,snippet:source.slice(Math.max(0,pos-22),Math.min(source.length,pos+term.length+36))});
-  if(i%24===23)await new Promise(r=>setTimeout(r,0));
+  // A single old status panel may be more expensive than dozens of text
+  // messages. Yield by actual work so scrolling and cancellation stay live.
+  if(performance.now()-slice>=8){
+   await new Promise(resolve=>setTimeout(resolve,0));
+   slice=performance.now();
+  }
  }
  if(epoch!==searchEpoch)return;searchHits=hits;showSearchPage(Math.min(page,Math.max(0,Math.ceil(searchHits.length/100)-1)));report('找到 '+hits.length+' 条消息。');
 }

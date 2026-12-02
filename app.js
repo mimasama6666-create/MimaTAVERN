@@ -640,6 +640,7 @@ function renderAppearancePreview(){
     stage.dataset.surface=appearancePreviewSurface;
     const safeOn=currentSessionData?.renderMode==='safe_html';
     const toggle=`<button class="appearance-preview-toggle" type="button" onclick="toggleAppearancePreview()" aria-controls="appearance-preview-tabs" aria-expanded="${!appearancePreviewCollapsed}"><span class="appearance-preview-toggle-heading">◉ 实时排版预览</span><span class="appearance-preview-toggle-action">${appearancePreviewCollapsed?'展开 ▼':'收起 ▲'}</span></button>`;
+    if(appearancePreviewCollapsed){stage.innerHTML=toggle;return;}
     const tabs=`<div id="appearance-preview-tabs" class="appearance-preview-tabs"><button class="${appearancePreviewSurface==='chat'?'active':''}" onclick="setAppearancePreviewSurface('chat')">聊天</button><button class="${appearancePreviewSurface==='novel'?'active':''}" onclick="setAppearancePreviewSurface('novel')">小说</button><button class="${appearancePreviewSurface==='assistant'?'active':''}" onclick="setAppearancePreviewSurface('assistant')">助手</button></div>`;
     if(appearancePreviewSurface==='novel'){stage.innerHTML=toggle+tabs+`<div class="appearance-preview-novel"><div class="eyebrow">NOVEL STUDIO PREVIEW</div><h2>第十二章　午夜钟声</h2><p>雨声落在窗沿上，纸页在灯下泛着柔和的灰。她没有立刻拆开那封信，只把它压在掌心。</p><p>第二段用来确认段距、行高和首行缩进。长篇阅读的舒适度比炫目的特效更重要。</p><div class="novel-memory-card"><h4>剧情档案</h4><p>红色信封的来源仍未揭示；钟楼线正在推进。</p></div><div class="novel-director-box"><label>续写要求</label><div class="field">暂时不要揭露寄信人身份。</div></div><section class="novel-draft"><strong>AI CONTINUATION · Draft</strong><p>新的正文草稿会显示在这里。</p></section><span class="preview-demo-only" aria-label="示范按钮，不可操作">✒ 续写 · 预览示范</span></div>`;return}
     if(appearancePreviewSurface==='assistant'){stage.innerHTML=toggle+tabs+`<div class="appearance-preview-assistant"><div class="eyebrow">ASSISTANT STUDIO PREVIEW</div><div class="assistant-chat-text">你：帮我做一个水墨屏风格的 Novel CSS。</div><div class="assistant-chat-text">CSS 美化助手：会使用稳定的 Novel selector 与 reader token。</div></div>`;return}
@@ -1564,16 +1565,22 @@ async function openSession(id, close=true){
     if(epoch!==sessionNavigationEpoch||deletedAtStart!==(sessionDeletionEpochs.get(id)||0))return null; // Newer navigation or confirmed deletion owns the page.
     if(!res.success||res.data?.id!==id){toast(res.msg||'打开剧情失败：返回了不同的会话');return null;}
     const switched=currentSessionId!==id;if(switched)nativePlayEpoch++;
-    if(switched){preserveComposerDraft(currentSessionId);r19PersistReading(currentSessionId);}
+    if(switched){preserveComposerDraft(currentSessionId);r19PersistReading(currentSessionId);window.MimaNativeHistoryWindow?.reset();}
     if(switched)closeGenerationTaskViewer();
     currentSessionId=id;currentSessionData=res.data;
+    if(switched)retireSessionCss(id);
     try{localStorage.setItem(R19_LAST_SESSION,id);}catch(e){console.error('最近剧情偏好保存失败',{sessionId:id,error:e});}
     window.MimaChatWallpaper?.onSession?.(id);
-    if(close)closeDrawer();refreshHeader();const rememberedAnchor=r19SavedReading(id,res.data);refreshChatBox(rememberedAnchor?{readerAnchorLite:rememberedAnchor,scrollToBottom:false}:{scrollToBottom:true});
+    if(close)closeDrawer();refreshHeader();
+    const rememberedAnchor=r19SavedReading(id,res.data);
+    const view=refreshChatBox(rememberedAnchor?{readerAnchorLite:rememberedAnchor,scrollToBottom:false}:{scrollToBottom:true});
     if(switched){restoreComposerDraft(id);}else{preserveComposerDraft(id);}
     restoreGenerationView();
     updateGenerationTaskViewerShortcut();
-    await applyCustomCss();renderSessions();if(isSettingsOpen())await renderSettings();
+    await Promise.all([applyCustomCss(),view]);
+    if(epoch!==sessionNavigationEpoch||currentSessionId!==id||deletedAtStart!==(sessionDeletionEpochs.get(id)||0))return null;
+    syncHistoryPresentationCompatibility();
+    renderSessions();if(isSettingsOpen())await renderSettings();
     return res.data;
 }
 async function patchCurrent(patch, quiet=false,{paint=true}={}){
@@ -1952,7 +1959,7 @@ function bindSettingsDraft(tab,owner){
  }
  if(!box.dataset.mimaDraftBound){box.dataset.mimaDraftBound='1';box.addEventListener('input',()=>captureSettingsDraft());box.addEventListener('change',()=>captureSettingsDraft());}
 }
-function renderSettings(){captureSettingsDraft();const tab=settingsTab,owner=currentSessionId;return renderSettingsContent().then(result=>{if(tab===settingsTab&&owner===currentSessionId&&isSettingsOpen()){MimaSettingsLayout.enhance(tab);bindSettingsDraft(tab,owner);}return result;}).catch(error=>{r19Lifecycle('settings_render_error',{tab:settingsTab,message:String(error?.message||error).slice(0,250)});console.error('设置渲染失败',error);toast('设置显示失败：'+error.message);return false;});}
+function renderSettings(){captureSettingsDraft();const tab=settingsTab,owner=currentSessionId,pending=renderSettingsContent(),epoch=settingsRenderEpoch;return pending.then(result=>{if(tab===settingsTab&&owner===currentSessionId&&epoch===settingsRenderEpoch&&isSettingsOpen()){MimaSettingsLayout.enhance(tab);bindSettingsDraft(tab,owner);scheduleSettingsChrome();}return result;}).catch(error=>{r19Lifecycle('settings_render_error',{tab:settingsTab,message:String(error?.message||error).slice(0,250)});console.error('设置渲染失败',error);toast('设置显示失败：'+error.message);return false;});}
 
 // A custom CSS theme may paint a hand-drawn PNG on a tab pseudo-element.
 // Such artwork wins over an optional generic SVG; never render both on top
@@ -1960,6 +1967,7 @@ function renderSettings(){captureSettingsDraft();const tab=settingsTab,owner=cur
 function reconcileIllustratedTabIcons(){
  const strip=qs('settings-modal')?.querySelector('.settings-tabs');
  if(!strip)return;
+ const values=[];
  for(const button of strip.querySelectorAll('button')){
   const generic=button.querySelector(':scope > .mima-oss-icon');
   if(!generic)continue;
@@ -1969,8 +1977,25 @@ function reconcileIllustratedTabIcons(){
    const image=[c.backgroundImage,c.maskImage,c.webkitMaskImage,c.content].join(' ');
    return /url\s*\(/i.test(image);
   });
-  generic.style.display=illustrated||hasPseudoArt?'none':'';
+  values.push([generic,illustrated||hasPseudoArt?'none':'']);
  }
+ for(const [icon,display] of values)if(icon.style.display!==display)icon.style.display=display;
+}
+let settingsChromeFrame=0;
+function scheduleSettingsChrome(){
+ if(settingsChromeFrame)return;
+ settingsChromeFrame=requestAnimationFrame(()=>{
+  settingsChromeFrame=0;if(!isSettingsOpen())return;
+  const strip=qs('settings-modal')?.querySelector('.settings-tabs');
+  const active=strip?.querySelector('button.active');
+  reconcileIllustratedTabIcons();
+  const groups=qs('mima-settings-directory');
+  if(groups)window.MimaUiIcons?.decorate(groups);
+  if(!active||strip.hidden)return;
+  const outer=strip.getBoundingClientRect(),inner=active.getBoundingClientRect();
+  const shift=inner.left-outer.left-(outer.width-inner.width)/2;
+  if(Math.abs(shift)>.5)strip.scrollLeft+=shift;
+ });
 }
 async function renderSettingsContent(){
     // Do not revoke the epoch of a genuine template-library response while its
@@ -1981,12 +2006,6 @@ async function renderSettingsContent(){
     MimaSettingsLayout.directory(settingsTab);
     const renderEpoch=++settingsRenderEpoch;
     qsa('.settings-tabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab===settingsTab));
-    reconcileIllustratedTabIcons();
-    // Auto-reveal the selected tab without scrolling the dialog vertically.
-    const tabStrip=qs('settings-modal')?.querySelector('.settings-tabs');
-    const activeTab=tabStrip?.querySelector('button.active');
-    if(activeTab){const outer=tabStrip.getBoundingClientRect(),inner=activeTab.getBoundingClientRect();
-      tabStrip.scrollLeft+=inner.left-outer.left-(outer.width-inner.width)/2;}
     syncAppearancePreviewMode(settingsTab==='appearance');
     const box=qs('settings-content');
     if(settingsTab==='png-resources'){renderPngResourcesTab(box);return;}
@@ -4847,6 +4866,23 @@ function resumeCssAfterExplicitEnable(surface,p,sessionId){
  return {surface,sessionId:surface==='story'?sessionId:null,candidate:cssRecoveryCandidate(p)};
 }
 function cssSignature(p){return p?[p.id,p.atelierReleaseKey||'',p.scope,p.surface,p.contentRevision||0,p.contentHash||''].join('|'):'off';} // Immutable source identity avoids comparing multi-MB original bodies on ordinary repaint.
+function mountedCssMatches(tag,p){
+ const old=tag&&cssMounted.get(tag.id);
+ return !!(old&&tag.isConnected&&!tag.disabled&&!tag.sheet?.disabled&&!tag.media&&tag.textContent===old.css&&
+   old.signature===cssSignature(p)&&(!p||(p.contentHash?old.hash===p.contentHash:old.source===p.css)));
+}
+function retireSessionCss(sessionId){
+ const tag=qs('mima-custom-css-style'),mounted=tag&&cssMounted.get(tag.id);
+ if(!tag)return;
+ const inFlight=cssPaintPromise&&cssPaintIdentity?.[1]!==sessionId;
+ if(inFlight)cssPaintController?.abort();
+ if(mounted?.sessionId===sessionId&&!inFlight)return;
+ const preset=currentSessionData?.customCssEnabled!==false
+   ?cssRecoveryResolve('story',currentCssPreset(),sessionId):null;
+ if(!inFlight&&mountedCssMatches(tag,preset))return;
+ if(tag.textContent)tag.textContent='';
+ if(mounted){mounted.result?.release?.();window.MimaAtelierCore?.releaseAssets?.('library-session');cssMounted.delete(tag.id);}
+}
 function cssAppearanceForCurrentMode(visualSettings){
  // The user can switch day/night while an image-heavy CSS is preparing.
  // CSS paint owns the selected stylesheet, not the newer color-mode choice.
@@ -4877,30 +4913,6 @@ function applyCustomCss(options={}){
   cssDisableVisualHold.story=null;
  }
  const bodyIntent=++cssBodyApplyEpoch;
- const settingForLoad=MimaStandalone.getThemeSettings?.()||{};
- const cssSafe=emergencyCssVisualBypass||window.MimaCssRecoveryBypass===true||new URLSearchParams(location.search).get('noCss')==='1';
- const expectedGlobal=Object.hasOwn(options,'globalPreset')?options.globalPreset:
-   (settingForLoad.globalCssEnabled!==false?cssPresets.find(p=>p.id===settingForLoad.globalCssPresetId&&p.scope==='app'):null);
- const expectedStory=Object.hasOwn(options,'sessionPreset')&&isStoryCss(options.sessionPreset)?options.sessionPreset:
-   (currentSessionData?.customCssEnabled!==false?currentCssPreset():null);
- const missing=!cssSafe?[expectedGlobal,expectedStory].filter(p=>p&&typeof p.css!=='string'):[];
- if(missing.length){
-  const paintOwner=currentSessionId,applyId=bodyIntent;
-  return (async()=>{try{
-    const loaded=await Promise.all(missing.map(p=>ensureCssBody(p.id)));
-    if(applyId!==cssBodyApplyEpoch||paintOwner!==currentSessionId||cssDisableVisualHold.global||
-       cssDisableVisualHold.story?.sessionId===paintOwner)return {status:'STALE'};
-    const byId=new Map(loaded.map(p=>[p.id,p]));
-    const resolved={...options};
-    if(expectedGlobal)resolved.globalPreset=byId.get(expectedGlobal.id)||expectedGlobal;
-    if(expectedStory)resolved.sessionPreset=byId.get(expectedStory.id)||expectedStory;
-    return await applyCustomCss(resolved);
-  }catch(error){
-    if(applyId!==cssBodyApplyEpoch)return {status:'STALE'};
-    console.error('E_CSS_BODY_LAZY_READ',error);toast('CSS 原件未修改；读取目标正文失败：'+error.message);
-    return {status:'FAILED',error:error.message};
-  }})();
- }
  // An unrelated font/Atelier event must not release rollback resources or
  // resurrect a layer while its explicit disable is awaiting canonical CAS.
  if(cssDisableVisualHold.global||cssDisableVisualHold.story?.sessionId===currentSessionId)return Promise.resolve({status:'STALE',reason:'css-disable-in-progress'});
@@ -4910,6 +4922,35 @@ function applyCustomCss(options={}){
  const global=Object.hasOwn(options,'globalPreset')?options.globalPreset:cssPresets.find(x=>x.id===setting.globalCssPresetId&&x.scope==='app');
  const appPreset=!safe&&!cssDisableVisualHold.global&&(Object.hasOwn(options,'globalPreset')||setting.globalCssEnabled!==false)?cssRecoveryResolve('global',global,currentSessionId,options.retry):null;
  const selected=Object.hasOwn(options,'sessionPreset')?options.sessionPreset:currentCssPreset();const sessionPreset=isStoryCss(selected)&&!safe&&!(cssDisableVisualHold.story&&cssDisableVisualHold.story.sessionId===currentSessionId)&&(Object.hasOwn(options,'sessionPreset')||currentSessionData?.customCssEnabled!==false)&&selected?.scope!=='app'?cssRecoveryResolve('story',selected,currentSessionId,options.retry):null;
+ const installedGlobal=qs('mima-global-css-style'),installedStory=qs('mima-custom-css-style');
+ if(!cssPaintPromise&&!cssPaintRollback&&!options.commitIntent&&!options.retry&&!lastCssVisualProblem&&
+    !appPreset?.atelierReleaseKey&&!engine?.getActive?.().id&&!engine?.getApplied?.()&&
+    lastCssThemeSettings?.theme===setting.theme&&lastCssThemeSettings?.colorMode===setting.colorMode&&
+    mountedCssMatches(installedGlobal,appPreset)&&mountedCssMatches(installedStory,sessionPreset)){
+  cssMounted.get(installedStory.id).sessionId=paintSessionId;
+  window.MimaPerfDiagnostics?.detail('css_apply_skipped');
+  const receipt={status:'APPLIED',generation:cssPaintEpoch,canonicalId:appPreset?.id||null,reused:true};
+  return Promise.resolve(window.MimaThemeCanvas?.settleIfDirty?.()).then(()=>receipt);
+ }
+ const missing=[{preset:appPreset,tag:installedGlobal},{preset:sessionPreset,tag:installedStory}].filter(({preset,tag})=>
+   preset&&typeof preset.css!=='string'&&(!mountedCssMatches(tag,preset)||preset.atelierReleaseKey&&!engine?.getApplied?.()));
+ if(missing.length){
+  const applyId=bodyIntent;
+  return (async()=>{try{
+   const loaded=await Promise.all(missing.map(({preset})=>ensureCssBody(preset.id)));
+   if(applyId!==cssBodyApplyEpoch||paintSessionId!==currentSessionId||cssDisableVisualHold.global||
+      cssDisableVisualHold.story?.sessionId===paintSessionId)return {status:'STALE'};
+   const byId=new Map(loaded.map(p=>[p.id,p]));
+   const resolved={...options};
+   if(appPreset)resolved.globalPreset=byId.get(appPreset.id)||appPreset;
+   if(sessionPreset)resolved.sessionPreset=byId.get(sessionPreset.id)||sessionPreset;
+   return await applyCustomCss(resolved);
+  }catch(error){
+   if(applyId!==cssBodyApplyEpoch)return {status:'STALE'};
+   console.error('E_CSS_BODY_LAZY_READ',error);toast('CSS 原件未修改；读取目标正文失败：'+error.message);
+   return {status:'FAILED',error:error.message};
+  }})();
+ }
  const identity=[safe,currentSessionId,options.commitIntent||null,appPreset?.id,appPreset?.contentHash||appPreset?.css,appPreset?.atelierReleaseKey,sessionPreset?.id,sessionPreset?.contentHash||sessionPreset?.css,sessionPreset?.scope,sessionPreset?.surface];
  if(cssPaintPromise&&cssPaintIdentity?.every((value,i)=>value===identity[i])){
   window.MimaPerfDiagnostics?.detail('css_apply_skipped');return cssPaintPromise;
@@ -4917,7 +4958,7 @@ function applyCustomCss(options={}){
  const rollbackPrevious=cssPaintRollback?.();cssPaintRollback=null;cssPaintController?.abort();const controller=new AbortController(),signal=controller.signal;cssPaintController=controller;cssPaintIdentity=identity;const generation=++cssPaintEpoch;
  const tag=ensureCustomCssStyle(),globalTag=ensureGlobalCssStyle();
  const previousStory=cssMounted.get(tag.id);
- if(previousStory&&previousStory.sessionId!==paintSessionId){
+ if(previousStory&&previousStory.sessionId!==paintSessionId&&!mountedCssMatches(tag,sessionPreset)){
   tag.textContent='';previousStory.result?.release?.();engine?.releaseAssets?.('library-session');cssMounted.delete(tag.id);
  }
  if(!safe&&setting.globalCssEnabled!==false&&!setting.globalCssPresetId&&!cssPresets.some(p=>p.atelierReleaseKey)&&!atelierMigrationInFlight&&engine?.getActive?.().id){atelierMigrationInFlight=true;engine.migrateLegacyTheme().then(async r=>{if(r?.status==='MIGRATED'){await reloadCssLibrary();await applyCustomCss();}}).catch(e=>toast('旧工坊主题迁移未完成：'+e.message)).finally(()=>atelierMigrationInFlight=false);}
@@ -4951,7 +4992,7 @@ function applyCustomCss(options={}){
   const next=pending[0];
   if(appPreset?.atelierReleaseKey)cssRecoveryPhase(generation,'painting');
   const accepted=await engine?.syncGlobalAppearance?.(appPreset,{allowLegacy:false,preparedProject:next.result?.project??(appPreset?.atelierReleaseKey?engine?.getApplied?.():null)});cssAbort(signal);if(accepted===false)throw new DOMException('外观请求已过时','AbortError');
-  cssPaintRollback=()=>{for(const x of old)if(x.tag.textContent!==x.css){x.tag.textContent=x.css;MimaUiDensity.projectTag(x.tag);}MimaThemeEngine?.apply?.(cssAppearanceForCurrentMode(lastCssThemeSettings||{...setting,globalCssEnabled:false}));MimaFontManager?.refreshUrlFontUsage?.();restoreLegacyFont({syncSelection:false});return engine?.syncGlobalAppearance?.(old[0].mounted?.p||null,{allowLegacy:false,preparedProject:priorProject});};
+  cssPaintRollback=()=>{for(const x of old){const css=x.tag===tag&&currentSessionId!==paintSessionId?'':x.css;if(x.tag.textContent!==css){x.tag.textContent=css;MimaUiDensity.projectTag(x.tag);}}MimaThemeEngine?.apply?.(cssAppearanceForCurrentMode(lastCssThemeSettings||{...setting,globalCssEnabled:false}));MimaFontManager?.refreshUrlFontUsage?.();restoreLegacyFont({syncSelection:false});return engine?.syncGlobalAppearance?.(old[0].mounted?.p||null,{allowLegacy:false,preparedProject:priorProject});};
   if(!appPreset?.atelierReleaseKey)cssRecoveryPhase(generation,'painting');
   mounted=true;for(const x of pending)if(x.tag.textContent!==x.css){x.tag.textContent=x.css;MimaUiDensity.projectTag(x.tag);perfCss?.detail('css_style_write');}
   const nextTheme=cssAppearanceForCurrentMode({...setting,globalCssPresetId:appPreset?.id||null,globalCssEnabled:!!appPreset});MimaThemeEngine?.apply?.(nextTheme);
@@ -4959,16 +5000,20 @@ function applyCustomCss(options={}){
   // revisit those references after a successful theme switch, not at startup
   // on the basis of every saved URL alone.
   MimaFontManager?.refreshUrlFontUsage?.();
-  await cssPaintFrame();cssAbort(signal);if(!safe)assertCssVisible();cssRecoveryPhase(generation,'visual_ready');
-  for(const x of pending){if(!x.unchanged){const before=cssMounted.get(x.tag.id);x.result?.accept?.();before?.result?.release?.();if(!x.p?.atelierReleaseKey)engine?.releaseAssets?.(x.owner);cssMounted.set(x.tag.id,{signature:x.signature,source:x.source,hash:x.hash,css:x.css,p:x.p,result:x.result,sessionId:x.owner==='library-session'?paintSessionId:null});}}
+  await (window.MimaThemeCanvas?.settle?.()||cssPaintFrame());cssAbort(signal);if(!safe)assertCssVisible();cssRecoveryPhase(generation,'visual_ready');
+  for(const x of pending){if(!x.unchanged){const before=cssMounted.get(x.tag.id);x.result?.accept?.();before?.result?.release?.();if(!x.p?.atelierReleaseKey)engine?.releaseAssets?.(x.owner);cssMounted.set(x.tag.id,{signature:x.signature,source:x.source,hash:x.hash,css:x.css,p:x.p,result:x.result,sessionId:x.owner==='library-session'?paintSessionId:null});}else if(x.owner==='library-session')cssMounted.get(x.tag.id).sessionId=paintSessionId;}
   cssPaintRollback=null;trimIdleCssBodies();lastCssThemeSettings=nextTheme;lastCssVisualProblem='';engine?.reaffirm?.();window.MimaInteraction?.apply?.(appPreset?.atelierReleaseKey?(next.result?.project?.interactions||engine?.getApplied?.()?.interactions):null);
-  if(isSettingsOpen())reconcileIllustratedTabIcons();
+  if(isSettingsOpen())scheduleSettingsChrome();
+  syncHistoryPresentationCompatibility();
   if(!options.commitIntent)cssRecoveryClearPending(generation);
   r19Lifecycle('css_applied',{generation,globalId:appPreset?.id||null});
   perfCss?.detail('css_apply_success',perfCssStart===null?0:performance.now()-perfCssStart);
   return {status:'APPLIED',generation,canonicalId:appPreset?.id||null};
  }catch(e){
-  if(mounted&&generation===cssPaintEpoch){try{await cssPaintRollback?.();}catch(restore){console.error('[CSS rollback]',restore);}cssPaintRollback=null;}
+  if(mounted&&generation===cssPaintEpoch){
+   const rollback=cssPaintRollback;cssPaintRollback=null;
+   try{await rollback?.();await window.MimaThemeCanvas?.settle?.();}catch(restore){console.error('[CSS rollback]',restore);}
+  }
   pending.forEach(x=>{if(!x.unchanged)x.result?.discard?.();});
   if(e.name!=='AbortError'&&generation===cssPaintEpoch)cssRecoveryBlock(cssRecoveryState.pending,'visual_failed');
   cssRecoveryClearPending(generation);
@@ -8297,6 +8342,34 @@ function r19MsgSnapshot(msg){
  return {role:msg.role||'system',content:msg.content||'',edited:!!msg.isEdited,versions:arr(msg.versions).length,protocolRef:msg.metadata?.replyProtocolRef,resourceRef:msg.metadata?.displayResourceProtocolRef,applied:JSON.stringify(msg.metadata?.displayAppliedPackIds||[])};
 }
 function r19Unchanged(a,b){return a&&a.role===b.role&&a.content===b.content&&a.edited===b.edited&&a.versions===b.versions&&a.protocolRef===b.protocolRef&&a.resourceRef===b.resourceRef&&a.applied===b.applied;}
+const historyStyleCompatibility=new WeakMap();
+function historyStyleNeedsFullView(sheet){
+ if(!sheet)return false;
+ if(historyStyleCompatibility.has(sheet))return historyStyleCompatibility.get(sheet);
+ const chat=/#story-chat-box|\.tavern-story-(?:scope|content)|\.msg-content|\.(?:assistant|user|system)-msg\b|\.message\b/;
+ const chrome=/#(?:top-avatar|settings-modal|story-input|mima-toolbox-open|context-ribbon|generation-panel)|\.(?:settings-(?:section|panel|tabs)|modal-panel|session-drawer|topbar|composer-shell|mima-feature-menu|compat-sheet)\b/;
+ const walk=rules=>{
+  for(const rule of rules){
+   if(rule.type===3&&(!rule.styleSheet||walk(rule.styleSheet.cssRules)))return true;
+   if(rule.selectorText&&rule.style)for(const selector of MimaStoryDisplay.selectors(rule.selectorText)){
+    if(chrome.test(selector)&&!chat.test(selector))continue;
+    const position=rule.style.getPropertyValue('position');
+    const structural=/:has\(|[~+]\s*(?:article|\.(?:message|assistant-msg|user-msg)\b)/i;
+    if(/^(fixed|sticky)$/.test(position)||rule.style.getPropertyValue('order')||structural.test(selector))return true;
+   }
+   if(rule.cssRules&&walk(rule.cssRules))return true;
+  }
+  return false;
+ };
+ let value;try{value=walk(sheet.cssRules);}catch(error){if(error.name!=='SecurityError')throw error;value=true;}
+ historyStyleCompatibility.set(sheet,value);return value;
+}
+function syncHistoryPresentationCompatibility(){
+ const box=qs('story-chat-box');if(!box)return;
+ const tags=['mima-global-css-style','mima-custom-css-style','mima-atelier-runtime-style'];
+ const shared=tags.some(id=>{const tag=qs(id);return tag?.sheet&&!tag.sheet.disabled&&tag.media!=='not all'&&historyStyleNeedsFullView(tag.sheet);});
+ window.MimaNativeHistoryWindow?.retainAll(box,currentSessionId,shared);
+}
 function r19CaptureReadingAnchor(box){
  if(!box)return null;
  const view=box.getBoundingClientRect(),children=box.children;
@@ -8328,8 +8401,24 @@ function refreshChatBox(options={}){
  const roles=[currentUser()?.name||'你',currentChar()?.name||'',!!currentSessionData?.promptSettings?.outputContract?.requireHtml].join('|');
  const regexToken=r19RegexRenderToken();
  const contextChange=r19RenderState.sessionId!==currentSessionId||r19RenderState.renderMode!==currentSessionData?.renderMode||r19RenderState.roleNames!==roles||r19RenderState.regexToken!==regexToken;
+ const history=window.MimaNativeHistoryWindow;
+ const finalId=options.finalStreamView?[...messages].reverse().find(m=>m.role==='assistant')?.id:null;
+ const preferred=options.readerAnchorLite?.messageId||options.readerAnchor?.messageId||
+   ((!contextChange&&(options.scrollToBottom===false||!oldBottom))?anchorId:null);
+ const presentation=history?.presentation(messages,{allowHtml:currentSessionData?.renderMode==='safe_html',anchorId:preferred,
+   fromStart:Number(options.scrollTop)===0&&options.scrollToBottom===false});
+ const renderKey=JSON.stringify([currentSessionData?.renderMode,roles,regexToken]);
+ // Heights are hints for the same typography/width/theme only. Actual
+ // geometry is measured again when a message enters the viewport.
+ const geometryKey=JSON.stringify([box.clientWidth,document.documentElement.dataset.mimaEffectiveMode,
+   getMimaDisplayDensity(),MimaFontManager.getSelected('story'),getStoryTypography(),
+   MimaUiDensity.diagnostics().textFactor,
+   cssSignature(cssPresets.find(p=>p.id===MimaStandalone.getThemeSettings?.()?.globalCssPresetId)),
+   cssSignature(currentCssPreset())]);
+ if(contextChange)history?.reset();
  const theaterHeader=window.MimaPlayTools?.ensure('native',box);
  const prior=contextChange?new Map():r19RenderState.nodes,next=new Map();let cursor=theaterHeader?theaterHeader.nextSibling:box.firstChild,created=0,reused=0;
+ const staging=contextChange?document.createDocumentFragment():null;
  const displayTasks=[];r19DisplayContext(currentSessionId,regexToken);
  // A refresh also invalidates the lookup for any same-array message replacement.
  r19DisplaySourceOwner=null;
@@ -8338,13 +8427,15 @@ function refreshChatBox(options={}){
    const existing=id?prior.get(id):null;
    let el;
    if(existing&&r19Unchanged(existing.snapshot,snapshot)&&existing.el.isConnected&&!(options.retryDisplayRegex&&existing.el.dataset.mimaDisplayRegex==='error')){el=existing.el;reused++;}
-   else {el=messages.length>120&&messageIndex<messages.length-24&&window.MimaNativeHistoryWindow?MimaNativeHistoryWindow.createShell(msg):renderMessageToUI(msg,document.createDocumentFragment(),displayTasks);created++;if(contextChange||prior.size===0)el.dataset.mimaHistorical='1';else el.dataset.mimaNew='1';}
-   if(el!==cursor)box.insertBefore(el,cursor);else cursor=cursor.nextSibling;
+   else {el=presentation?.windowed&&(!finalId||id!==finalId)?history.createShell(msg,{sessionId:currentSessionId,renderKey,geometryKey}):renderMessageToUI(msg,document.createDocumentFragment(),displayTasks);created++;if(contextChange||prior.size===0)el.dataset.mimaHistorical='1';else el.dataset.mimaNew='1';}
+   if(staging)staging.append(el);
+   else if(el!==cursor)box.insertBefore(el,cursor);else cursor=cursor.nextSibling;
    if(id)next.set(id,{el,snapshot});
  }
- while(cursor){const following=cursor.nextSibling;cursor.remove();cursor=following;}
+ if(staging){if(theaterHeader)box.replaceChildren(theaterHeader,staging);else box.replaceChildren(staging);}
+ else while(cursor){const following=cursor.nextSibling;cursor.remove();cursor=following;}
  r19RenderState={sessionId:currentSessionId,renderMode:currentSessionData?.renderMode,roleNames:roles,regexToken,nodes:next};
- window.MimaNativeHistoryWindow?.sync(box,messages,{sessionId:currentSessionId,hydrate:(el,msg,restore)=>{const tasks=[],full=renderMessageToUI(msg,document.createDocumentFragment(),tasks);el.replaceChildren(...full.childNodes);el.className=full.className;if(full.dataset.mimaDisplayRegex)el.dataset.mimaDisplayRegex=full.dataset.mimaDisplayRegex;else delete el.dataset.mimaDisplayRegex;for(const t of tasks){t.node=el;t.onSettled=restore;}r19EnqueueDisplayRegex(tasks,currentSessionId,r19RegexRenderToken());}});
+ history?.sync(box,messages,{sessionId:currentSessionId,presentation,renderKey,geometryKey,hydrate:(el,msg,restore)=>{const tasks=[],full=renderMessageToUI(msg,document.createDocumentFragment(),tasks);el.replaceChildren(...full.childNodes);el.className=full.className;if(full.dataset.mimaDisplayRegex)el.dataset.mimaDisplayRegex=full.dataset.mimaDisplayRegex;else delete el.dataset.mimaDisplayRegex;for(const t of tasks){t.node=el;t.onSettled=restore;}r19EnqueueDisplayRegex(tasks,currentSessionId,r19RegexRenderToken());}});
  const finalView=options.finalStreamView;
  const finalAssistant=finalView?[...messages].reverse().find(m=>m.role==='assistant'):null;
  const finalNode=finalAssistant?next.get(finalAssistant.id)?.el:null;
@@ -8359,8 +8450,17 @@ function refreshChatBox(options={}){
  window.__mimaR19RenderStats={count:messages.length,created,reused,durationMs:Math.round((performance.now()-start)*100)/100};
  window.MimaPerfDiagnostics?.mark('native_refresh',performance.now()-start,{created,reused,messages:messages.length});
  if(contextChange||created||prior.size!==messages.length||[...prior.keys()].some((id,i)=>messages[i]?.id!==id))window.MimaHistoryNavigator?.sync(currentSessionId,messages);
- requestAnimationFrame(()=>{
-  if(renderedSessionId!==currentSessionId||renderedEpoch!==sessionNavigationEpoch||renderedLayoutEpoch!==readingLayoutEpoch)return;
+ return new Promise((resolve,reject)=>{
+  let frame=0;
+  const onHidden=()=>{if(document.hidden)place();};
+  function place(){
+  document.removeEventListener('visibilitychange',onHidden);
+  if(frame)cancelAnimationFrame(frame);
+  try{
+  if(renderedSessionId!==currentSessionId||renderedEpoch!==sessionNavigationEpoch){resolve(false);return;}
+  if(presentation?.windowed)history.prime(box,renderedSessionId,presentation.eager);
+  history?.positioned(box,renderedSessionId);
+  if(renderedLayoutEpoch!==readingLayoutEpoch){resolve(false);return;}
   if(options.finalStreamView){
     // If display regex is pending, its own completion owns final restoration.
     // This avoids scrolling to a tiny placeholder before HTML expands.
@@ -8376,6 +8476,11 @@ function refreshChatBox(options={}){
   else if(anchorId){const replacement=next.get(anchorId)?.el;if(replacement)MimaHistoryNavigator.scrollByVisual(box,replacement.getBoundingClientRect().top-box.getBoundingClientRect().top-anchorOffset);else box.scrollTop=oldScroll;}
   else box.scrollTop=oldScroll;
   if(!oldBottom&&options.scrollToBottom===false)window.MimaHistoryNavigator?.refreshProgress();
+  resolve(true);
+  }catch(error){reject(error);}
+  }
+  if(document.hidden)place();
+  else {document.addEventListener('visibilitychange',onHidden);frame=requestAnimationFrame(place);}
  });
 }
 

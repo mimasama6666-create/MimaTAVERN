@@ -1,11 +1,11 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R17",
+  "revision": "R51-R18",
   "date": "2026-12-03",
-  "source_base": "R51-R16",
-  "production_base_sha256": "cdd21bb549c76aaf0546ca64dc44dcc30426ee3be862f1717c7196a864175662",
-  "repository_base_sha256": "4968384efd6692bd63d53274fafa60091107b63ca20fd34d66112eb94c686cf1",
+  "source_base": "R51-R17",
+  "production_base_sha256": "55a79ca84d13dbf92d0b856603fe2814a52d2bc78cd484833e847b9dd73c3a41",
+  "repository_base_sha256": "69f691ab37d22ca8125ec905dafb18c28254bce9703f554cf31871c5eae797ff",
   "user_resources": "explicit import only",
-  "presentation_reference": "R51-R16 typography, with intact native media groups and orderly theme restoration",
-  "validation_status": "Candidate. Physical iPhone rendering remains pending."
+  "presentation_reference": "R51-R17, with bounded history presentation, canvas batching and faster settings",
+  "validation_status": "Candidate. Device-specific iPhone thermal and native keyboard measurements are pending."
 }

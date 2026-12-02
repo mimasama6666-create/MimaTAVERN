@@ -62,7 +62,16 @@
   if(sourceTag!==document.head.lastElementChild)document.head.append(sourceTag);
   dependencies.root.clear();dependencies.body.clear();dependencies.shell.clear();attributeDependencies.clear();variableDependencies.clear();broadClassDependency=false;colorDependency=false;
   const usedMedia=new Set();let entry;
-  const declarations=(style,pseudo=false,rule=null)=>{const selected=layers(rule?restoredStyle(rule):style.cssText,';').filter(part=>{const n=layers(part,':')[0].trim().toLowerCase();return /^background(?:-|$)/.test(n)||pseudo&&n.startsWith('--')||pseudo&&/^(?:color$|font(?:-|$)|animation(?:-|$)|transition(?:-|$)|opacity$|filter$|transform(?:-|$)|translate$|rotate$|scale$|perspective(?:-|$)|offset(?:-|$)|mix-blend-mode$|isolation$|contain$|zoom$|z-index$|will-change$|position$|inset(?:-|$)|top$|bottom$|left$|right$|width$|height$|min-|max-|margin(?:-|$)|padding(?:-|$)|box-sizing$)/.test(n);});return selected.length?selected.join(';')+';':'';};
+  const pseudoPaint=/^(?:color$|font(?:-|$)|animation(?:-|$)|transition(?:-|$)|opacity$|filter$|transform(?:-|$)|translate$|rotate$|scale$|perspective(?:-|$)|offset(?:-|$)|mix-blend-mode$|isolation$|contain$|zoom$|z-index$|will-change$|position$|inset(?:-|$)|top$|bottom$|left$|right$|width$|height$|min-|max-|margin(?:-|$)|padding(?:-|$)|box-sizing$)/;
+  function declarations(rule){
+   let text='',pseudoText='';
+   for(const part of layers(restoredStyle(rule),';')){
+    const name=part.slice(0,part.indexOf(':')).trim().toLowerCase();
+    if(/^background(?:-|$)/.test(name)){text+=part+';';pseudoText+=part+';';}
+    else if(name.startsWith('--')||pseudoPaint.test(name))pseudoText+=part+';';
+   }
+   return {text,pseudoText};
+  }
   function capture(selector,text,pseudoText,pseudo,style){
    const names=[...style],context=names.some(name=>/^(?:animation(?:-[\w-]+)?|opacity|isolation|filter|backdrop-filter|transform|translate|rotate|scale|perspective|contain|position|z-index|zoom|will-change)$/.test(name));
    const values=layers(style.cssText,';').map(part=>{const colon=part.indexOf(':');return [part.slice(0,colon).trim(),part.slice(colon+1)];}).filter(([name])=>name==='color'||name.startsWith('--'));
@@ -99,8 +108,16 @@
     continue;
    }
    if(rule.cssRules&&!rule.style){if(rule.name==='mima-theme-canvas')continue;const inner=walk(rule.cssRules,parent);if(inner){const prefix=rule.cssText.slice(0,rule.cssText.indexOf('{'));out+=prefix+'{'+inner+'}';if(rule.type===4){usedMedia.add(rule.conditionText);entry.media.add(rule.conditionText);if(!mediaQueries.has(rule.conditionText)){const q=matchMedia(rule.conditionText),fn=()=>{dirty=true;schedule();};q.addEventListener?.('change',fn);mediaQueries.set(rule.conditionText,{q,fn});}}}continue;}
-   if(!rule.style||!rule.selectorText)continue;const selectors=layers(rule.selectorText).map(x=>parent?x.includes('&')?x.replaceAll('&',':is('+parent+')'):':is('+parent+') '+x:x),text=declarations(rule.style,false,rule),pseudoText=declarations(rule.style,true,rule);
-   if(text||pseudoText||/::?(?:before|after)/.test(rule.selectorText)&&[...rule.style].some(name=>['display','visibility','content'].includes(name)))for(const selector of selectors){const pseudo=/::?(before|after)\s*$/.exec(selector),base=pseudo?selector.slice(0,pseudo.index):selector;try{if(!possible(base)&&!body.matches(base)&&!body.matches(potential(base)))continue;}catch(_){continue;}
+   if(!rule.style||!rule.selectorText)continue;
+   const selectors=layers(rule.selectorText).map(x=>parent?x.includes('&')?x.replaceAll('&',':is('+parent+')'):':is('+parent+') '+x:x);
+   let paint;
+   for(const selector of selectors){
+    const pseudo=/::?(before|after)\s*$/.exec(selector),base=pseudo?selector.slice(0,pseudo.index):selector;
+    try{if(!possible(base)&&!body.matches(base)&&!body.matches(potential(base)))continue;}catch(_){continue;}
+    // A rule outside the paint subjects does not need its large declarations
+    // serialized. Keep the same selector test for active and future states.
+    const {text,pseudoText}=paint??=declarations(rule);
+    if(!text&&!pseudoText&&!(pseudo&&[...rule.style].some(name=>['display','visibility','content'].includes(name))))continue;
     capture(base,text,pseudoText,pseudo,rule.style);for(const m of (text+(pseudo||[...rule.style].some(name=>/^(?:animation(?:-[\w-]+)?|opacity|isolation|filter|transform|translate|rotate|scale|perspective|contain|position|zoom)$/.test(name))?pseudoText:'')).matchAll(/var\(\s*(--[\w-]+)/g))entry.variables.add(m[1]);
     const suffix=pseudo?'>:where(#mima-keyboard-theme-underlay)>:where(.mima-theme-canvas-pseudo-plane)>div:where([data-mima-canvas-pseudo="'+pseudo[1]+'"])':'>:where(#mima-keyboard-theme-underlay) > :where(.mima-theme-canvas-surface:not([data-mima-canvas-shell]))';
     if(pseudo?pseudoText:text)out+=':is('+base+')'+suffix+'{'+(pseudo?pseudoText:text)+'}';
@@ -338,8 +355,8 @@
   const selected=!!(shellViewportActive&&html.getPropertyValue('--mima-keyboard-root-contract').trim()!=='1'&&css&&colorAlpha(css.backgroundColor)===1&&/url\(|image-set\(/i.test(css.backgroundImage)&&css.display!=='none'&&authoredBackground(shell)&&!/url\(|image-set\(/i.test(html.backgroundImage+bs.backgroundImage));
   root.toggleAttribute('data-mima-shell-wallpaper',selected);if(selected)copyShellPaint(css);return selected;
  }
- function sync(){
-  consume(observer.takeRecords());if(!dirty){syncThemeColor();return;}dirty=false;if(frame){cancelAnimationFrame(frame);frame=0;}
+ function commit(){
+  consume(observer.takeRecords());if(!dirty)return;dirty=false;
   sourceRules();observeAppearance();
   const appearance=rootAppearanceKey(),sameAppearance=appearance===rootAppearance;
   const declaredContract=styleOf(root).getPropertyValue('--mima-keyboard-root-contract').trim()==='1';
@@ -428,13 +445,34 @@
   // Commit the selected paint owner before geometry can copy its values.
   root.setAttribute('data-mima-canvas-source',source);updateGeometry();syncBackgroundAnimations();if(surface&&!contract&&!shellPaint)reconcileBackground(surface,bs);root.setAttribute('data-mima-canvas-ready','');syncThemeColor();scheduleGeometry();
  }
- function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;sync();});}
+ let pendingPaint=null;
+ function sync(){
+  const receipt=pendingPaint;pendingPaint=null;
+  if(frame){cancelAnimationFrame(frame);frame=0;}
+  try{commit();receipt?.resolve();}
+  catch(error){if(!receipt)throw error;receipt.reject(error);}
+ }
+ function schedule(){if(!frame)frame=requestAnimationFrame(sync);}
+ function settle(){
+  if(!pendingPaint){
+   let resolve,reject;
+   const promise=new Promise((ok,fail)=>{resolve=ok;reject=fail;});
+   pendingPaint={promise,resolve,reject};
+  }
+  const {promise}=pendingPaint;
+  if(document.hidden)sync();else schedule();
+  return promise;
+ }
+ function settleIfDirty(){
+  consume(observer.takeRecords());
+  return dirty?settle():undefined;
+ }
  function authorSheetChanged(sheet){
   invalidSheets.add(sheet);stylesDirty=true;dirty=true;schedule();
  }
- window.MimaThemeCanvas={sync,serializeRule,authorSheetChanged,invalidate(){for(const sheet of document.styleSheets)invalidSheets.add(sheet);stylesDirty=true;dirty=true;sync();},getStats:()=>({...stats,rootOwner:rootPaintOwner,source:root.getAttribute('data-mima-canvas-source'),backings:backing?.isConnected?1:0,overlays:proxies.size}),getPaintState:()=>({owner:rootPaintOwner,background:Object.fromEntries(fields.map(name=>[name,styleOf(root).getPropertyValue('background-'+name)])),bodyColor:styleOf(body).backgroundColor,themeColor:document.querySelector('meta[name="theme-color"]')?.getAttribute('content')||'',rootCommits:stats.rootCommits})};
+ window.MimaThemeCanvas={sync,requestSync:schedule,settle,settleIfDirty,serializeRule,authorSheetChanged,invalidate(){for(const sheet of document.styleSheets)invalidSheets.add(sheet);stylesDirty=true;dirty=true;sync();},getStats:()=>({...stats,rootOwner:rootPaintOwner,source:root.getAttribute('data-mima-canvas-source'),backings:backing?.isConnected?1:0,overlays:proxies.size}),getPaintState:()=>({owner:rootPaintOwner,background:Object.fromEntries(fields.map(name=>[name,styleOf(root).getPropertyValue('background-'+name)])),bodyColor:styleOf(body).backgroundColor,themeColor:document.querySelector('meta[name="theme-color"]')?.getAttribute('content')||'',rootCommits:stats.rootCommits})};
  window.addEventListener('pageshow',()=>{dirty=true;sync();scheduleGeometry();});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){consume(observer.takeRecords());if(dirty)sync();}});
+ document.addEventListener('visibilitychange',()=>{if(pendingPaint||!document.hidden)sync();});
  window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change',()=>{dirty=true;schedule();});
  sync();
 })();

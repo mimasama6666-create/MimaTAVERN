@@ -24,7 +24,7 @@
     },
     {
       "path": "app.js",
-      "sha256": "730b26187fdaa6e47eb92647d245ac2d63dbc6dc7418a94f3792fb0be4fe36ef"
+      "sha256": "0eae59e2553966f6eb652f304468dc275ea5b23ee89f9fb4881f51586f07014b"
     },
     {
       "path": "apple-touch-icon.png",
@@ -456,7 +456,7 @@
     },
     {
       "path": "history-navigator.js",
-      "sha256": "63ffa753f7ef91d1044d56fa58ab0b0e30f33a213f2c03c1bfa9a15746f6afb8"
+      "sha256": "9dabc00c8c31f7f45a354e7e0f1a8f3b5b5dca5b62558d45492b9278281ca5aa"
     },
     {
       "path": "history-search.js",
@@ -476,7 +476,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "0f10a3cb44ebf806513e1d13137b12b89968f6493b3471f87e6ae8dd2f6befcf"
+      "sha256": "254630e2054f20cb01b21843ef2e66380ae4503165bb8cdbaf950d4cb997d9ab"
     },
     {
       "path": "license-policy.json",
@@ -512,7 +512,7 @@
     },
     {
       "path": "native-history-window.js",
-      "sha256": "c64d273d3c27f2afd84aefd935c0a2693b1830a6fe7dca22dc7ca4ef6ccc1d87"
+      "sha256": "b713e7caff2e052627101f4c73793075a7584bd1fe9b13f1edc58e9898c03286"
     },
     {
       "path": "novel-engine.js",
@@ -624,7 +624,7 @@
     },
     {
       "path": "release.json",
-      "sha256": "d1a81e00e05fa160fe9305ee6ba2696afe270fe70060bd7f4e3cddc6c61f78c2"
+      "sha256": "5c2f58cbf6e3c3d3072a1a92b671ac2ad7c871278e25edccf319b91662dd4d19"
     },
     {
       "path": "request-hash-worker.js",
@@ -692,11 +692,11 @@
     },
     {
       "path": "theme-canvas.js",
-      "sha256": "34f399ed7d7dd4f460f4a99842d7d8af62b1deddbfc0b73c86917929508c8412"
+      "sha256": "e2d6d20ab6dff14962af78c53730d87d58bef3b98ff409f7e8b488fa989fb259"
     },
     {
       "path": "theme-engine.js",
-      "sha256": "8c28b9014d8a7d13e3abd702630e06e4f93862e3938edce81e21d514e67b7139"
+      "sha256": "7193389540b41780c0e5aeb9757f99b15f94e1b000229145d139336193cf1972"
     },
     {
       "path": "theme-skin.css",
@@ -716,7 +716,7 @@
     },
     {
       "path": "ui-icons.js",
-      "sha256": "edf5e6c0830c04fdd46a04607666420d8530311145bde356ef63918f66dff733"
+      "sha256": "a0e50de2db65a968c7a2f98d574d0d96688baa701c756c9c7d2c3ba8d1d046fd"
     },
     {
       "path": "ui-layout.js",
@@ -728,7 +728,7 @@
     },
     {
       "path": "ui-upgrade.js",
-      "sha256": "00086d57ac474d0115c1fa9af9b8e487465ea780cd2a184321862e62ce42976c"
+      "sha256": "84b48a98b87c58e12d35fa03df2788f0e8479a3d0b030a23334ad764643668df"
     },
     {
       "path": "user-input-semantic-parser.js",
