@@ -122,18 +122,7 @@
    if(rule.cssRules)walk(rule.cssRules);
   }}walk(rules);return true;
  }
- function projectTag(tag){
-  const sheet=tag?.sheet;if(!sheet)return false;
-  const author=tag.matches(themeTags);
-  if(author){
-   if(!tag.hasAttribute('data-mima-display-sheet'))window.MimaStoryDisplay?.indexPaintSheet(sheet);
-   window.MimaThemeEngine?.projectAuthorStyle(tag);
-  }
-  return projectSheet(sheet,author?'author':'program');
- }
- function projectAuthorMedia(){
-  for(const tag of doc.head.querySelectorAll(themeTags))projectTag(tag);
- }
+ function projectTag(tag){if(!tag?.sheet)return false;return projectSheet(tag.sheet,tag.matches(themeTags)?'author':'program');}
  function install(){for(const node of doc.head.querySelectorAll('link[rel="stylesheet"],'+themeTags))projectTag(node);}
  // A neutral rem probe measures the actual root length before inherited
  // text-size-adjust. The root's percentage and the rem contribution are
@@ -242,56 +231,16 @@
  const panels=['settings-content','assistant-studio-root','novel-studio-root','compat-lab'];
  for(const id of panels){const panel=doc.getElementById(id);if(!panel)continue;adapt(panel);new MutationObserver(records=>{for(const record of records){if(record.type==='attributes')inlineFont(record.target);else for(const node of record.addedNodes)if(node.nodeType===1&&!node.matches('.tavern-story-content,[data-mima-display-boundary]')&&!node.closest('.tavern-story-content,[data-mima-display-boundary]'))adapt(node);}}).observe(panel,{childList:true,subtree:true,attributes:true,attributeFilter:['style']});}
  function rebaseUrls(css,base){return css.replace(/url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)]*))\s*\)/gi,(whole,a,b,c)=>{const raw=(a??b??c??'').trim();if(/^(?:data:|blob:|#)/i.test(raw))return whole;try{const plain=raw.replace(/\\([\da-f]{1,6})\s?|\\(.)/gi,(_,hex,literal)=>hex?String.fromCodePoint(parseInt(hex,16)):literal);return 'url("'+new URL(plain,base).href.replace(/"/g,'%22')+'")';}catch(_){return whole;}});}
- function sheetText(sheet,base,recordRemoval,topLevel=true){
-  const parts=[];
-  for(const rule of sheet.cssRules){
-   if(rule.type!==3){
-    parts.push(rebaseUrls(window.MimaThemeCanvas?.serializeRule?.(rule,recordRemoval)||rule.cssText,base));
-    continue;
-   }
-   let css=null;
-   try{if(rule.styleSheet)css=sheetText(rule.styleSheet,rule.href,recordRemoval,false);}
-   catch(error){if(error.name!=='SecurityError')throw error;}
-   if(css===null){
-    // Keep an unreadable import native. Its parent still has live CSSOM
-    // conditions and edits. Imports cannot be inlined inside a group.
-    if(!topLevel)return null;
-    parts.push(rebaseUrls(rule.cssText,base));continue;
-   }
-   if(rule.media?.mediaText)css='@media '+rule.media.mediaText+'{'+css+'}';
-   if(rule.supportsText)css='@supports ('+rule.supportsText+'){'+css+'}';
-   if(rule.layerName!==undefined&&rule.layerName!==null)css='@layer '+rule.layerName+'{'+css+'}';
-   parts.push(css);
-  }
-  return parts.join('\n');
- }
- function appendStyleSnapshot(head,node){
-  const tag=head.ownerDocument.createElement('style'),removed=[];let marker;
-  tag.dataset.mimaStyleSnapshot=node.getAttribute('href')||node.id||'inline';if(node.media)tag.media=node.media;
-  const recordRemoval=head.isConnected?names=>{
-   marker??='--mima-snapshot-'+(crypto.randomUUID?.()||Math.random().toString(36).slice(2));
-   return marker+':'+(removed.push(names)-1)+';';
-  }:null;
-  tag.textContent=sheetText(node.sheet,node.sheet.href||document.baseURI,recordRemoval);head.append(tag);
-  if(!marker)return;
-  // Reapply native declaration removals after parsing the recovered shorthand.
-  // A later declaration with an initial value cannot expose the older cascade.
-  function replay(rules){for(const rule of rules){
-   const edit=rule.style?.getPropertyValue(marker).trim();
-   if(edit){for(const name of removed[Number(edit)])rule.style.removeProperty(name);rule.style.removeProperty(marker);}
-   if(rule.cssRules)replay(rule.cssRules);
-  }}
-  replay(tag.sheet.cssRules);
- }
+ function sheetText(sheet,base){return [...sheet.cssRules].map(rule=>{if(rule.type===3&&rule.styleSheet){let css=sheetText(rule.styleSheet,rule.href);if(rule.media?.mediaText)css='@media '+rule.media.mediaText+'{'+css+'}';if(rule.supportsText)css='@supports ('+rule.supportsText+'){'+css+'}';if(rule.layerName!==undefined&&rule.layerName!==null)css='@layer '+rule.layerName+'{'+css+'}';return css;}return rebaseUrls(window.MimaThemeCanvas?.serializeRule?.(rule)||rule.cssText,base);}).join('\n');}
  function snapshotHead(head){
   for(const node of document.head.querySelectorAll('link[rel="stylesheet"],style:not([data-mima-display-sheet]):not([data-mima-display-guard])')){
    if(node.disabled||node.sheet?.disabled)continue;
-   if(node.sheet)try{appendStyleSnapshot(head,node);continue;}catch(error){if(error.name!=='SecurityError')throw error;}
+   if(node.sheet)try{const tag=head.ownerDocument.createElement('style');tag.dataset.mimaStyleSnapshot=node.getAttribute('href')||node.id||'inline';if(node.media)tag.media=node.media;tag.textContent=sheetText(node.sheet,node.sheet.href||document.baseURI);head.append(tag);continue;}catch(error){if(error.name!=='SecurityError')throw error;}
    head.append(head.ownerDocument.importNode(node,true));
   }
  }
  function effectiveZoom(el){if(Number(el?.currentCSSZoom)>0)return Number(el.currentCSSZoom);let zoom=1;for(let node=el;node;node=node.parentElement)zoom*=parseFloat(getComputedStyle(node).zoom)||1;return zoom;}
- window.MimaUiDensity={adapt,set(value){density=value;apply();},install,dimensions,snapshotHead,effectiveZoom,projectStyle,projectSheet,projectTag,projectAuthorMedia,diagnostics:()=>({...lastText,density,scale:compactBaseline*density/DISPLAY_DEFAULT_DENSITY,typography:density/DISPLAY_DEFAULT_DENSITY,compactBaseline})};
+ window.MimaUiDensity={adapt,set(value){density=value;apply();},install,dimensions,snapshotHead,effectiveZoom,projectStyle,projectSheet,projectTag,diagnostics:()=>({...lastText,density,scale:compactBaseline*density/DISPLAY_DEFAULT_DENSITY,typography:density/DISPLAY_DEFAULT_DENSITY,compactBaseline})};
  // The application owns these physical anchors, not the author's density.
  // Inline importance also protects against a legacy unlayered !important rule.
  const physicalSelector='html,body,body>.app-shell,body>.modal,body>#compat-lab,body>.session-drawer,body>#drawer-scrim';

@@ -38,18 +38,12 @@
  }
  function decorate(root){
   const controls=root.matches?.('button,summary')?[root]:[...root.querySelectorAll?.('button,summary')||[]];
-  const additions=[];
   for(const el of controls){if(!el.closest(roots)||el.closest(ignore)||el.classList.contains('icon-btn'))continue;
    // Keep hand-authored icons, logos and any per-theme illustrations intact.
    if(el.querySelector('img,svg,.mima-oss-icon,.mima-gothic-inline-icon,.mima-ui-icon'))continue;
    if(el.closest('.settings-tabs,.mima-settings-groups')&&['::before','::after'].some(part=>{const s=getComputedStyle(el,part);return /url\s*\(/i.test([s.backgroundImage,s.maskImage,s.webkitMaskImage,s.content].join(' '));}))continue;
    const label=el.textContent.trim();if(!label||/^[‹›×✕↑↓＋+⚡★☆☷]+$/.test(label)||/^[\p{Extended_Pictographic}©☀☾]/u.test(label))continue;
    const name=key(el);if(!name)continue;const icon=make(name);if(!icon)continue;
-   additions.push([el,icon]);
-  }
-  // Read all theme pseudo-elements against the same settings DOM, then
-  // attach icons. Each insertion otherwise invalidates the next style read.
-  for(const [el,icon] of additions){
    const first=[...el.childNodes].find(n=>n.nodeType===Node.TEXT_NODE);if(first)first.textContent=first.textContent.replace(/^(\s*)[＋+↻↺⇧↓↑✓✒☷⚡]\s*/,'$1');
    el.prepend(icon);el.classList.add('mima-icon-control');
   }
