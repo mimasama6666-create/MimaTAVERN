@@ -551,7 +551,13 @@
  const styleNode=node=>node?.nodeType===1&&node.matches?.('style,link[rel="stylesheet"]');
  if(document.head)new MutationObserver(records=>{if(records.some(r=>{const tag=r.target.nodeType===1?r.target:r.target.parentElement;if(ownSheet(tag))return false;return r.type==='childList'&&tag===document.head?[...r.addedNodes,...r.removedNodes].some(node=>styleNode(node)&&!ownSheet(node)):styleNode(tag);}))invalidateLayouts();}).observe(document.head,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['disabled','media']});
  function appearanceStyle(value){const probe=document.createElement('span').style;probe.cssText=value||'';return [...probe].filter(name=>!/^--mima-(?:viewport|composer|keyboard|input|editor)-/.test(name)).map(name=>name+':'+probe.getPropertyValue(name)+'!'+probe.getPropertyPriority(name)).join(';');}
- const appearanceChanges=new MutationObserver(records=>{if(records.some(r=>r.attributeName!=='style'||appearanceStyle(r.oldValue)!==appearanceStyle(r.target.getAttribute('style'))))invalidateLayouts();});for(const node of [document.documentElement,document.body])if(node)appearanceChanges.observe(node,{attributes:true,attributeOldValue:true,attributeFilter:['style','class','data-theme','data-color-mode','data-mima-theme']});
+ const appearanceAttributes=['style','class','data-theme','data-color-mode','data-mima-theme','data-mima-effective-mode','data-mima-selected-theme'];
+ const appearanceChanges=new MutationObserver(records=>{
+  if(records.some(r=>r.attributeName!=='style'||appearanceStyle(r.oldValue)!==appearanceStyle(r.target.getAttribute('style'))))invalidateLayouts();
+ });
+ for(const node of [document.documentElement,document.body])if(node)appearanceChanges.observe(node,{
+  attributes:true,attributeOldValue:true,attributeFilter:appearanceAttributes
+ });
  window.addEventListener('resize',invalidateLayouts);document.addEventListener('mima-density-change',invalidateLayouts);document.fonts?.addEventListener('loadingdone',invalidateLayouts);document.addEventListener?.('scroll',event=>{for(const [host,guard]of layoutGuards){if(event.target?.nodeType===1&&host.contains(event.target))scheduleLayout(host);else if(guard.viewportTargets.size)scheduleLayout(host,false,false,guard.viewportTargets);}},true);
  function scheduleGc(){
   if(gcFrame)return;

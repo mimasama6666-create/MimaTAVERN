@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "R51-R9 compact typography correction on verified R51-R8",
+      "origin": "R51-R10 owner-requested display rework of R51-R9",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner requested targeted display repair",
-      "sha256": "70644430427e724486f2b4ef5d0dc8390dd3ab0869e2f783dd2c30c9f1233ed3"
+      "approval": "Owner-requested HTML typography and color-mode appearance update",
+      "sha256": "197c319eb3a5d3f0730f6dba32e5b82818381eb0f580d5d411bc9260bf4afb67"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "R51-R9 compact typography correction on verified R51-R8",
+      "origin": "R51-R10 owner-requested display rework of R51-R9",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner requested targeted display repair",
-      "sha256": "b91743e3a4cceafe7f24afd8dd5b65ef70c8e5db65770f8798d4f571c2f2c9d0"
+      "approval": "Owner-requested HTML typography and color-mode appearance update",
+      "sha256": "6884b7e643350c6f8c8f83c502f1459a992b37b03f143bc509e2bd21f908132f"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1250,10 +1250,10 @@
     },
     "story-display.js": {
       "kind": "application-source",
-      "origin": "R51-R7 owner-requested viewport and typography repair on the verified R51-R6 repository",
+      "origin": "R51-R10 owner-requested display rework of R51-R9",
       "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Owner requested concentrated P1 display repair; source edit only; candidate validation limited to controlled browser render",
-      "sha256": "f813f7ca4e52864bba8a57b28038d65e0a1850a2b621d549f2655fd721b402c5"
+      "approval": "Owner-requested HTML typography and color-mode appearance update",
+      "sha256": "1386caa94403f356e24119694a9d526301574dcf2f9c718b5d3cf57d760067bf"
     },
     "story-play-tools.css": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "R51-R9 compact typography correction on verified R51-R8",
+      "origin": "R51-R10 owner-requested display rework of R51-R9",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner requested targeted display repair",
-      "sha256": "9ef761d9f0c89f9f79b30a3a01ef69030ec87e6b7912b53e9f09a901b5ffda9a"
+      "approval": "Owner-requested HTML typography and color-mode appearance update",
+      "sha256": "5b7a248494eada1ce5a3307619c5f7b24e03e0f7aab779c4a7db8657a4f92a5f"
     },
     "tavern-backup.js": {
       "kind": "application-source",
@@ -1327,10 +1327,10 @@
     },
     "ui-density.js": {
       "kind": "application-source",
-      "origin": "R51-R9 compact typography correction on verified R51-R8",
+      "origin": "R51-R10 owner-requested display rework of R51-R9",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner requested targeted display repair",
-      "sha256": "9f2c2171daffba7d1a64a9a1fc0cf81055fa6980c8f68c548fbac35d3b8f0c91"
+      "approval": "Owner-requested HTML typography and color-mode appearance update",
+      "sha256": "d3bcbffea85627b93b231ae1716f0010ff64a7be8ebb722da25a429f7d22317e"
     },
     "ui-drafts.js": {
       "kind": "application-source",

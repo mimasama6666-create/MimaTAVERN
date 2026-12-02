@@ -240,7 +240,8 @@ body::before{
    ============================================================ */
 :root{
   --story-font-size: 16px;
-  --mima-effective-story-font-size:calc(var(--story-font-size) * var(--mima-density-text-unit,.8) * var(--mima-browser-text-global,1));
+  --mima-app-story-font-size:calc(var(--story-font-size) * var(--mima-density-text-unit,.8) * var(--mima-browser-text-global,1));
+  --mima-effective-story-font-size:var(--mima-app-story-font-size);
   --story-line-height:1.78;
   --story-paragraph-gap:1.05em;
   --story-letter-spacing:0em;
@@ -1173,6 +1174,22 @@ body.mima-reading-mode #story-chat-box[data-mima-chat-wallpaper="1"]::before{
    normalized text contribution. Prefer native resolved-font adjustment; the
    non-native path projects supported literal declarations only. */
 body{-webkit-text-size-adjust:var(--mima-normalized-text-adjust,100%);text-size-adjust:var(--mima-normalized-text-adjust,100%)}
+/* The display boundary may also contain ordinary story paragraphs. They keep
+   the app's font projection while adjacent authored HTML follows its own cascade. */
+:where([data-mima-display-boundary]){
+  --mima-normalized-text-adjust:var(--mima-html-text-adjust,100%);
+  --mima-effective-story-font-size:var(--mima-html-inherited-font,var(--mima-app-story-font-size));
+  --mima-author-font-unit:var(--mima-font-unit,1);
+  -webkit-text-size-adjust:var(--mima-normalized-text-adjust);
+  text-size-adjust:var(--mima-normalized-text-adjust);
+}
+:where([data-mima-display-boundary] .story-prose){
+  --mima-normalized-text-adjust:var(--mima-app-text-adjust,100%);
+  --mima-effective-story-font-size:var(--mima-app-story-font-size);
+  --mima-author-font-unit:var(--mima-app-author-font-unit,1);
+  -webkit-text-size-adjust:var(--mima-normalized-text-adjust);
+  text-size-adjust:var(--mima-normalized-text-adjust);
+}
 /* Fixed modal backdrops must fill the true visual screen after zoom, not 80% of its height. */
 /* The viewport host must not inherit the 80% content density. */
 .modal{left:var(--mima-viewport-left,0px);top:var(--mima-viewport-top,0px);right:auto;bottom:auto;width:var(--mima-viewport-width,100vw);height:var(--mima-viewport-height,100dvh)}

@@ -1,5 +1,4 @@
-/* R51-R9: legacy compact program typography and authored rich-content sizes
-   respond to the same relative display preference. Physical geometry is independent. */
+/* Text preferences and legacy compact typography are independent of the physical viewport. */
 (() => {
  'use strict';
  const doc=document,root=doc.documentElement;
@@ -169,11 +168,18 @@
   setVar('--mima-density-text-unit',compactBaseline*(nativeTextSizing?1:typography));setVar('--mima-browser-text-global',nativeTextSizing?1:textFactor);
   setVar('--mima-font-unit',1);setVar('--mima-browser-text-factor',1);setVar('--mima-rem-text-correction',1);
   setVar('--mima-font-unit',compactBaseline*(nativeTextSizing?1:typography),doc.body);
-  setVar('--mima-author-font-unit',nativeTextSizing?1:typography,doc.body);
+  setVar('--mima-app-author-font-unit',nativeTextSizing?1:typography,doc.body);
+  setVar('--mima-author-font-unit','var(--mima-app-author-font-unit)',doc.body);
   setVar('--mima-browser-text-factor',nativeTextSizing?1:textFactor,doc.body);
   setVar('--mima-rem-text-correction',nativeTextSizing?1:remCorrection,doc.body);
   setVar('--mima-input-unit',nativeTextSizing?scale/typography:scale*remCorrection,doc.body);
-  setVar('--mima-normalized-text-adjust',(nativeFactor*100)+'%',doc.body);
+  setVar('--mima-app-text-adjust',(nativeFactor*100)+'%',doc.body);
+  setVar('--mima-html-text-adjust',(nativeFactor*(nativeTextSizing?compactBaseline:1)*100)+'%',doc.body);
+  // In native engines the HTML boundary adjusts the resolved author sizes,
+  // including variables, percentages and inheritance. Its inherited app font
+  // needs the unscaled reading size here because the browser supplies the scale.
+  if(nativeTextSizing)setVar('--mima-html-inherited-font','var(--story-font-size)',doc.body);
+  setVar('--mima-normalized-text-adjust','var(--mima-app-text-adjust)',doc.body);
   // This is the global text policy, not a geometry scale. Descendant rules
   // continue to resolve their own font and variable cascade natively.
   for(const prop of ['text-size-adjust','-webkit-text-size-adjust'])if(doc.body.style.getPropertyValue(prop)!=='var(--mima-normalized-text-adjust,100%)')doc.body.style.setProperty(prop,'var(--mima-normalized-text-adjust,100%)','important');
