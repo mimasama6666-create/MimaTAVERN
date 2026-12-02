@@ -844,10 +844,10 @@
     },
     "index.html": {
       "kind": "application-source",
-      "origin": "R51-R11 owner-requested HTML typography repair of R51-R10",
+      "origin": "Owner-requested R51-R12 correction of the R51-R11 repository candidate",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner-requested display boundary typography correction",
-      "sha256": "c2577a6b4bcc756a0abea4256065513242808725f06b3740fd93677f93e71ee2"
+      "approval": "User request to restore HTML scaling and fix day/night rendering; existing product file only",
+      "sha256": "90bc00a0cfeb7728448c5b67024f7bcb75b5acb33979b79a268f6b8c7445a253"
     },
     "license-policy.json": {
       "kind": "application-source",
@@ -1103,10 +1103,10 @@
     },
     "release.json": {
       "kind": "application-source",
-      "origin": "R51-R11 owner-requested HTML typography repair of R51-R10",
+      "origin": "Owner-requested R51-R12 correction of the R51-R11 repository candidate",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner-requested display boundary typography correction",
-      "sha256": "04643790013982b79d21e2af5d489ef73f60c945207d15c9aa35465fbef42b6b"
+      "approval": "User request to restore HTML scaling and fix day/night rendering; existing product file only",
+      "sha256": "ac2d1e3096d1be3c3370bcbd7b964865c74c4292c56011ec6d7f0f3949f271bb"
     },
     "request-hash-worker.js": {
       "kind": "application-source",
@@ -1292,10 +1292,10 @@
     },
     "style.css": {
       "kind": "application-source",
-      "origin": "R51-R11 owner-requested HTML typography repair of R51-R10",
+      "origin": "Owner-requested R51-R12 correction of the R51-R11 repository candidate",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner-requested display boundary typography correction",
-      "sha256": "a5e466fe9d933db502a17cad0afba7016f6ca955f38a7b185ca395c7dabb34ec"
+      "approval": "User request to restore HTML scaling and fix day/night rendering; existing product file only",
+      "sha256": "c51039c9ae7cb3c57608733602977b8658727a0e963be45ccfb9d4aac7a8f618"
     },
     "tavern-backup.js": {
       "kind": "application-source",
@@ -1313,10 +1313,10 @@
     },
     "theme-engine.js": {
       "kind": "application-source",
-      "origin": "MimaTAVERN R47 distribution f2d0e949a665546aedf20db2d29345800501a0476e5075f04540aed0bae7b280",
+      "origin": "Owner-requested R51-R12 correction of the R51-R11 repository candidate",
       "purpose": "General application runtime, metadata or licensing/documentation",
-      "approval": "Preserve existing general product files under the current owner request",
-      "sha256": "45517c79d14fe5683310dd21b1ed03cbe3f1c4030a4b26a275bbcf9fe91c004d"
+      "approval": "User request to restore HTML scaling and fix day/night rendering; existing product file only",
+      "sha256": "549abf5eec8a19d3a8bf3fa30b6406c16cbfc5fdd02c0b87f4d96918e23e37f4"
     },
     "theme-skin.css": {
       "kind": "application-source",
@@ -1327,10 +1327,10 @@
     },
     "ui-density.js": {
       "kind": "application-source",
-      "origin": "R51-R11 owner-requested HTML typography repair of R51-R10",
+      "origin": "Owner-requested R51-R12 correction of the R51-R11 repository candidate",
       "purpose": "Restore compact program typography without shrinking explicitly authored rich-content text; release/cache binding",
-      "approval": "Owner-requested display boundary typography correction",
-      "sha256": "86478e6630a945e9e316910d09c06ef539e0dfe28d84a2d3f0259ef621e5f324"
+      "approval": "User request to restore HTML scaling and fix day/night rendering; existing product file only",
+      "sha256": "71a67e0d9c0d186b523bb7e122fd6352cad762e689e18de614859e56dad3004e"
     },
     "ui-drafts.js": {
       "kind": "application-source",

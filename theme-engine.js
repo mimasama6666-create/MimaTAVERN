@@ -45,8 +45,13 @@
       }
       // Native form controls and iOS browser chrome must reflect the same
       // effective mode as authored CSS. A chosen built-in skin remains intact.
-      const scheme=effective==='night'?'dark':'light';
-      if(element.style.colorScheme!==scheme)element.style.colorScheme=scheme;
+      const fixedDay=settings.colorMode==='day';
+      const scheme=fixedDay?'light only':effective==='night'?'dark':'light';
+      const priority=fixedDay?'important':'';
+      // A fixed daytime palette opts out of browser auto-dark painting even
+      // when the stylesheet's desktop/system scheme can still be dark.
+      if(element.style.getPropertyValue('color-scheme')!==scheme||element.style.getPropertyPriority('color-scheme')!==priority)
+        element.style.setProperty('color-scheme',scheme,priority);
       const meta=document.querySelector?.('meta[name="theme-color"]');if(meta){
         const dayColors={default:'#dfe1e4',midnight:'#e4e8ed',eink:'#c8c9c2',paper:'#e8dfcf','seoul-mist':'#f1f2f4','sakura-milk':'#fff0f5','lilac-cloud':'#f3effb','aqua-sky':'#eaf8fd','material-snow':'#f6f8fc','fluent-blue':'#eef5fe'};
         const nightColors={default:'#111216',midnight:'#111216',eink:'#1a1e1a',paper:'#201c19','seoul-mist':'#151a20','sakura-milk':'#20171d','lilac-cloud':'#191721','aqua-sky':'#121e25','material-snow':'#171b22','fluent-blue':'#151c26'};

@@ -12,14 +12,13 @@
  const geometryProperties=/^(?:width|height|min-width|min-height|max-width|max-height|(?:min-|max-)?(?:inline|block)-size|(?:margin|padding|border|outline|inset|scroll-padding|scroll-margin|gap|row-gap|column-gap)(?:-[a-z-]+)?|(?:top|left|right|bottom)$|(?:flex-basis|box-shadow|text-shadow|background(?:-size|-position(?:-[xy])?)?|filter|backdrop-filter|-webkit-backdrop-filter|transform|transform-origin|translate|perspective|perspective-origin|grid-template-(?:columns|rows)|grid-auto-(?:columns|rows)|column-width|stroke-width|border-spacing|clip-path|object-position|offset-distance))$/;
  const alreadyScaled=value=>/var\(\s*--mima-(?:component-unit|legacy-coordinate-scale|ui-scale|density-factor|effective-story-font-size|browser-text-factor|rem-text-correction|projected-font-)/.test(value);
  let nativeTextSizing=false;
- // CSS custom properties remain untouched, including registered properties,
- // resets, inline values and definitions in other sheets. Native text sizing
- // handles their resolved lengths. Non-native engines use only literal
- // declaration projection; never guess the type of an unresolved var().
+ const htmlFontVariable=name=>'--mima-html-font-value-'+name.slice(2);
+ const htmlTextScale='var(--mima-html-font-unit,1)';
+ const htmlBrowserScale='var(--mima-html-browser-text-factor,1)';
  // Token-aware dimension projection of individual CSSOM declaration values.
  // Never touch strings, URLs, colors, custom identifiers, time, angle, em or
  // percentage sizes. The CSS parser retains selector/layer/priority semantics.
- function mapValue(value,{text=false,scale=true,author=false}={}){
+ function mapValue(value,{text=false,scale=true,author=false,html=false}={}){
   let out='';
   for(let i=0;i<value.length;){
    const c=value[i];
@@ -31,10 +30,13 @@
     const raw=dim[0],unit=dim[1].toLowerCase(),number=parseFloat(raw);let factors=[];
     const relative=/^(?:ch|ex|cap|ic)$/.test(unit),viewport=/v(?:w|h|min|max)$/.test(unit);
     if(!relative&&(!viewport||text)&&number!==0){
-     if(scale)factors.push(text?(author?'var(--mima-author-font-unit,1)':'var(--mima-font-unit,1)'):'var(--mima-component-unit,1)');
+     if(scale){
+      const multiplier=html?htmlTextScale:author?'var(--mima-author-font-unit,1)':'var(--mima-font-unit,1)';
+      factors.push(text?multiplier:'var(--mima-component-unit,1)');
+     }
      if(text){
-      const correction=unit==='rem'?'var(--mima-rem-text-correction,1)':'var(--mima-browser-text-factor,1)';
-      factors.push(author?'var(--mima-author-text-correction,'+correction+')':correction);
+      const rem=html?'var(--mima-html-rem-text-correction,1)':'var(--mima-rem-text-correction,1)';
+      factors.push(unit==='rem'?rem:html?htmlBrowserScale:'var(--mima-browser-text-factor,1)');
      }
     }
     out+=factors.length?'calc('+raw+' * '+factors.join(' * ')+')':raw;i+=raw.length;continue;
@@ -48,9 +50,14 @@
      else if(lower==='var'){
       const m=/^\s*(--[-\w\u0080-\uffff]+)\s*(?:,([\s\S]*))?$/.exec(inside);
       if(!m)out+=value.slice(i,end+1);
+      else if(html){
+       const fallback=m[2]===undefined?'':','+mapValue(m[2],{text,scale,author,html});
+       const original='var('+m[1]+fallback+')';
+       out+=m[1]==='--story-font-size'?'calc('+original+' * '+htmlTextScale+' * '+htmlBrowserScale+')':'var('+htmlFontVariable(m[1])+','+original+')';
+      }
       else if(m[1]==='--story-font-size'&&text)out+='var(--mima-effective-story-font-size)';
       else out+=value.slice(i,end+1); // Native var() resolution, including fallback and CSS-wide resets.
-     }else out+=name+'('+mapValue(inside,{text,scale,author})+')';
+     }else out+=name+'('+mapValue(inside,{text,scale,author,html})+')';
      i=end+1;continue;
     }out+=name;i=j;continue;
    }
@@ -58,27 +65,49 @@
   }return out;
  }
  function dimensions(value){return mapValue(value,{scale:!alreadyScaled(value)});}
+ function projectHtmlFontVariables(style,values){
+  // A non-native engine can't scale the resolved font. Carry a second value
+  // through the same CSS cascade for text, leaving the original variable for
+  // artwork, layout and the program. URLs and non-text values need no copy.
+  for(const [name,value,priority] of values){
+   if(!name.startsWith('--')||name.startsWith('--mima-html-font-')||!value.trim())continue;
+   if(!/^(?:[-.\d+]|(?:calc|min|max|clamp|var|env)\(|(?:inherit|initial|unset|revert|revert-layer|smaller|larger|(?:xx?-|xxx-)?(?:small|large)|medium|normal)\s*$)/i.test(value.trim()))continue;
+   const projected=alreadyScaled(value)?value:mapValue(value,{text:true,author:true,html:true});
+   style.setProperty(htmlFontVariable(name),projected,priority);
+  }
+ }
  function projectStyle(style,kind='author'){
   const author=kind==='author',allLengths=author||kind==='atelier';
   const values=[...style].map(name=>[name,style.getPropertyValue(name),style.getPropertyPriority(name)]);
+  if(author&&!nativeTextSizing)projectHtmlFontVariables(style,values);
   if(!style.getPropertyValue('font-size')&&style.getPropertyValue('font'))values.push(['font',style.getPropertyValue('font'),style.getPropertyPriority('font')]);
   for(const [name,value,priority] of values){
    if(!value.trim()||name.startsWith('--'))continue; // Never mutate the author variable cascade.
    if(name==='text-size-adjust'||name==='-webkit-text-size-adjust'){
-    // Program surfaces supply their normalized adjustment. The root and the
-    // HTML message boundary leave that override unset, allowing authored CSS.
-    if(author&&!value.includes('--mima-normalized-text-adjust'))style.setProperty(name,'var(--mima-normalized-text-adjust,'+value+')',priority);
+    if(author&&!value.includes('--mima-normalized-text-adjust')){
+     // The program keeps its own adjustment. HTML composes an author's local
+     // percentage with the user setting, including an explicit authored 100%.
+     const authored=value.trim();
+     let adjust=authored;
+     if(/^(?:[\d.]+%|(?:calc|min|max|clamp|var|env)\()/i.test(authored))adjust='calc('+authored+' * var(--mima-html-native-text-factor,1))';
+     else if(/^(?:none|auto|initial)$/i.test(authored))adjust='var(--mima-html-text-adjust,'+authored+')';
+     style.setProperty(name,'var(--mima-normalized-text-adjust,'+adjust+')',priority);
+    }
     continue;
    }
    const text=textProperties.test(name),geometry=allLengths&&geometryProperties.test(name);
    if(!text&&!geometry)continue;
-   if(/var\(\s*--mima-(?:effective-story-font-size|browser-text-factor|rem-text-correction|font-unit|author-font-unit|density-text-unit|input-unit)/.test(value))continue;
+   if(/var\(\s*--mima-(?:effective-story-font-size|browser-text-factor|rem-text-correction|font-unit|author-font-unit|density-text-unit|input-unit|use-program-author-text)/.test(value))continue;
    let next=value;
    if(text){
     // Restore compact program text. Author sizes are not chrome coordinates.
     // Relative em/% continue to inherit once; preserve the native variable cascade.
     if(!author)next=next.replace(/var\(\s*--mima-component-unit(?:\s*,[^)]*)?\)/g,'var(--mima-font-unit,1)');
     if(!nativeTextSizing||!author)next=mapValue(next,{text:true,author,scale:!alreadyScaled(next)&&!next.includes('--mima-font-unit')});
+    if(author&&!nativeTextSizing&&!alreadyScaled(value)){
+     const html=mapValue(value,{text:true,author:true,html:true});
+     if(html!==next)next='var(--mima-use-program-author-text,'+next+') var(--mima-use-html-author-text,'+html+')';
+    }
    }else next=mapValue(value,{scale:!alreadyScaled(value)});
    if(next!==value)style.setProperty(name,next,priority);
   }
@@ -180,10 +209,13 @@
   setVar('--mima-rem-text-correction',nativeTextSizing?1:remCorrection,doc.body);
   setVar('--mima-input-unit',nativeTextSizing?scale/typography:scale*remCorrection,doc.body);
   setVar('--mima-app-text-adjust',(nativeFactor*100)+'%',doc.body);
-  // HTML without its own text adjustment follows the browser preference.
-  // The app density only carries through the message's default reader font.
-  setVar('--mima-html-text-adjust',(nativeTextSizing?textFactor*100:100)+'%',doc.body);
-  if(nativeTextSizing)setVar('--mima-html-inherited-font','calc(var(--mima-app-story-font-size) * '+typography+')',doc.body);
+  // Native sizing scales the resolved glyph sizes once, including author CSS
+  // variables. On other engines the author length projection carries density.
+  setVar('--mima-html-native-text-factor',nativeFactor,doc.body);
+  setVar('--mima-html-text-adjust',(nativeFactor*100)+'%',doc.body);
+  setVar('--mima-html-font-unit',nativeTextSizing?1:typography);
+  setVar('--mima-html-browser-text-factor',nativeTextSizing?1:textFactor);
+  setVar('--mima-html-rem-text-correction',nativeTextSizing?1:remCorrection);
   setVar('--mima-normalized-text-adjust','var(--mima-app-text-adjust)',doc.body);
   // This is the global text policy, not a geometry scale. Descendant rules
   // continue to resolve their own font and variable cascade natively.
