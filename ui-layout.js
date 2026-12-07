@@ -182,25 +182,8 @@ for(const modal of doc.querySelectorAll('.modal')){
  const heading=modal.querySelector('h2');if(heading){if(!heading.id)heading.id=modal.id+'-title';modal.setAttribute('aria-labelledby',heading.id);}
  new MutationObserver(()=>{
   const index=stack.indexOf(modal),shown=visible(modal);
-  if(shown&&index<0){
-   const origin=doc.activeElement;previous.set(modal,origin);stack.push(modal);
-   const focus=()=>modal.querySelector('.modal-head button,button,input,textarea')?.focus({preventScroll:true});
-   if(modal.id==='settings-modal')requestAnimationFrame(()=>{
-    if(!visible(modal)||stack.filter(visible).at(-1)!==modal||previous.get(modal)!==origin||modal.contains(doc.activeElement)||doc.activeElement!==origin&&doc.activeElement!==doc.body)return;
-    focus();scheduled();
-   });else{focus();scheduled();}
-  }
-  if(!shown&&index>=0){
-   stack.splice(index,1);const target=previous.get(modal);
-   if(!target?.isConnected||target===doc.activeElement||target===doc.body&&!target.hasAttribute('tabindex'))return;
-   if(modal.id==='settings-modal')requestAnimationFrame(()=>{
-    // Focus restoration is meaningful only if no newer dialog/control owns
-    // focus. Let the closing layout and the root text probe settle together.
-    const active=doc.activeElement;
-    if(visible(modal)||previous.get(modal)!==target||!target.isConnected||active===target||active!==doc.body&&!modal.contains(active))return;
-    if(target.getClientRects().length)target.focus({preventScroll:true});
-   });else if(target.getClientRects().length)target.focus({preventScroll:true});
-  }
+  if(shown&&index<0){previous.set(modal,doc.activeElement);stack.push(modal);modal.querySelector('.modal-head button,button,input,textarea')?.focus({preventScroll:true});scheduled();}
+  if(!shown&&index>=0){stack.splice(index,1);const target=previous.get(modal);if(target?.isConnected&&target.getClientRects().length)target.focus({preventScroll:true});}
  }).observe(modal,{attributes:true,attributeFilter:['class','hidden']});
 }
 doc.addEventListener('keydown',event=>{

@@ -1,7 +1,7 @@
 /* R19 History navigator: read-only view of canonical session messages; no API and no Store mutations. */
 (()=>{'use strict';
 let host=null,box=null,session=null,messages=[],origin=null,raf=0,searchHits=[],searchPage=0,searchTerm="",searchMode="visible",messageNodes=new Map(),expanded=false;
-let locateCue=null,locateTimer=0,locateScrollTop=0,locateTarget=null,locateEpoch=0,pendingLocate=null,locateUserScroll=false,jumpIntent=0;
+let locateCue=null,locateTimer=0,locateScrollTop=0,locateTarget=null,locateEpoch=0,pendingLocate=null,locateUserScroll=false;
 const locateObserver=new MutationObserver(()=>clearHistoryLocateCue('render'));
 function clearHistoryLocateCue(){
  locateEpoch++;pendingLocate=null;
@@ -13,7 +13,7 @@ function requestHistoryLocateCue(message){
  pendingLocate=message;
  // ensure() may hydrate a historical shell asynchronously. Show the cue only
  // after that real display work, and let every cancellation retire its lease.
- Promise.resolve(window.MimaHistoryDisplaySettled?.(message.dataset.msgId)).then(()=>{
+ Promise.resolve(window.MimaHistoryDisplaySettled?.()).then(()=>{
   if(epoch!==locateEpoch||owner!==session||!message.isConnected)return;
   flashHistoryLocateCue(message);
  }).catch(error=>{if(epoch===locateEpoch){clearHistoryLocateCue();console.warn('[HistoryNavigator] locate display did not settle',error);}});
@@ -28,16 +28,15 @@ function positionHistoryLocateCue(message,cue){
  const left=Math.max(frame.left,view.left,rect.left),top=Math.max(frame.top,view.top,rect.top);
  const width=Math.min(144*zoom,rect.right-left,view.right-left,frame.right-left),height=Math.min(24*zoom,rect.bottom-top,view.bottom-top,frame.bottom-top);
  if(width<=0||height<=0)return false;
- const style=getComputedStyle(anchor),accent=style.getPropertyValue('--accent').trim()||style.color;
  cue.style.left=left+'px';cue.style.top=top+'px';cue.style.width=width+'px';cue.style.height=height+'px';
- cue.style.setProperty('--mima-locate-accent',accent);
+ cue.style.setProperty('--mima-locate-accent',getComputedStyle(anchor).getPropertyValue('--accent').trim()||getComputedStyle(anchor).color);
  return true;
 }
 function flashHistoryLocateCue(message){
  clearHistoryLocateCue();
  const cue=document.createElement('span');cue.className='mima-history-locate-cue';cue.setAttribute('aria-hidden','true');
  if(!positionHistoryLocateCue(message,cue))return;
- locateScrollTop=box.scrollTop;document.body.append(cue);locateCue=cue;locateTarget=message;
+ document.body.append(cue);locateCue=cue;locateTarget=message;locateScrollTop=box.scrollTop;
  // Observe only the active message and its direct carrier for this short cue.
  // Streaming/rerender cannot leave an orphan marker on a different message.
  locateObserver.observe(box,{childList:true});locateObserver.observe(message,{childList:true,subtree:true,characterData:true});
@@ -55,7 +54,7 @@ function setup(){if(host||!(box=document.getElementById('story-chat-box')))retur
  box.parentNode.insertBefore(host,box.nextSibling);
  host.querySelector('.mima-history-handle').addEventListener('click',()=>toggle(!expanded));
  host.addEventListener('click',event=>{const t=event.target.closest('[data-go],[data-hit]');if(!t)return;
-  if(t.dataset.hit!==undefined){const hit=searchHits.find(h=>h.msg.id===t.dataset.hit);if(!hit)return report('搜索结果已失效，请重新搜索。');void jumpId(t.dataset.hit,{term:searchMode==='visible'?searchTerm:''});return;}
+  if(t.dataset.hit!==undefined){const hit=searchHits.find(h=>h.msg.id===t.dataset.hit);if(!hit)return report('搜索结果已失效，请重新搜索。');jumpId(t.dataset.hit);if(searchMode==='visible')focusMatch(t.dataset.hit,searchTerm);return;}
   if(t.dataset.go==='close')return toggle(false);
   if(t.dataset.go==='return')return returnToOrigin();
   if(t.dataset.go==='latest')return jumpLast();
@@ -66,7 +65,17 @@ function setup(){if(host||!(box=document.getElementById('story-chat-box')))retur
  });
  host.addEventListener('keydown',event=>{const type=event.target.dataset.index;if(type&&event.key==='Enter'){event.preventDefault();jumpNumber(type,Number(event.target.value));}if(event.target.dataset.search!==undefined&&event.key==='Enter'){event.preventDefault();search();}});
  box.addEventListener('scroll',()=>{
-  if(!raf)raf=requestAnimationFrame(updateScrollFeedback);
+  if(locateCue){
+   const moved=Math.abs(box.scrollTop-locateScrollTop)*(window.MimaUiDensity?.effectiveZoom?.(box)||1)>4;
+   if(locateUserScroll&&moved)clearHistoryLocateCue('user-scroll');
+   else if(!locateUserScroll){
+    // Historical hydration may correct scrollTop after ensure(). It keeps the
+    // same cue and expiry; only a user's scroll gesture cancels the cue.
+    locateScrollTop=box.scrollTop;
+    if(!positionHistoryLocateCue(locateTarget,locateCue))clearHistoryLocateCue('out-of-view');
+   }
+  }
+  if(!raf)raf=requestAnimationFrame(()=>{raf=0;refreshProgress()});
  },{passive:true});
  document.addEventListener('pointerdown',event=>{if((locateCue||pendingLocate)&&!(locateTarget||pendingLocate)?.contains(event.target))clearHistoryLocateCue('pointer');},true);
  document.addEventListener('touchstart',event=>{if((locateCue||pendingLocate)&&!(locateTarget||pendingLocate)?.contains(event.target))clearHistoryLocateCue('touch');},{capture:true,passive:true});
@@ -77,7 +86,6 @@ function setup(){if(host||!(box=document.getElementById('story-chat-box')))retur
   else if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)&&!event.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))beginHistoryUserScroll();
  },true);
  window.addEventListener('pagehide',clearHistoryLocateCue);window.addEventListener('resize',clearHistoryLocateCue,{passive:true});
- document.addEventListener('mima-density-change',clearHistoryLocateCue);
 }
 function toggle(state){setup();if(!state)clearHistoryLocateCue('close');expanded=state;host.classList.toggle('expanded',state);$('.mima-history-panel').hidden=!state;const btn=$('.mima-history-handle');btn.setAttribute('aria-expanded',String(state));btn.setAttribute('aria-label',state?'收起历史导航':'展开历史导航');refreshProgress();}
 // Snapshot only fields affecting canonical search and its DOM projection.
@@ -110,34 +118,9 @@ function sync(id,list){
  }
  refreshProgress();
 }
-function updateScrollFeedback(){
- raf=0;
- // Sample the position and progress together before writing the cue or handle.
- // A sequence of native scroll events only needs one update for this frame.
- const top=box.scrollTop,progress=readingProgress(top);
- if(locateCue&&top!==locateScrollTop){
-  if(locateUserScroll){
-   if(Math.abs(top-locateScrollTop)*(window.MimaUiDensity?.effectiveZoom?.(box)||1)>4)clearHistoryLocateCue('user-scroll');
-  }else{
-   // Hydration may correct the scroll offset without a new user gesture.
-   locateScrollTop=top;
-   if(!positionHistoryLocateCue(locateTarget,locateCue))clearHistoryLocateCue('out-of-view');
-  }
- }
- refreshProgress(progress);
-}
-function readingProgress(top=box?.scrollTop){
- if(!box)return 1;
- const range=Math.max(0,box.scrollHeight-box.clientHeight);
- return range?Math.max(0,Math.min(1,top/range)):1;
-}
-function refreshProgress(frac=readingProgress()){
- if(!host)return;
- const bar=$('.mima-history-track i'),top=`${(frac*94).toFixed(2)}%`;
- if(bar&&bar.style.top!==top)bar.style.top=top;
- const handle=$('.mima-history-handle'),title=`阅读进度 ${Math.round(frac*100)}% · ${messages.length} 条消息`;
- if(handle.title!==title)handle.title=title;
-}
+function refreshProgress(){if(!host||!box)return;const range=Math.max(0,box.scrollHeight-box.clientHeight);const frac=range?Math.max(0,Math.min(1,box.scrollTop/range)):1;
+ const bar=$('.mima-history-track i');if(bar)bar.style.top=`${(frac*94).toFixed(2)}%`;
+ $('.mima-history-handle').title=`阅读进度 ${Math.round(frac*100)}% · ${messages.length} 条消息`;}
 function visibleMessageAt(view,viewport){
  // Non-monotone CSS (flex order, reverse, grid) cannot use binary geometry search.
  // Hit-test a bounded number of viewport points; this does not scan all History.
@@ -151,24 +134,13 @@ function visibleMessageAt(view,viewport){
     if(node?.parentElement===view){const bounds=node.getBoundingClientRect();if(bounds.bottom>viewport.top&&bounds.top<viewport.bottom)return node;}}
   }
  }
- // A narrow or offset article may miss every test point. Read its actual
- // intersection only as a fallback, keeping reordered themes searchable.
- let first=null,firstTop=Infinity;
- for(const child of view.children){
-  if(!child.matches('article.message[data-msg-id]'))continue;
-  const rect=child.getBoundingClientRect(),top=Math.max(rect.top,viewport.top,0);
-  if(top>=firstTop||rect.bottom<=top||top>=Math.min(viewport.bottom,innerHeight)||
-     Math.max(rect.left,viewport.left,0)>=Math.min(rect.right,viewport.right,innerWidth))continue;
-  if(getComputedStyle(child).visibility!=='visible')continue;
-  first=child;firstTop=top;
- }
- return first;
+ return null;
 }
 function currentAnchor(view=box){
  if(!view)return null;
  const children=view.children,viewport=view.getBoundingClientRect();let candidate=null;
  const mode=getComputedStyle(view),dis=mode.display||'';
- const reordered=dis.includes('flex')||dis.includes('grid')||window.MimaNativeHistoryWindow?.monotoneFor(view)!==true;
+ const reordered=dis.includes('flex')||dis.includes('grid');
  if(reordered)candidate=visibleMessageAt(view,viewport);
  else{
   let lo=0,hi=children.length;
@@ -194,39 +166,19 @@ function scrollByVisual(view,delta){
  const scale=logical>0&&rect.height>0?rect.height/logical:1;
  view.scrollTop+=delta/scale;
 }
-async function jumpId(id,options={}){clearHistoryLocateCue('jump');const idx=messages.findIndex(m=>m.id===id);if(idx<0)return report('这条消息已被修改或删除，未调整原有历史。');
- const intent=++jumpIntent,owner=session;
+function jumpId(id,options={}){clearHistoryLocateCue('jump');const idx=messages.findIndex(m=>m.id===id);if(idx<0)return report('这条消息已被修改或删除，未调整原有历史。');
  if(!origin)origin={session,anchor:currentAnchor()};
- if(!window.MimaNativeHistoryWindow?.ensure(id))return report('目标消息尚未显示，请重试定位。');
- try{await window.MimaNativeHistoryWindow?.waitForVisibleMessage(id,{settle:key=>window.MimaHistoryDisplaySettled?.(key)});}catch(error){if(intent===jumpIntent)report('目标消息显示未完成：'+error.message);return;}
- if(intent!==jumpIntent||owner!==session)return;
- const node=findMessageNode(id);
+ window.MimaNativeHistoryWindow?.ensure(id);const node=findMessageNode(id);
  if(!node)return report('目标尚未显示；不会误跳到其他剧情。');
  scrollByVisual(box,node.getBoundingClientRect().top-box.getBoundingClientRect().top-14);
- if(options.term){
-  if(options.cue!==false)requestHistoryLocateCue(node);
-  focusMatch(id,options.term);
-  refreshProgress();
- }else{
-  // The target's display already settled above. Read scroll progress and
-  // position its cue before writing the progress indicator or live region.
-  const progress=readingProgress();
-  if(options.cue!==false)flashHistoryLocateCue(node);
-  refreshProgress(progress);
- }
- const role=messages[idx].role==='user'?'玩家':messages[idx].role==='assistant'?'角色':'系统';report(`已定位第 ${idx+1} 条 · ${role}`);}
+ if(options.cue!==false)requestHistoryLocateCue(node);
+ const role=messages[idx].role==='user'?'玩家':messages[idx].role==='assistant'?'角色':'系统';report(`已定位第 ${idx+1} 条 · ${role}`);refreshProgress();}
 function jumpNumber(kind,n){if(!Number.isSafeInteger(n)||n<1)return report('请输入正整数。');if(kind==='message'){const msg=messages[n-1];if(!msg)return report('消息序号超出当前历史范围。');return jumpId(msg.id);}
  let count=0;const msg=messages.find(m=>{if(m.role==='user')count++;return m.role==='user'&&count===n;});if(!msg)return report('当前剧情没有这一轮玩家发言。');jumpId(msg.id);}
-async function returnToOrigin(){const intent=++jumpIntent,owner=session;clearHistoryLocateCue('return');if(!origin)return report('尚无需要返回的位置。');if(origin.session!==session){origin=null;return report('会话已经切换，已取消旧定位。');}
- const ref=origin.anchor;
- if(ref?.id)try{
-  window.MimaNativeHistoryWindow?.ensure(ref.id);
-  await window.MimaNativeHistoryWindow?.waitForVisibleMessage(ref.id,{settle:id=>window.MimaHistoryDisplaySettled?.(id)});
- }catch(error){if(intent===jumpIntent)report('原位置尚未显示完成：'+error.message);return;}
- if(intent!==jumpIntent||owner!==session)return;
- window.MimaNativeHistoryWindow?.ensure(ref?.id);origin=null;window.CSS?.highlights?.delete('mima-history-match');const node=findMessageNode(ref?.id);
+function returnToOrigin(){clearHistoryLocateCue('return');if(!origin)return report('尚无需要返回的位置。');if(origin.session!==session){origin=null;return report('会话已经切换，已取消旧定位。');}
+ const ref=origin.anchor;window.MimaNativeHistoryWindow?.ensure(ref?.id);origin=null;window.CSS?.highlights?.delete('mima-history-match');const node=findMessageNode(ref?.id);
  if(node)scrollByVisual(box,node.getBoundingClientRect().top-box.getBoundingClientRect().top-ref.offset);else box.scrollTop=ref?.scrollTop||0;
- refreshProgress();report('已返回跳转前的阅读位置。');}
+ report('已返回跳转前的阅读位置。');refreshProgress();}
 function jumpLast(){clearHistoryLocateCue('latest');if(!messages.length)return;const last=messages[messages.length-1];if(!last.id)return;return jumpId(last.id,{cue:false});}
 function plain(value){return String(value||'').replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,' ').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|amp|lt|gt|quot);/g,' ');}
 function makeMessageIndex(){
@@ -271,18 +223,12 @@ function search(){
 async function rebuildSearch(page){
  if(!searchTerm)return;const epoch=++searchEpoch,list=messages.slice(),term=searchTerm,raw=searchMode==='raw',needle=term.toLocaleLowerCase(),hits=[];
  const nodes=raw?null:makeMessageIndex();report('正在核对完整历史中的可见文字…');
- let slice=performance.now();
  for(let i=0;i<list.length;i++){
   if(epoch!==searchEpoch)return;const msg=list[i];if(!msg?.id)continue;
-  const source=raw?rawText(msg):window.MimaNativeHistoryWindow?await MimaNativeHistoryWindow.readVisibleText(msg.id,{settle:id=>window.MimaHistoryDisplaySettled?.(id)}):visibleText(msg,nodes);
+  const source=raw?rawText(msg):window.MimaNativeHistoryWindow?await MimaNativeHistoryWindow.readVisibleText(msg.id,{settle:()=>window.MimaHistoryDisplaySettled?.()}):visibleText(msg,nodes);
   if(epoch!==searchEpoch)return;const pos=source.toLocaleLowerCase().indexOf(needle);
   if(pos>=0)hits.push({msg,i,snippet:source.slice(Math.max(0,pos-22),Math.min(source.length,pos+term.length+36))});
-  // A single old status panel may be more expensive than dozens of text
-  // messages. Yield by actual work so scrolling and cancellation stay live.
-  if(performance.now()-slice>=8){
-   await new Promise(resolve=>setTimeout(resolve,0));
-   slice=performance.now();
-  }
+  if(i%24===23)await new Promise(r=>setTimeout(r,0));
  }
  if(epoch!==searchEpoch)return;searchHits=hits;showSearchPage(Math.min(page,Math.max(0,Math.ceil(searchHits.length/100)-1)));report('找到 '+hits.length+' 条消息。');
 }

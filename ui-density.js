@@ -6,105 +6,37 @@
  const LEGACY_DEFAULT_UI_DENSITY=80,DISPLAY_DEFAULT_DENSITY=100;
  const compactBaseline=LEGACY_DEFAULT_UI_DENSITY/DISPLAY_DEFAULT_DENSITY;
  let density=DISPLAY_DEFAULT_DENSITY,lastApplied='',textFactor=1,remCorrection=1;
- const projected=new WeakMap(),projectedDeclarations=new WeakMap(),inlineFonts=new WeakMap();
+ const projected=new WeakMap(),inlineFonts=new WeakMap();
  const themeTags='#mima-global-css-style,#mima-custom-css-style,#assistant-custom-css,#novel-project-custom-css,#mima-atelier-runtime-style,style[data-mima-display-sheet]';
- const physicalExtent=/^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|inset(?:-[a-z-]+)?|top|left|right|bottom|background(?:-size|-position(?:-[xy])?)?)$/;
  const textProperties=/^(?:font-size|font|line-height|letter-spacing|word-spacing|text-indent|text-decoration-thickness|text-underline-offset)$/;
  const geometryProperties=/^(?:width|height|min-width|min-height|max-width|max-height|(?:min-|max-)?(?:inline|block)-size|(?:margin|padding|border|outline|inset|scroll-padding|scroll-margin|gap|row-gap|column-gap)(?:-[a-z-]+)?|(?:top|left|right|bottom)$|(?:flex-basis|box-shadow|text-shadow|background(?:-size|-position(?:-[xy])?)?|filter|backdrop-filter|-webkit-backdrop-filter|transform|transform-origin|translate|perspective|perspective-origin|grid-template-(?:columns|rows)|grid-auto-(?:columns|rows)|column-width|stroke-width|border-spacing|clip-path|object-position|offset-distance))$/;
- const geometryVarsUsed=new Set(),fontVarsUsed=new Set(),inlineVars=new WeakMap(),inlineMethods=new WeakSet();
- const geometryShadow=name=>'--mima-geometry-'+name.slice(2);
- const fontShadowName=/^--mima-(?:html|chrome)-font-value-/;
- const generatedVariable=name=>name.startsWith('--mima-geometry-')||fontShadowName.test(name);
- const fontVariable=name=>name!=='--story-font-size'&&!generatedVariable(name)&&!/^--mima-(?:html-font-|effective-story-|font-unit|app-story-|component-unit|use-)/.test(name);
- const geometryVariable=name=>!generatedVariable(name)&&!/^--mima-(?:component-unit|legacy-coordinate-scale|ui-scale|density-factor|author-(?:legacy-geometry|physical-geometry|extent-unit)|viewport-|kb-canvas-|keyboard-root-|root-canvas-)/.test(name);
- const usedVar=name=>geometryVarsUsed.has(name)||fontVarsUsed.has(name);
- const variableReferences=value=>[...value.matchAll(/var\(\s*(--[-\w\u0080-\uffff]+)/gi)].map(match=>match[1]);
- let inlineSeedPending=false;
- function seedInlineVariables(){
-  if(inlineSeedPending)return;
-  inlineSeedPending=true;
-  queueMicrotask(()=>{
-   inlineSeedPending=false;
-   for(const node of doc.querySelectorAll('[style*="--"]'))syncInlineVariables(node);
-  });
- }
- function syncInlineVariables(node){
-  if(!node?.style)return;
-  // Preserve an inline override immediately when the caller edits the CSSOM
-  // and measures in the same turn. Attribute replacements use the observer.
-  const style=node.style,previous=inlineVars.get(node)||new Set(),next=new Set();
-  const includeReferences=(name,value,used,accept)=>{
-   if(!used.has(name))return;
-   for(const ref of variableReferences(value))if(accept(ref))used.add(ref);
-  };
-  const names=[...style].filter(name=>name.startsWith('--')&&!generatedVariable(name));
-  for(const name of names){
-   if(!usedVar(name))continue;
-   const value=style.getPropertyValue(name);
-   includeReferences(name,value,geometryVarsUsed,geometryVariable);
-   includeReferences(name,value,fontVarsUsed,fontVariable);
-  }
-  for(const name of names){
-   if(!usedVar(name))continue;
-   const value=style.getPropertyValue(name),priority=style.getPropertyPriority(name);
-   if(geometryVarsUsed.has(name)){
-    const shadow=geometryShadow(name);next.add(shadow);
-    writeShadow(style,shadow,geometryVariableValue(name,value,geometryVarsUsed),priority);
-   }
-   if(fontVarsUsed.has(name)){
-    next.add(chromeFontVariable(name));next.add(htmlFontVariable(name));
-    writeFontVariables(style,name,value,priority);
-   }
-  }
-  for(const shadow of previous)if(!next.has(shadow))style.removeProperty(shadow);
-  if(next.size&&!inlineMethods.has(style)&&!Object.prototype.hasOwnProperty.call(style,'setProperty')&&!Object.prototype.hasOwnProperty.call(style,'removeProperty')){
-   const set=style.setProperty,remove=style.removeProperty;
-   try{
-    Object.defineProperties(style,{
-     setProperty:{configurable:true,writable:true,value:function(name,...args){const result=set.call(this,name,...args);if(this===style&&usedVar(name))syncInlineVariables(node);return result;}},
-     removeProperty:{configurable:true,writable:true,value:function(name){const result=remove.call(this,name);if(this===style&&usedVar(name))syncInlineVariables(node);return result;}}
-    });
-    inlineMethods.add(style);
-   }catch(_){ // The attribute observer also handles sealed CSSOM objects.
-    if(Object.prototype.hasOwnProperty.call(style,'setProperty'))delete style.setProperty;
-    if(Object.prototype.hasOwnProperty.call(style,'removeProperty'))delete style.removeProperty;
-   }
-  }
-  if(next.size)inlineVars.set(node,next);else inlineVars.delete(node);
- }
- const alreadyScaled=value=>/var\(\s*--mima-(?:component-unit|legacy-coordinate-scale|ui-scale|density-factor|effective-story-font-size|browser-text-factor|rem-text-correction|author-(?:legacy-geometry|extent-unit|absolute-text-scale|root-text-scale)|use-program-author-text|use-html-author-text|use-native-author-text|chrome-font-value-|html-font-value-|projected-font-)/.test(value);
+ const alreadyScaled=value=>/var\(\s*--mima-(?:component-unit|legacy-coordinate-scale|ui-scale|density-factor|effective-story-font-size|browser-text-factor|rem-text-correction|projected-font-)/.test(value);
  let nativeTextSizing=false;
- const chromeFontVariable=name=>'--mima-chrome-font-value-'+name.slice(2);
  const htmlFontVariable=name=>'--mima-html-font-value-'+name.slice(2);
  const htmlTextScale='var(--mima-html-font-unit,1)';
  const htmlBrowserScale='var(--mima-html-browser-text-factor,1)';
  // Token-aware dimension projection of individual CSSOM declaration values.
  // Never touch strings, URLs, colors, custom identifiers, time, angle, em or
  // percentage sizes. The CSS parser retains selector/layer/priority semantics.
- function mapValue(value,options={}){
-  const {text=false,scale=true,chrome=false,html=false,authorText=false,viewportLengths=false,geometryVars=null,extent=false}=options;
+ function mapValue(value,{text=false,scale=true,author=false,html=false}={}){
   let out='';
   for(let i=0;i<value.length;){
    const c=value[i];
    if(c==='"'||c==="'"){let j=i+1;while(j<value.length){if(value[j]==='\\'){j+=2;continue;}if(value[j++]===c)break;}out+=value.slice(i,j);i=j;continue;}
    if(c==='/'&&value[i+1]==='*'){const e=value.indexOf('*/',i+2),j=e<0?value.length:e+2;out+=value.slice(i,j);i=j;continue;}
    if(c==='#'){const m=/^#[\w-]+/.exec(value.slice(i));if(m){out+=m[0];i+=m[0].length;continue;}}
-   const dim=/^[+-]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][+-]?\d+)?(px|rem|pt|pc|in|cm|mm|q|(?:s|l|d)?v(?:w|h|i|b|min|max)|r(?:ch|ex|cap|ic|lh)|ch|ex|cap|ic)\b/i.exec(value.slice(i));
+   const dim=/^[+-]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][+-]?\d+)?(px|rem|pt|pc|in|cm|mm|q|(?:s|l|d)?v(?:w|h|min|max)|ch|ex|cap|ic)\b/i.exec(value.slice(i));
    if(dim&&!/[\w.-]/.test(value[i+dim[0].length]||'')){
     const raw=dim[0],unit=dim[1].toLowerCase(),number=parseFloat(raw);let factors=[];
-    const relative=/^(?:ch|ex|cap|ic)$/.test(unit),viewport=/v(?:w|h|i|b|min|max)$/.test(unit);
-    const rootUnit=/^(?:rem|rch|rex|rcap|ric|rlh)$/.test(unit);
-    if(authorText&&!relative&&number!==0){
-     factors.push(rootUnit?'var(--mima-author-root-text-scale,1)':'var(--mima-author-absolute-text-scale,1)');
-    }else if(!relative&&(!viewport||text||viewportLengths)&&number!==0){
+    const relative=/^(?:ch|ex|cap|ic)$/.test(unit),viewport=/v(?:w|h|min|max)$/.test(unit);
+    if(!relative&&(!viewport||text)&&number!==0){
      if(scale){
-      const multiplier=html?htmlTextScale:chrome?'var(--mima-app-author-font-unit,1)':'var(--mima-font-unit,1)';
-      factors.push(text?multiplier:extent?'var(--mima-author-extent-unit,var(--mima-component-unit,1))':'var(--mima-component-unit,1)');
+      const multiplier=html?htmlTextScale:author?'var(--mima-author-font-unit,1)':'var(--mima-font-unit,1)';
+      factors.push(text?multiplier:'var(--mima-component-unit,1)');
      }
      if(text){
-      const rem=html?'var(--mima-html-rem-text-correction,1)':chrome?'var(--mima-author-rem-text-correction,1)':'var(--mima-rem-text-correction,1)';
-      const browser=html?htmlBrowserScale:chrome?'var(--mima-author-browser-text-factor,1)':'var(--mima-browser-text-factor,1)';
-      factors.push(rootUnit?rem:browser);
+      const rem=html?'var(--mima-html-rem-text-correction,1)':'var(--mima-rem-text-correction,1)';
+      factors.push(unit==='rem'?rem:html?htmlBrowserScale:'var(--mima-browser-text-factor,1)');
      }
     }
     out+=factors.length?'calc('+raw+' * '+factors.join(' * ')+')':raw;i+=raw.length;continue;
@@ -118,22 +50,14 @@
      else if(lower==='var'){
       const m=/^\s*(--[-\w\u0080-\uffff]+)\s*(?:,([\s\S]*))?$/.exec(inside);
       if(!m)out+=value.slice(i,end+1);
-      else if(m[1]==='--story-font-size'&&text)out+=html?'calc(var(--story-font-size) * '+htmlTextScale+' * '+htmlBrowserScale+')':'var(--mima-effective-story-font-size)';
-      else if((chrome||html)&&fontVariable(m[1])){
-       const fallback=m[2]===undefined?'':','+mapValue(m[2],options);
-       const shadow=(html?htmlFontVariable:chromeFontVariable)(m[1]);
-       out+='var('+shadow+',var('+m[1]+fallback+'))';
+      else if(html){
+       const fallback=m[2]===undefined?'':','+mapValue(m[2],{text,scale,author,html});
+       const original='var('+m[1]+fallback+')';
+       out+=m[1]==='--story-font-size'?'calc('+original+' * '+htmlTextScale+' * '+htmlBrowserScale+')':'var('+htmlFontVariable(m[1])+','+original+')';
       }
-      else if(!text&&geometryVars?.has(m[1])){
-       const fallback=m[2]===undefined?'':','+mapValue(m[2],options);
-       const geometry='var('+geometryShadow(m[1])+',var('+m[1]+fallback+'))';
-       if(extent){
-        const native='var('+m[1]+(m[2]===undefined?'':','+m[2])+')';
-        out+='var(--mima-author-legacy-geometry,'+geometry+') var(--mima-author-physical-geometry,'+native+')';
-       }else out+=geometry;
-      }
+      else if(m[1]==='--story-font-size'&&text)out+='var(--mima-effective-story-font-size)';
       else out+=value.slice(i,end+1); // Native var() resolution, including fallback and CSS-wide resets.
-     }else out+=name+'('+mapValue(inside,options)+')';
+     }else out+=name+'('+mapValue(inside,{text,scale,author,html})+')';
      i=end+1;continue;
     }out+=name;i=j;continue;
    }
@@ -141,118 +65,24 @@
   }return out;
  }
  function dimensions(value){return mapValue(value,{scale:!alreadyScaled(value)});}
- function geometryVariableValue(name,value,geometryVars){
-  // A shadow is the same inherited property in projected coordinates. CSS-wide
-  // declarations must participate in the same cascade, including layer rollback;
-  // var(--source) here would instead select an unprojected computed value.
-  if(cssWideVariable(value))return value;
-  const mapped=mapValue(value,{geometryVars,viewportLengths:true,scale:!alreadyScaled(value)});
-  return mapped===value?'var('+name+')':mapped;
- }
- function projectGeometryValue(name,value,geometryVars,author){
-  // Percent/container/element font units already use the target layout as
-  // their reference. All absolute lengths (including vw/vh) in a legacy
-  // expression share one scale. The physical domain selects its unit and
-  // native variable at each length reference. Images and other tokens stay
-  // shared, especially when an authored declaration embeds a large asset.
-  if(value.includes('--mima-author-legacy-geometry')||value.includes('--mima-author-extent-unit'))return value;
-  return mapValue(value,{scale:!alreadyScaled(value),viewportLengths:author,geometryVars,extent:author&&physicalExtent.test(name)});
- }
- function declarationValues(style){
-  const values=[...style].map(name=>[name,style.getPropertyValue(name),style.getPropertyPriority(name)]);
-  // A var() shorthand is pending substitution: native CSSOM enumerates its
-  // longhands with empty values, while getPropertyValue('padding') still owns
-  // the authored token stream. Query that native shorthand before projection.
-  if(values.some(([,value])=>!value.trim())){
-   const present=new Set(values.map(([name])=>name));
-   for(const match of style.cssText.matchAll(/(?:^|;)\s*([-a-z]+)\s*:/gi)){
-    const name=match[1].toLowerCase();
-    if(present.has(name)||!geometryProperties.test(name)&&!textProperties.test(name))continue;
-    const value=style.getPropertyValue(name);
-    if(value.trim()){values.push([name,value,style.getPropertyPriority(name)]);present.add(name);}
-   }
+ function projectHtmlFontVariables(style,values){
+  // A non-native engine can't scale the resolved font. Carry a second value
+  // through the same CSS cascade for text, leaving the original variable for
+  // artwork, layout and the program. URLs and non-text values need no copy.
+  for(const [name,value,priority] of values){
+   if(!name.startsWith('--')||name.startsWith('--mima-html-font-')||!value.trim())continue;
+   if(!/^(?:[-.\d+]|(?:calc|min|max|clamp|var|env)\(|(?:inherit|initial|unset|revert|revert-layer|smaller|larger|(?:xx?-|xxx-)?(?:small|large)|medium|normal)\s*$)/i.test(value.trim()))continue;
+   const projected=alreadyScaled(value)?value:mapValue(value,{text:true,author:true,html:true});
+   style.setProperty(htmlFontVariable(name),projected,priority);
   }
-  for(const row of window.MimaStoryDisplay?.pendingDeclarations?.(style)||[]){
-   if(geometryProperties.test(row.name)&&!values.some(([name,value])=>name===row.name&&value.trim()))values.push([row.name,row.value,row.priority]);
-  }
-  return values;
  }
- function projectPendingGeometry(style,geometryVars,author){
-  const pending=(window.MimaStoryDisplay?.pendingDeclarations?.(style)||[]).filter(row=>geometryProperties.test(row.name));
-  const edits=pending.map(row=>({...row,output:projectGeometryValue(row.name,row.value,geometryVars,author)})).filter(row=>row.output!==row.value);
-  if(!edits.length)return false;
-  const before=new Map([...style].map(name=>[name,{value:style.getPropertyValue(name),priority:style.getPropertyPriority(name)}])),touched=new Set();
-  for(const row of edits){style.setProperty(row.name,row.output,row.priority);for(const name of row.properties)touched.add(name);}
-  // Native serialization hides pending shorthand tokens after one longhand is
-  // overridden. Restore those tokens, then replay only the live native edits;
-  // absent longhands stay absent and can expose an earlier authored rule.
-  for(const name of touched){const saved=before.get(name);
-   if(!saved)style.removeProperty(name);
-   else if(saved.value)style.setProperty(name,saved.value,saved.priority);
-  }
-  return true;
- }
- function cssWideVariable(value){
-  const keyword=value.replace(/\/\*[\s\S]*?\*\//g,'').trim();
-  return /^(?:inherit|initial|unset|revert|revert-layer)$/i.test(window.MimaStoryDisplay?.unescapeCss?.(keyword)||keyword);
- }
- function writeShadow(style,name,value,priority){
-  if(style.getPropertyValue(name)===value&&style.getPropertyPriority(name)===priority)return false;
-  style.setProperty(name,value,priority);return true;
- }
- function writeFontVariables(style,name,value,priority){
-  const keep=cssWideVariable(value)||alreadyScaled(value),original='var('+name+')';
-  let changed=false;
-  for(const html of [false,true]){
-   const shadow=(html?htmlFontVariable:chromeFontVariable)(name);
-   const projectedValue=keep?value:mapValue(value,{text:true,chrome:!html,html});
-   // Non-length local definitions must participate in the same cascade as
-   // inherited lengths, including invalid values and CSS-wide resets.
-   changed=writeShadow(style,shadow,!keep&&projectedValue===value?original:projectedValue,priority)||changed;
-  }
-  return changed;
- }
- function authorTextValue(value){
-  // Literal lengths share an inherited scale at their point of use. Only a
-  // variable reference needs the context-specific shadow values, since CSS
-  // resolves each custom property in the scope where it is defined.
-  if(!/\bvar\(/i.test(value))return mapValue(value,{text:true,authorText:true});
-  const chrome=mapValue(value,{text:true,chrome:true});
-  const html=nativeTextSizing?value:mapValue(value,{text:true,html:true});
-  if(chrome===value&&html===value)return value;
-  return 'var(--mima-use-program-author-text,'+chrome+') var(--mima-use-html-author-text,'+html+') var(--mima-use-native-author-text,'+value+')';
- }
- function projectStyle(style,kind='author',geometryVars=null,fontVars=fontVarsUsed){
+ function projectStyle(style,kind='author'){
   const author=kind==='author',allLengths=author||kind==='atelier';
-  let previous=projectedDeclarations.get(style);
-  if(!previous){previous=new Map();projectedDeclarations.set(style,previous);}
-  let changed=allLengths&&projectPendingGeometry(style,geometryVars,author);
-  const values=declarationValues(style).filter(([name])=>!generatedVariable(name));
-  const present=new Set(values.map(([name])=>name));
-  for(const name of previous.keys())if(!present.has(name)){
-   previous.delete(name);changed=true;
-   if(geometryVars?.has(name))style.removeProperty(geometryShadow(name));
-   if(author&&name.startsWith('--')){style.removeProperty(htmlFontVariable(name));style.removeProperty(chromeFontVariable(name));}
-  }
+  const values=[...style].map(name=>[name,style.getPropertyValue(name),style.getPropertyPriority(name)]);
+  if(author&&!nativeTextSizing)projectHtmlFontVariables(style,values);
   if(!style.getPropertyValue('font-size')&&style.getPropertyValue('font'))values.push(['font',style.getPropertyValue('font'),style.getPropertyPriority('font')]);
   for(const [name,value,priority] of values){
-   const earlier=previous.get(name);
-   const geometryShadowMissing=geometryVars?.has(name)&&!style.getPropertyValue(geometryShadow(name));
-   const fontShadowMissing=author&&fontVars.has(name)&&!style.getPropertyValue(chromeFontVariable(name));
-   if(earlier?.output===value&&earlier.priority===priority&&!geometryShadowMissing&&!fontShadowMissing)continue;
-   if(earlier&&earlier.output!==value){window.MimaStoryDisplay?.invalidatePaintRule?.(style);changed=true;}
-   if(name.startsWith('--')){
-    if(!earlier||earlier.output!==value||earlier.priority!==priority)changed=true;
-    previous.set(name,{output:value,priority});
-    if(author&&fontVars.has(name))changed=writeFontVariables(style,name,value,priority)||changed;
-    if(geometryVars?.has(name)){
-     // Values without a dimension can continue to follow native dynamic var()
-     // resolution, avoiding a second copy of large image data declarations.
-     changed=writeShadow(style,geometryShadow(name),geometryVariableValue(name,value,geometryVars),priority)||changed;
-    }
-    continue;
-   }
-   if(!value.trim())continue;
+   if(!value.trim()||name.startsWith('--'))continue; // Never mutate the author variable cascade.
    if(name==='text-size-adjust'||name==='-webkit-text-size-adjust'){
     if(author&&!value.includes('--mima-normalized-text-adjust')){
      // The program keeps its own adjustment. HTML composes an author's local
@@ -270,125 +100,29 @@
    if(/var\(\s*--mima-(?:effective-story-font-size|browser-text-factor|rem-text-correction|font-unit|author-font-unit|density-text-unit|input-unit|use-program-author-text)/.test(value))continue;
    let next=value;
    if(text){
-    if(author){if(!alreadyScaled(value))next=authorTextValue(value);}
-    else{
-     next=value.replace(/var\(\s*--mima-component-unit(?:\s*,[^)]*)?\)/g,'var(--mima-font-unit,1)');
-     next=mapValue(next,{text:true,scale:!alreadyScaled(next)&&!next.includes('--mima-font-unit')});
+    // Restore compact program text. Author sizes are not chrome coordinates.
+    // Relative em/% continue to inherit once; preserve the native variable cascade.
+    if(!author)next=next.replace(/var\(\s*--mima-component-unit(?:\s*,[^)]*)?\)/g,'var(--mima-font-unit,1)');
+    if(!nativeTextSizing||!author)next=mapValue(next,{text:true,author,scale:!alreadyScaled(next)&&!next.includes('--mima-font-unit')});
+    if(author&&!nativeTextSizing&&!alreadyScaled(value)){
+     const html=mapValue(value,{text:true,author:true,html:true});
+     if(html!==next)next='var(--mima-use-program-author-text,'+next+') var(--mima-use-html-author-text,'+html+')';
     }
-   }else next=projectGeometryValue(name,value,geometryVars,author);
+   }else next=mapValue(value,{scale:!alreadyScaled(value)});
    if(next!==value)style.setProperty(name,next,priority);
-   const serialized=style.getPropertyValue(name);
-   // A partially overridden shorthand has no native serialized value. Its
-   // validated pending source remains the declaration to compare next time;
-   // comparing it with an empty string would invalidate an unchanged sheet.
-   const pending=!serialized&&window.MimaStoryDisplay?.pendingDeclarations?.(style).find(row=>row.name===name);
-   previous.set(name,{output:pending?pending.value:serialized,priority:pending?pending.priority:style.getPropertyPriority(name)});
-   changed ||= next!==value;
   }
-  return changed;
  }
- // CSSOM insert/delete never mutates the <style> text. A compact tree of
- // rule identities also detects replacements that preserve every list length.
- // Media values are projected by ThemeEngine on each day/night switch; only
- // actual structure and selector changes require the declaration walk here.
- function childRules(rule){
-  try{return rule.type===3?rule.styleSheet?.cssRules||null:rule.cssRules||null;}
-  catch(error){if(error.name==='SecurityError')return null;throw error;}
- }
- const ruleHeader=rule=>rule.selectorText??rule.media?.mediaText??rule.conditionText??rule.keyText??'';
- function ruleTree(rules,nodes){return [...rules].map(rule=>{const children=childRules(rule);
-  const entry={rule,header:ruleHeader(rule),style:rule.style?.cssText??null,pendingRevision:rule.style?window.MimaStoryDisplay?.pendingRevision?.(rule.style)||0:0,children:children?ruleTree(children,nodes):null};
-  nodes.set(rule,entry);return entry;});}
- function sameRuleTree(rules,tree,checkDeclarations=false){
-  if(!tree||rules.length!==tree.length)return false;
-  for(let i=0;i<rules.length;i++){
-   const rule=rules[i],entry=tree[i];
-   if(rule!==entry.rule||ruleHeader(rule)!==entry.header)return false;
-   if(checkDeclarations&&(rule.style?.cssText??null)!==entry.style)return false;
-   if(checkDeclarations&&rule.style&&(window.MimaStoryDisplay?.pendingRevision?.(rule.style)||0)!==entry.pendingRevision)return false;
-   const children=childRules(rule);
-   if(children?!sameRuleTree(children,entry.children,checkDeclarations):entry.children!==null)return false;
-  }
-  return true;
- }
- function projectSheet(sheet,kind='author',inheritedVars=null,forceChanged=false,inheritedFontVars=null){
-  if(!sheet)return false;
+ function projectSheet(sheet,kind='author'){
+  if(!sheet||projected.has(sheet))return false;
   let rules;try{rules=sheet.cssRules;}catch(error){if(error.name==='SecurityError')return false;throw error;}
-  let state=projected.get(sheet);
-  if(!state){state={kind,seen:new WeakSet(),headers:new WeakMap(),revision:0,tree:null};projected.set(sheet,state);}
-  let changed=forceChanged||!sameRuleTree(rules,state.tree,true);
-  if(!changed&&state.kind===kind&&[...(inheritedVars||[])].every(name=>state.variables.has(name))&&
-     [...(inheritedFontVars||[])].every(name=>state.fontVariables.has(name)))return false;
-  state.kind=kind;
-  const geometryVars=new Set(inheritedVars||[]),fontVars=new Set(inheritedFontVars||[]),definitions=new Map();
-  function collect(list){for(const rule of list){
-   if(rule.style){for(const [name,value] of declarationValues(rule.style)){
-    if(!/var\(/i.test(value))continue;
-    if(name.startsWith('--')&&!generatedVariable(name)){
-     if(!definitions.has(name))definitions.set(name,new Set());
-     for(const ref of variableReferences(value))definitions.get(name).add(ref);
-    }else if(geometryProperties.test(name)){
-     for(const ref of variableReferences(value))if(geometryVariable(ref))geometryVars.add(ref);
-    }else if(kind==='author'&&textProperties.test(name)){
-     for(const ref of variableReferences(value))if(fontVariable(ref))fontVars.add(ref);
-    }
-   }}
-   if(rule.type===3&&rule.styleSheet)try{collect(rule.styleSheet.cssRules);}catch(error){if(error.name!=='SecurityError')throw error;}
-   if(rule.cssRules)collect(rule.cssRules);
-  }}collect(rules);
-  for(const name of geometryVars)for(const ref of definitions.get(name)||[])if(geometryVariable(ref))geometryVars.add(ref);
-  for(const name of fontVars)for(const ref of definitions.get(name)||[])if(fontVariable(ref))fontVars.add(ref);
-  state.variables=geometryVars;state.fontVariables=fontVars;
-  if(kind==='author'){
-   const count=geometryVarsUsed.size+fontVarsUsed.size;
-   for(const name of geometryVars)geometryVarsUsed.add(name);
-   for(const name of fontVars)fontVarsUsed.add(name);
-   if(geometryVarsUsed.size+fontVarsUsed.size!==count)seedInlineVariables();
-  }
+  projected.set(sheet,kind);
   function walk(list){for(const rule of list){
-   if(rule.type===3){if(rule.styleSheet)changed=projectSheet(rule.styleSheet,kind,geometryVars,false,fontVars)||changed;continue;}
-   if(!state.seen.has(rule)){state.seen.add(rule);changed=true;}
-   const header=ruleHeader(rule);
-   if(state.headers.get(rule)!==header){state.headers.set(rule,header);changed=true;}
-   if(rule.style&&(rule.type===1||rule.type===8||rule.constructor?.name==='CSSNestedDeclarations'))changed=projectStyle(rule.style,kind,kind==='author'?geometryVars:null,fontVars)||changed;
+   if(rule.type===3){if(rule.styleSheet)projectSheet(rule.styleSheet,kind);continue;}
+   if(rule.style&&(rule.type===1||rule.type===8||rule.constructor?.name==='CSSNestedDeclarations'))projectStyle(rule.style,kind);
    if(rule.cssRules)walk(rule.cssRules);
-  }}walk(rules);
-  state.nodes=new WeakMap();state.tree=ruleTree(rules,state.nodes);
-  if(changed){state.revision++;window.MimaThemeCanvas?.authorSheetChanged?.(sheet);window.MimaHistoryStyleChanged?.(sheet);for(const el of [root,doc.body,doc.querySelector('.app-shell')])syncInlineVariables(el);}
-  return changed;
+  }}walk(rules);return true;
  }
- function projectTag(tag,{mediaOnly=false}={}){
-  const sheet=tag?.sheet;if(!sheet)return false;
-  const author=tag.matches(themeTags);
-  const state=projected.get(sheet),structureChanged=!!state&&!sameRuleTree(sheet.cssRules,state.tree);
-  const declarationsChanged=mediaOnly&&state&&!structureChanged&&!sameRuleTree(sheet.cssRules,state.tree,true);
-  if(author){
-   if(!tag.hasAttribute('data-mima-display-sheet'))window.MimaStoryDisplay?.indexPaintSheet(sheet);
-   window.MimaThemeEngine?.projectAuthorStyle(tag,{scanNew:structureChanged});
-  }
-  if(mediaOnly&&state&&!structureChanged&&!declarationsChanged)return false;
-  const previousVars=geometryVarsUsed.size+fontVarsUsed.size;
-  const changed=projectSheet(sheet,author?'author':'program',author?geometryVarsUsed:null,structureChanged||declarationsChanged,author?fontVarsUsed:null);
-  if(changed&&author&&!tag.hasAttribute('data-mima-display-sheet'))window.MimaUiIcons?.appearanceChanged();
-  if(author&&geometryVarsUsed.size+fontVarsUsed.size!==previousVars){
-   // A story stylesheet can consume a variable defined by the global skin.
-   // Project its definition at this source boundary, including the original
-   // cascade and importance, instead of falling back to an unscaled value.
-   for(const other of doc.head.querySelectorAll(themeTags))if(other!==tag&&other.sheet)projectSheet(other.sheet,'author',geometryVarsUsed,false,fontVarsUsed);
-  }
-  return changed;
- }
- function projectAuthorMedia(){
-  for(const tag of doc.head.querySelectorAll(themeTags))projectTag(tag,{mediaOnly:true});
- }
- function acceptAuthorMedia(rule){
-  // Imported rules are also represented in their owner's tree. A mode-only
-  // projection must acknowledge that write in every live ancestor snapshot.
-  for(let sheet=rule?.parentStyleSheet;sheet;sheet=sheet.ownerRule?.parentStyleSheet){
-   const state=projected.get(sheet),entry=state?.nodes?.get(rule);
-   if(entry){entry.header=ruleHeader(rule);state.headers.set(rule,entry.header);}
-  }
- }
+ function projectTag(tag){if(!tag?.sheet)return false;return projectSheet(tag.sheet,tag.matches(themeTags)?'author':'program');}
  function install(){for(const node of doc.head.querySelectorAll('link[rel="stylesheet"],'+themeTags))projectTag(node);}
  // A neutral rem probe measures the actual root length before inherited
  // text-size-adjust. The root's percentage and the rem contribution are
@@ -412,7 +146,7 @@
   return {adjust,rootFont:style.fontSize,neutralRem,neutralMedium,textFactor,remCorrection,nativeTextSizing};
  }
  function setVar(name,value,node=root){value=String(value);if(node.style.getPropertyValue(name)!==value)node.style.setProperty(name,value);}
- let lastText=null,rootFontOverride=null,rootObserver=null,appliedRootText=[],presentationTextPending=false;
+ let lastText=null,rootFontOverride=null,rootObserver=null;
  function restoreRawRoot(){
   if(!rootFontOverride)return;
   const current=root.style.getPropertyValue('font-size'),priority=root.style.getPropertyPriority('font-size');
@@ -454,39 +188,22 @@
   const next=String(base)+'px';root.style.setProperty('font-size',next,'important');
   rootFontOverride={value,priority,applied:root.style.getPropertyValue('font-size')};return true;
  }
- function apply(sampleText=false,resizeComposer=true){
-  const pendingRootEdits=rootObserver?.takeRecords();
-  if(sampleText||presentationTextPending||!lastText||pendingRootEdits&&rootTextChanged(pendingRootEdits)){
-   presentationTextPending=false;
-   restoreRawRoot();
-   lastText=readText();
-   // Only changes to the browser or authored root font need a fresh probe.
-   // Moving the app slider does not change the root's text reference.
-   lastText.rootRemNormalized=normalizeNativeRem(lastText);
-   lastText.normalizedRem=lastText.rootRemNormalized?parseFloat(getComputedStyle(rem).fontSize):lastText.neutralRem;
-   appliedRootText=rootTextSignature();
-  }
-  const typography=density/DISPLAY_DEFAULT_DENSITY,scale=compactBaseline*typography;
+ function apply(){
+  restoreRawRoot();lastText=readText();const typography=density/DISPLAY_DEFAULT_DENSITY,scale=compactBaseline*typography;
+  const normalized=normalizeNativeRem(lastText);
+  // Root normalization is browser-only, never dependent on the app slider.
+  // The independent neutral probe always reads the original cascade above.
+  lastText.normalizedRem=parseFloat(getComputedStyle(rem).fontSize);
+  lastText.rootRemNormalized=normalized;
   const nativeFactor=nativeTextSizing?typography*textFactor:1;
   lastText.nativeFactor=nativeFactor;
-  if(root.dataset.mimaDisplayDensity!==String(density))root.dataset.mimaDisplayDensity=String(density);
-  if(root.dataset.mimaDensityCoordinates!=='components')root.dataset.mimaDensityCoordinates='components';
-  const authorActive=[...doc.head.querySelectorAll('#mima-global-css-style,#mima-custom-css-style,#mima-atelier-runtime-style')].some(tag=>
-   !tag.disabled&&!tag.sheet?.disabled&&(!tag.media||matchMedia(tag.media).matches)&&(tag.sheet?tag.sheet.cssRules.length:tag.textContent.trim()))?'1':'0';
-  if(root.dataset.mimaAuthorThemeActive!==authorActive)root.dataset.mimaAuthorThemeActive=authorActive;
+  root.dataset.mimaDensityCoordinates='components';
+  root.dataset.mimaAuthorThemeActive=[...doc.querySelectorAll('#mima-global-css-style,#mima-custom-css-style,#mima-atelier-runtime-style')].some(tag=>tag.textContent.trim()&&!tag.disabled&&!tag.sheet?.disabled&&(!tag.media||matchMedia(tag.media).matches))?'1':'0';
   setVar('--mima-ui-scale',1);setVar('--mima-density-factor',scale);setVar('--mima-component-unit',scale);setVar('--mima-legacy-coordinate-scale',scale);
   setVar('--mima-density-text-unit',compactBaseline*(nativeTextSizing?1:typography));setVar('--mima-browser-text-global',nativeTextSizing?1:textFactor);
   setVar('--mima-font-unit',1);setVar('--mima-browser-text-factor',1);setVar('--mima-rem-text-correction',1);
   setVar('--mima-font-unit',compactBaseline*(nativeTextSizing?1:typography),doc.body);
-  setVar('--mima-app-author-font-unit',compactBaseline*(nativeTextSizing?1:typography));
-  setVar('--mima-author-browser-text-factor',nativeTextSizing?1:textFactor);
-  setVar('--mima-author-rem-text-correction',nativeTextSizing?1:remCorrection);
-  // Neutral root typography remains available to the browser text probe.
-  setVar('--mima-use-program-author-text',' ');
-  setVar('--mima-use-html-author-text',' ');
-  setVar('--mima-use-native-author-text','initial');
-  setVar('--mima-use-program-author-text','initial',doc.body);
-  setVar('--mima-use-native-author-text',' ',doc.body);
+  setVar('--mima-app-author-font-unit',nativeTextSizing?1:typography,doc.body);
   setVar('--mima-author-font-unit','var(--mima-app-author-font-unit)',doc.body);
   setVar('--mima-browser-text-factor',nativeTextSizing?1:textFactor,doc.body);
   setVar('--mima-rem-text-correction',nativeTextSizing?1:remCorrection,doc.body);
@@ -506,79 +223,24 @@
   // Discard only this synchronous commit's own root style mutations. Otherwise
   // a reversible root probe could schedule itself indefinitely.
   rootObserver?.takeRecords();
-  const key=JSON.stringify([density,textFactor,remCorrection,lastText.rootRemNormalized,lastText.normalizedRem]);
-  if(key!==lastApplied){
-   lastApplied=key;
-   if(resizeComposer){
-    if(window.scheduleComposerResize)window.scheduleComposerResize();
-    else requestAnimationFrame(()=>window.autoResizeInput?.());
-   }
-   doc.dispatchEvent(new CustomEvent('mima-density-change'));
-  }
+  const key=JSON.stringify([density,textFactor,remCorrection,normalized,lastText.normalizedRem]);if(key!==lastApplied){lastApplied=key;requestAnimationFrame(()=>window.autoResizeInput?.());doc.dispatchEvent(new CustomEvent('mima-density-change'));}
  }
- let scheduled=false;function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;apply(true);});}
+ let scheduled=false;function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;apply();});}
  function inlineFont(el){if(el.nodeType!==1||el.closest('.tavern-story-content,[data-mima-display-boundary],.novel-reading-body,.novel-prose-view,.novel-draft-prose'))return;const value=el.style.fontSize;if(!value||inlineFonts.get(el)===value)return;const next=mapValue(value,{text:true,scale:!alreadyScaled(value)&&!value.includes('--mima-font-unit')});if(next!==value)el.style.setProperty('font-size',next,el.style.getPropertyPriority('font-size'));inlineFonts.set(el,el.style.fontSize);}
  function adapt(node){if(!node)return;inlineFont(node);for(const el of node.querySelectorAll('[style*="font-size"]'))inlineFont(el);}
  const panels=['settings-content','assistant-studio-root','novel-studio-root','compat-lab'];
  for(const id of panels){const panel=doc.getElementById(id);if(!panel)continue;adapt(panel);new MutationObserver(records=>{for(const record of records){if(record.type==='attributes')inlineFont(record.target);else for(const node of record.addedNodes)if(node.nodeType===1&&!node.matches('.tavern-story-content,[data-mima-display-boundary]')&&!node.closest('.tavern-story-content,[data-mima-display-boundary]'))adapt(node);}}).observe(panel,{childList:true,subtree:true,attributes:true,attributeFilter:['style']});}
  function rebaseUrls(css,base){return css.replace(/url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)]*))\s*\)/gi,(whole,a,b,c)=>{const raw=(a??b??c??'').trim();if(/^(?:data:|blob:|#)/i.test(raw))return whole;try{const plain=raw.replace(/\\([\da-f]{1,6})\s?|\\(.)/gi,(_,hex,literal)=>hex?String.fromCodePoint(parseInt(hex,16)):literal);return 'url("'+new URL(plain,base).href.replace(/"/g,'%22')+'")';}catch(_){return whole;}});}
- function sheetText(sheet,base,recordRemoval,topLevel=true){
-  const parts=[];
-  for(const rule of sheet.cssRules){
-   if(rule.type!==3){
-    parts.push(rebaseUrls(window.MimaThemeCanvas?.serializeRule?.(rule,recordRemoval)||rule.cssText,base));
-    continue;
-   }
-   let css=null;
-   try{if(rule.styleSheet)css=sheetText(rule.styleSheet,rule.href,recordRemoval,false);}
-   catch(error){if(error.name!=='SecurityError')throw error;}
-   if(css===null){
-    // Keep an unreadable import native. Its parent still has live CSSOM
-    // conditions and edits. Imports cannot be inlined inside a group.
-    if(!topLevel)return null;
-    parts.push(rebaseUrls(rule.cssText,base));continue;
-   }
-   if(rule.media?.mediaText)css='@media '+rule.media.mediaText+'{'+css+'}';
-   if(rule.supportsText)css='@supports ('+rule.supportsText+'){'+css+'}';
-   if(rule.layerName!==undefined&&rule.layerName!==null)css='@layer '+rule.layerName+'{'+css+'}';
-   parts.push(css);
-  }
-  return parts.join('\n');
- }
- function appendStyleSnapshot(head,node){
-  const tag=head.ownerDocument.createElement('style'),removed=[];let marker;
-  tag.dataset.mimaStyleSnapshot=node.getAttribute('href')||node.id||'inline';if(node.media)tag.media=node.media;
-  const recordRemoval=head.isConnected?names=>{
-   marker??='--mima-snapshot-'+(crypto.randomUUID?.()||Math.random().toString(36).slice(2));
-   return marker+':'+(removed.push(names)-1)+';';
-  }:null;
-  tag.textContent=sheetText(node.sheet,node.sheet.href||document.baseURI,recordRemoval);head.append(tag);
-  if(!marker)return;
-  // Reapply native declaration removals after parsing the recovered shorthand.
-  // A later declaration with an initial value cannot expose the older cascade.
-  function replay(rules){for(const rule of rules){
-   const edit=rule.style?.getPropertyValue(marker).trim();
-   if(edit){for(const name of removed[Number(edit)])rule.style.removeProperty(name);rule.style.removeProperty(marker);}
-   if(rule.cssRules)replay(rule.cssRules);
-  }}
-  replay(tag.sheet.cssRules);
- }
+ function sheetText(sheet,base){return [...sheet.cssRules].map(rule=>{if(rule.type===3&&rule.styleSheet){let css=sheetText(rule.styleSheet,rule.href);if(rule.media?.mediaText)css='@media '+rule.media.mediaText+'{'+css+'}';if(rule.supportsText)css='@supports ('+rule.supportsText+'){'+css+'}';if(rule.layerName!==undefined&&rule.layerName!==null)css='@layer '+rule.layerName+'{'+css+'}';return css;}return rebaseUrls(window.MimaThemeCanvas?.serializeRule?.(rule)||rule.cssText,base);}).join('\n');}
  function snapshotHead(head){
   for(const node of document.head.querySelectorAll('link[rel="stylesheet"],style:not([data-mima-display-sheet]):not([data-mima-display-guard])')){
    if(node.disabled||node.sheet?.disabled)continue;
-   if(node.sheet)try{appendStyleSnapshot(head,node);continue;}catch(error){if(error.name!=='SecurityError')throw error;}
+   if(node.sheet)try{const tag=head.ownerDocument.createElement('style');tag.dataset.mimaStyleSnapshot=node.getAttribute('href')||node.id||'inline';if(node.media)tag.media=node.media;tag.textContent=sheetText(node.sheet,node.sheet.href||document.baseURI);head.append(tag);continue;}catch(error){if(error.name!=='SecurityError')throw error;}
    head.append(head.ownerDocument.importNode(node,true));
   }
  }
  function effectiveZoom(el){if(Number(el?.currentCSSZoom)>0)return Number(el.currentCSSZoom);let zoom=1;for(let node=el;node;node=node.parentElement)zoom*=parseFloat(getComputedStyle(node).zoom)||1;return zoom;}
- window.MimaUiDensity={adapt,set(value,{resizeComposer=true}={}){
-  // The app's explicit density presentation already owns the transaction
-  // (resizeComposer:false). An ordinary set only joins a pending colour
-  // commit, leaving startup, isolated density edits and the math unchanged.
-  if(resizeComposer&&window.MimaThemeCanvas?.joinPendingColorDensity?.(
-   ()=>{density=value;apply(false,false);},()=>window.prepareComposerResize?.(),value!==density))return;
-  density=value;apply(false,resizeComposer);
- },install,dimensions,snapshotHead,effectiveZoom,projectStyle,projectSheet,projectTag,projectAuthorMedia,acceptAuthorMedia,sheetRevision:sheet=>projected.get(sheet)?.revision||0,diagnostics:()=>({...lastText,density,scale:compactBaseline*density/DISPLAY_DEFAULT_DENSITY,typography:density/DISPLAY_DEFAULT_DENSITY,compactBaseline})};
+ window.MimaUiDensity={adapt,set(value){density=value;apply();},install,dimensions,snapshotHead,effectiveZoom,projectStyle,projectSheet,projectTag,diagnostics:()=>({...lastText,density,scale:compactBaseline*density/DISPLAY_DEFAULT_DENSITY,typography:density/DISPLAY_DEFAULT_DENSITY,compactBaseline})};
  // The application owns these physical anchors, not the author's density.
  // Inline importance also protects against a legacy unlayered !important rule.
  const physicalSelector='html,body,body>.app-shell,body>.modal,body>#compat-lab,body>.session-drawer,body>#drawer-scrim';
@@ -588,68 +250,12 @@
  function protectPhysical(){for(const el of doc.querySelectorAll(physicalSelector))protectAnchor(el);}
  protectPhysical();
  new MutationObserver(protectPhysical).observe(doc.body,{childList:true});
- const inlineVariableObserver=new MutationObserver(records=>{
-  if(!geometryVarsUsed.size&&!fontVarsUsed.size)return;
-  const visited=new Set();
-  const consider=node=>{
-   if(node?.nodeType!==1||visited.has(node))return;
-   visited.add(node);
-   if(inlineVars.has(node)||node.getAttribute('style')?.includes('--'))syncInlineVariables(node);
-  };
-  for(const record of records){
-   if(record.type==='attributes')consider(record.target);
-   else for(const node of record.addedNodes){
-    consider(node);
-    for(const child of node.querySelectorAll?.('[style*="--"]')||[])consider(child);
-   }
-  }
- });
- inlineVariableObserver.observe(root,{attributes:true,attributeFilter:['style']});
- if(doc.body)inlineVariableObserver.observe(doc.body,{attributes:true,childList:true,subtree:true,attributeFilter:['style']});
  install();
- if(doc.head)new MutationObserver(records=>{let changed=false;const tags=new Set();for(const record of records){const target=record.target.nodeType===1?record.target:record.target.parentElement;if(target?.matches(themeTags)){tags.add(target);if(!target.matches('style[data-mima-display-sheet]'))changed=true;}for(const node of [...record.addedNodes||[],...record.removedNodes||[]])if(node.nodeType===1){if(node.matches(themeTags)){if(node.isConnected)tags.add(node);if(!node.matches('style[data-mima-display-sheet]'))changed=true;}else if(node.matches('link[rel=stylesheet]')&&node.isConnected){projectTag(node);node.addEventListener('load',()=>{projectTag(node);schedule();},{once:true});}else if(node.matches('style:not(#mima-theme-canvas-source,[data-mima-display-guard])'))changed=true;}}for(const tag of tags)projectTag(tag);if(changed)schedule();}).observe(doc.head,{childList:true,characterData:true,attributes:true,attributeFilter:['disabled','media'],subtree:true});
+ if(doc.head)new MutationObserver(records=>{let changed=false;const tags=new Set();for(const record of records){const target=record.target.nodeType===1?record.target:record.target.parentElement;if(target?.matches(themeTags)){tags.add(target);if(!target.matches('style[data-mima-display-sheet]'))changed=true;}for(const node of [...record.addedNodes||[],...record.removedNodes||[]])if(node.nodeType===1){if(node.matches(themeTags)){if(node.isConnected)tags.add(node);if(!node.matches('style[data-mima-display-sheet]'))changed=true;}else if(node.matches('link[rel=stylesheet]')&&node.isConnected){projectTag(node);node.addEventListener('load',()=>{projectTag(node);schedule();},{once:true});}else if(node.matches('style:not([data-mima-display-guard])'))changed=true;}}for(const tag of tags)projectTag(tag);if(changed)schedule();}).observe(doc.head,{childList:true,characterData:true,attributes:true,attributeFilter:['disabled','media'],subtree:true});
  // A keyboard/viewport commit changes root geometry variables repeatedly.
  // Do not remove/reapply the root font or remeasure on those unrelated writes.
- function rootTextSignature(){
-  const style=root.style;
-  return [...style].filter(name=>name==='font-size'||name==='font'||name==='text-size-adjust'||name==='-webkit-text-size-adjust'||
-    name.startsWith('--')&&!/^--(?:mima-|phone-visible-)/.test(name)).sort()
-    .flatMap(name=>[name,style.getPropertyValue(name),style.getPropertyPriority(name)]);
- }
- function rootTextChanged(records){
-  if(records.some(r=>r.attributeName!=='style'))return true;
-  if(!records.length)return false;
-  const next=rootTextSignature();
-  return next.length!==appliedRootText.length||next.some((value,index)=>value!==appliedRootText[index]);
- }
- // A queued appearance can change both density and the root's authored
- // font. Let the paint transaction sample that final cascade once.
- function syncRootText({resizeComposer=true}={}){
-  const records=rootObserver?.takeRecords();
-  if(presentationTextPending||records?.length&&rootTextChanged(records))apply(true,resizeComposer);
- }
- window.MimaUiDensity.syncRootText=syncRootText;
- window.MimaUiDensity.hasRootTextWork=()=>presentationTextPending;
- function settingsGuardOnly(records){
-  const changes=records.filter(r=>r.attributeName!=='style');
-  if(!changes.length||changes.some(r=>r.attributeName!=='class'))return false;
-  const before=new Set(String(changes[0].oldValue||'').split(/\s+/).filter(Boolean));
-  const after=new Set(root.classList);
-  const changed=[...new Set([...before,...after])].filter(name=>before.has(name)!==after.has(name));
-  if(changed.some(name=>name!=='mima-settings-paint-guard'))return false;
-  const next=rootTextSignature();
-  return next.length===appliedRootText.length&&next.every((value,i)=>value===appliedRootText[i]);
- }
- rootObserver=new MutationObserver(records=>{
-  if(!rootTextChanged(records))return;
-  // The guard changes while a settings modal is being assembled. Sample the
-  // completed cascade in the existing paint transaction, not in the middle
-  // of the panel's DOM mutations. No typography dependency is skipped.
-  if(settingsGuardOnly(records)&&window.MimaThemeCanvas?.requestSync){
-   presentationTextPending=true;window.MimaThemeCanvas.requestSync();
-  }else schedule();
- });
- rootObserver.observe(root,{attributes:true,attributeOldValue:true,attributeFilter:['style','class','data-theme','data-mima-theme','data-mima-effective-mode']});
+ function rootTextSignature(css){const scratch=doc.createElement('i').style;scratch.cssText=css||'';return [...scratch].filter(name=>name==='font-size'||name==='font'||name==='text-size-adjust'||name==='-webkit-text-size-adjust'||name.startsWith('--')&&!/^--(?:mima-|phone-visible-)/.test(name)).sort().map(name=>name+':'+scratch.getPropertyValue(name)+':'+scratch.getPropertyPriority(name)).join(';');}
+ rootObserver=new MutationObserver(records=>{if(records.some(r=>r.attributeName!=='style'||rootTextSignature(r.oldValue)!==rootTextSignature(root.getAttribute('style'))))schedule();});rootObserver.observe(root,{attributes:true,attributeOldValue:true,attributeFilter:['style','class','data-theme','data-mima-theme','data-mima-effective-mode']});
  if(window.ResizeObserver){const observer=new ResizeObserver(schedule);observer.observe(rem);observer.observe(medium);}
  window.addEventListener('resize',schedule,{passive:true});window.addEventListener('pageshow',schedule);doc.addEventListener('visibilitychange',()=>{if(!doc.hidden)schedule();});
  apply();

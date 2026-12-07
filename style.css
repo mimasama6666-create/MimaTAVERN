@@ -3,21 +3,6 @@
    deliberately not targeted; the user retains that authored design capability. */
 @layer mima-physical-viewport {
  html,body,body>.app-shell,body>.modal,body>#compat-lab,body>.session-drawer,body>#drawer-scrim{zoom:1!important}
- /* Layout extents and paint on the physical hosts use the layout viewport.
-    Their contents, including author ornaments on the shell, use component
-    coordinates. Percentages and safe-area values are still native CSS. */
- :where(body > *, body > .app-shell > *, body > .modal > *, body > #compat-lab > *, body > .session-drawer > *, body > .app-shell)::before,
- :where(body > *, body > .app-shell > *, body > .modal > *, body > #compat-lab > *, body > .session-drawer > *, body > .app-shell)::after,
- :where(body > *, body > .app-shell > *, body > .modal > *, body > #compat-lab > *, body > .session-drawer > *) {
-   --mima-author-legacy-geometry: initial;
-   --mima-author-physical-geometry: ;
-   --mima-author-extent-unit:var(--mima-component-unit);
- }
- :where(html, body, body > .app-shell, body > .modal, body > #compat-lab, body > .session-drawer, body > #drawer-scrim, #mima-keyboard-theme-underlay) {
-   --mima-author-legacy-geometry: ;
-   --mima-author-physical-geometry: initial;
-   --mima-author-extent-unit:1;
- }
 }
 @layer mima-builtins {
 :root {
@@ -296,14 +281,6 @@ body::before{
 .typography-control-head .form-label{margin:0}
 .typography-control-row{display:grid;grid-template-columns: minmax(0px, 1fr) calc(78px * var(--mima-component-unit)) auto;row-gap: calc(8px * var(--mima-component-unit)); column-gap: calc(8px * var(--mima-component-unit));align-items:center;margin-top: calc(7px * var(--mima-component-unit))}
 .typography-range{width:100%;accent-color:#777c83}
-.mima-density-heading,.mima-density-endpoints{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.mima-density-heading h3{margin:0}
-.mima-density-heading output,.mima-density-endpoints{font-variant-numeric:tabular-nums}
-.mima-density-slider{display:block;width:100%;min-height:36px;margin:0;accent-color:var(--accent-strong,var(--accent));touch-action:pan-y;cursor:pointer}
-.mima-density-slider:focus-visible{outline:2px solid var(--accent-strong,var(--accent));outline-offset:2px}
-.mima-density-endpoints{font-size:.86em;color:var(--muted)}
-.mima-density-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.mima-density-actions button[aria-pressed="true"]{box-shadow:inset 0 0 0 1px currentColor}
 .typography-number{padding-top: calc(7px * var(--mima-component-unit)); padding-right: calc(8px * var(--mima-component-unit)); padding-bottom: calc(7px * var(--mima-component-unit)); padding-left: calc(8px * var(--mima-component-unit));text-align:center;min-width:0}
 .typography-unit{font-size: calc(0.7rem * var(--mima-component-unit));color:var(--muted);min-width: calc(20px * var(--mima-component-unit))}
 .typography-indent-hint{display:flex;align-items:center;justify-content:space-between;row-gap: calc(10px * var(--mima-component-unit)); column-gap: calc(10px * var(--mima-component-unit));flex-wrap:wrap;margin-top: calc(10px * var(--mima-component-unit));padding-top: calc(9px * var(--mima-component-unit)); padding-right: calc(11px * var(--mima-component-unit)); padding-bottom: calc(9px * var(--mima-component-unit)); padding-left: calc(11px * var(--mima-component-unit));border-top-left-radius: calc(13px * var(--mima-component-unit)); border-top-right-radius: calc(13px * var(--mima-component-unit)); border-bottom-right-radius: calc(13px * var(--mima-component-unit)); border-bottom-left-radius: calc(13px * var(--mima-component-unit));background:rgba(255,255,255,.25);color:var(--muted);font-size: calc(0.72rem * var(--mima-component-unit))}.typography-quick-buttons{display:flex;row-gap: calc(6px * var(--mima-component-unit)); column-gap: calc(6px * var(--mima-component-unit));flex-wrap:wrap}.typography-actions{margin-top: calc(10px * var(--mima-component-unit))}
@@ -1200,20 +1177,13 @@ body{-webkit-text-size-adjust:var(--mima-normalized-text-adjust,100%);text-size-
 /* Message HTML uses the selected display and browser text scales without the
    chrome's legacy compact baseline. Relative sizes still follow inheritance. */
 :root{--mima-use-html-author-text: ;}
-body{
-  --mima-author-absolute-text-scale:calc(var(--mima-app-author-font-unit,1) * var(--mima-author-browser-text-factor,1));
-  --mima-author-root-text-scale:calc(var(--mima-app-author-font-unit,1) * var(--mima-author-rem-text-correction,1));
-}
 :where([data-mima-display-boundary]){
   --mima-normalized-text-adjust:initial;
   --mima-effective-story-font-size:var(--mima-app-story-font-size);
   --mima-author-font-unit:var(--mima-html-font-unit,1);
-  --mima-author-absolute-text-scale:calc(var(--mima-html-font-unit,1) * var(--mima-html-browser-text-factor,1));
-  --mima-author-root-text-scale:calc(var(--mima-html-font-unit,1) * var(--mima-html-rem-text-correction,1));
   /* An empty branch leaves one complete font value in the declaration. */
   --mima-use-program-author-text: ;
   --mima-use-html-author-text:initial;
-  --mima-use-native-author-text: ;
   -webkit-text-size-adjust:var(--mima-html-text-adjust,100%);
   text-size-adjust:var(--mima-html-text-adjust,100%);
 }
@@ -1221,8 +1191,6 @@ body{
   --mima-normalized-text-adjust:var(--mima-app-text-adjust,100%);
   --mima-effective-story-font-size:var(--mima-app-story-font-size);
   --mima-author-font-unit:var(--mima-app-author-font-unit,1);
-  --mima-author-absolute-text-scale:calc(var(--mima-app-author-font-unit,1) * var(--mima-author-browser-text-factor,1));
-  --mima-author-root-text-scale:calc(var(--mima-app-author-font-unit,1) * var(--mima-author-rem-text-correction,1));
   --mima-use-program-author-text:initial;
   --mima-use-html-author-text: ;
   -webkit-text-size-adjust:var(--mima-normalized-text-adjust);
@@ -1376,21 +1344,16 @@ html.mima-composer-keyboard .app-shell>.composer-shell{padding-bottom: calc(10px
    animations are parked only while the fully covering settings dialog is open.
    Do not change individual inline styles; native offscreen-motion ownership
    and CSS author-defined play states resume exactly on dialog close. */
-@layer mima_display_boundaries{
 html.mima-settings-paint-guard,
 html.mima-settings-paint-guard::before,
 html.mima-settings-paint-guard::after,
-html.mima-settings-paint-guard > body,
-html.mima-settings-paint-guard > body::before,
-html.mima-settings-paint-guard > body::after,
-html.mima-settings-paint-guard > body > .app-shell,
-html :is(.app-shell,[id="mima-keyboard-theme-underlay"]) [data-mima-settings-motion],
-html :is(.app-shell,[id="mima-keyboard-theme-underlay"]) [data-mima-settings-motion]::before,
-html :is(.app-shell,[id="mima-keyboard-theme-underlay"]) [data-mima-settings-motion]::after,
-html .app-shell[data-mima-settings-motion-fallback] *,
-html .app-shell[data-mima-settings-motion-fallback] *::before,
-html .app-shell[data-mima-settings-motion-fallback] *::after{animation-play-state:paused!important}
-}
+html.mima-settings-paint-guard body,
+html.mima-settings-paint-guard body::before,
+html.mima-settings-paint-guard body::after,
+html.mima-settings-paint-guard .app-shell,
+html.mima-settings-paint-guard .app-shell *,
+html.mima-settings-paint-guard .app-shell *::before,
+html.mima-settings-paint-guard .app-shell *::after{animation-play-state:paused!important}
 /* The panel retains its translucent glass. The second, full-viewport blur was
    re-rasterizing animated content behind the glass at every frame on iOS. */
 #settings-modal.modal{-webkit-backdrop-filter:none;backdrop-filter:none}
@@ -1687,7 +1650,7 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
 @layer mima-theme-canvas {
  /* The root paint lease is independent of the internal compositor's ready
     flag. Sampling/rebuilding a DOM underlay cannot clear native chrome paint. */
- html[data-mima-root-canvas]:where(:not([data-mima-canvas-sample]),[data-mima-canvas-sample="contract"][data-mima-root-canvas="contract"],[data-mima-root-paint-retained]) {
+ html[data-mima-root-canvas] {
   background-image:var(--mima-root-canvas-image,none)!important;
   background-color:var(--mima-root-canvas-color,var(--bg-deep))!important;
   background-size:var(--mima-root-canvas-size,cover)!important;
@@ -1698,10 +1661,10 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
   background-clip:var(--mima-root-canvas-clip,border-box)!important;
   background-blend-mode:var(--mima-root-canvas-blend-mode,normal)!important;
  }
- html[data-mima-canvas-ready]:not([data-mima-canvas-source="body-native"]) body:where(:not([data-mima-body-paint-sample])){background:none!important}
- html[data-mima-canvas-ready][data-mima-body-fallback] body:where(:not([data-mima-body-paint-sample])){background-color:var(--mima-root-canvas-color,var(--bg-deep))!important}
- html[data-mima-canvas-ready][data-mima-canvas-before] body:where(:not([data-mima-body-paint-sample]))::before,
- html[data-mima-canvas-ready][data-mima-canvas-after] body:where(:not([data-mima-body-paint-sample]))::after{visibility:hidden!important}
+ html[data-mima-canvas-ready]:not([data-mima-canvas-source="body-native"]) body{background:none!important}
+ html[data-mima-canvas-ready][data-mima-body-fallback] body{background-color:var(--mima-root-canvas-color,var(--bg-deep))!important}
+ html[data-mima-canvas-ready][data-mima-canvas-before] body::before,
+ html[data-mima-canvas-ready][data-mima-canvas-after] body::after{visibility:hidden!important}
  #mima-keyboard-theme-underlay{all:initial;font:inherit;color:inherit;display:block;position:fixed;inset:0 auto auto 0;width:100%;height:100lvh;min-height:100dvh;pointer-events:none!important;user-select:none;z-index:0;overflow:hidden}
  #mima-keyboard-theme-underlay>.mima-theme-canvas-surface,
  #mima-keyboard-theme-underlay>.mima-keyboard-theme-overlay{all:initial;font:inherit;color:inherit;position:absolute;inset:auto;pointer-events:none!important}
@@ -1724,7 +1687,7 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
   background-origin:var(--mima-kb-canvas-origin);background-clip:var(--mima-kb-canvas-clip);
   background-blend-mode:var(--mima-kb-canvas-blend-mode);
  }
- html #mima-keyboard-theme-underlay[data-mima-settings-motion-fallback] *{animation-play-state:paused!important}
+ html.mima-settings-paint-guard #mima-keyboard-theme-underlay *{animation-play-state:paused!important}
 }
 
 /* V5.89: usable mobile drawer at both 80% and 100% density.

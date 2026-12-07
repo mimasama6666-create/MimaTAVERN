@@ -322,13 +322,11 @@
     };
   }
 
-  function normalizePreset(p = {}, {stored=false}={}) {
+  function normalizePreset(p = {}) {
     const createdAt = stableRecordCreatedAt(p);
-    const storyPlacement=stored?MimaLocalStore.readPresetStoryPlacement(p):MimaLocalStore.getPresetStoryPlacement(p);
     return { id: p.id || makeId('preset'), name: text(p.name || '未命名预设'), type: text(p.type || 'style'),
       description: text(p.description), content: String(p.content??''), category:text(p.category||'未分类').slice(0,60), favorite:!!p.favorite, priority: Number.isFinite(Number(p.priority)) ? Number(p.priority) : 50,
-      enabled: p.enabled !== false, createdAt, updatedAt: p.updatedAt || createdAt,
-      ...(storyPlacement==='system'?{}:{storyPlacement:storyPlacement??p.storyPlacement}) };
+      enabled: p.enabled !== false, createdAt, updatedAt: p.updatedAt || createdAt };
   }
 
   function normalizeCssPreset(p = {}) {
@@ -526,7 +524,7 @@
         if(/^\d+:\d+:\d+:\d+(?::\d+)?$/.test(stamp)){const n=Number(stamp.split(':')[1]);if(Number.isSafeInteger(n))return n;}
         return Number.isSafeInteger(raw.__appearanceRevision)?raw.__appearanceRevision:null;})(),
       sessions: legacyRoot(raw.sessions,'legacy_session',normalizeSession), masks: legacyRoot(raw.masks,'legacy_mask',normalizeMask),
-      presets: legacyRoot(raw.presets,'legacy_preset',p=>normalizePreset(p,{stored:true})), worldbooks: legacyRoot(raw.worldbooks,'legacy_worldbook',normalizeWorldbook), cssPresets: legacyRoot(raw.cssPresets,'legacy_css',normalizeCssPreset),
+      presets: legacyRoot(raw.presets,'legacy_preset',normalizePreset), worldbooks: legacyRoot(raw.worldbooks,'legacy_worldbook',normalizeWorldbook), cssPresets: legacyRoot(raw.cssPresets,'legacy_css',normalizeCssPreset),
       cssCategoriesV1:normalizeCategoryRecords(raw.cssCategoriesV1),resourceCategoriesV1:normalizedCategoryGroups(raw.resourceCategoriesV1),
       regexPacks: legacyRoot(raw.regexPacks,'legacy_regexpack',normalizeRegexPack),
       theaterCards:legacyRoot(raw.theaterCards,'legacy_theater',p=>normalizePlayResource(p,'theater')),quickCommands:legacyRoot(raw.quickCommands,'legacy_command',p=>normalizePlayResource(p,'command')),settingTemplates:legacyRoot(raw.settingTemplates,'legacy_template',normalizeSettingTemplate),
@@ -540,37 +538,13 @@
   // Serialize with story saves; each task reads the latest verified record, edits
   // a detached copy and publishes to RAM only after the CAS transaction finishes.
   const NO_LIBRARY_WRITE = Symbol('no-library-write');
-  // Keep untouched raw author fields across unrelated canonical edits.
-  function mergePresetEdits(raw,before,after){
-    const originals=new Map(raw.map(row=>[row.id,row])),views=new Map(before.map(row=>[row.id,row]));
-    return after.map(row=>{
-      const original=originals.get(row.id),view=views.get(row.id);
-      if(!original||!view)return row;
-      const merged={...original};
-      for(const key of new Set([...Object.keys(view),...Object.keys(row)])){
-        if(JSON.stringify(view[key])===JSON.stringify(row[key]))continue;
-        if(Object.hasOwn(row,key))merged[key]=row[key];else delete merged[key];
-      }
-      return merged;
-    });
-  }
-  function presetBackupRows(raw,views){
-    const originals=new Map(raw.map(row=>[row.id,row]));
-    return views.map(view=>{
-      const original=originals.get(view.id);if(!original)return view;
-      // Supply v4's required text defaults for legacy records, without trimming present text.
-      return {...original,content:typeof original.content==='string'?original.content:view.content,
-        description:typeof original.description==='string'?original.description:view.description};
-    });
-  }
-  function commitLibraryEdit(edit,{insideQueue=false}={}){
+  function commitLibraryEdit(edit){
     const commit=async()=>{
       try{
-        const raw=await window.MimaLocalStore.loadResourceSnapshot();
-        const stored=normalizeState(raw),beforePresets=clone(stored.presets);
+        const stored=normalizeState(await window.MimaLocalStore.loadResourceSnapshot());
         const result=await edit(stored);
         if(result&&result[NO_LIBRARY_WRITE]===true){state=stored;return result.value;}
-        const committed=await window.MimaLocalStore.saveState({...stored,presets:mergePresetEdits(raw.presets,beforePresets,stored.presets)},stored.storeRevision);
+        const committed=await window.MimaLocalStore.saveState(stored,stored.storeRevision);
         state={...stored,storeRevision:committed.storeRevision,
           __resourceSignature:null,__appearanceRevision:committed.storeRevision};
         return result;
@@ -583,7 +557,6 @@
         throw error;
       }
     };
-    if(insideQueue)return commit();
     const task=sessionSaveTail.then(commit,commit);
     sessionSaveTail=task.then(()=>{},()=>{});
     return task;
@@ -634,11 +607,7 @@
     return {...raw,cssPresets:legacyRoot(raw.cssPresets,'legacy_css',normalizeCssPreset),cssCategoriesV1:normalizeCategoryRecords(raw.cssCategoriesV1),
       themeSettings:window.MimaThemeEngine?.normalizeSettings?window.MimaThemeEngine.normalizeSettings(raw.themeSettings||{}):{theme:'default',...(raw.themeSettings||{})}};
   }
-  let colorModePromptRevision=null;
-  function promptResourceSignature(signature){
-    return colorModePromptRevision&&colorModePromptRevision.canonical===signature?colorModePromptRevision.input:signature;
-  }
-  function commitAppearanceEdit(edit,{checkCanonical=null,colorModeOnly=false}={}){
+  function commitAppearanceEdit(edit,{checkCanonical=null}={}){
     const commit=async()=>{
       let result;
       try{
@@ -647,15 +616,14 @@
           if(result&&result[NO_LIBRARY_WRITE]===true){result=result.value;return false;}
           Object.assign(raw,stored);
         },{checkCanonical,withRevision:true});
+        // Publish only the global revision proven by the SAME committed IDB tx.
+        // Keep the complete resource signature unknown: another tab could have
+        // edited presets/templates before this appearance commit, while this
+        // window still holds their old bytes. The next resource refresh must
+        // not mistake that stale cache for a verified complete snapshot.
         const cssHead=await window.MimaLocalStore.loadGlobalCssSelection();
-        // The colour commit may reuse prompt identity only when its own IDB
-        // transaction proves the starting resources match our loaded bytes.
-        // An unseen preset/template or newer selection invalidates that proof.
-        const samePromptResources=colorModeOnly&&state.__resourceSignature===receipt.previousResourceSignature&&
-          cssHead.selectionRevision===receipt.selectionRevision;
-        if(samePromptResources)colorModePromptRevision={canonical:receipt.resourceSignature,input:promptResourceSignature(state.__resourceSignature)};
         state={...window.MimaLocalStore.mergeAppearance(state,normalizeAppearance(receipt.appearance)),
-          storeRevision:receipt.storeRevision,__resourceSignature:samePromptResources?receipt.resourceSignature:null,
+          storeRevision:receipt.storeRevision,__resourceSignature:null,
           __appearanceRevision:receipt.appearanceRevision,__cssSelectionRevision:cssHead.selectionRevision};
         return result;
       }catch(error){
@@ -726,34 +694,25 @@
         throw new ApiError('E_PRESET_BASELINE_REQUIRED','预设编辑已过期：未带打开编辑器时的版本信息，原内容未覆盖');
       const commit=async()=>{
         await refreshPersistedResources();
-        const rawEdit=typeof expectedPresetToken==='string'&&expectedPresetToken.startsWith('raw:');
-        let source=null,record=input;
-        if(rawEdit){
-          try{source=JSON.parse(expectedPresetToken.slice(4));}catch(_){throw new ApiError('E_PRESET_BASELINE_REQUIRED','原始预设版本信息无效');}
-          if(!source||source.id!==input.id)throw new ApiError('E_PRESET_BASELINE_REQUIRED','原始预设版本信息无效');
-          record=mergePresetEdits([source],[normalizePreset(source,{stored:true})],[input])[0];
-        }
         if(legacyResourceUsed(state,'presets',[input.id])){
-          const raw=await window.MimaLocalStore.loadResourceSnapshot('');
-          const stored=normalizeState(raw);
-          const current=assertResourceFresh(table,input.id,stored),original=raw.presets.find(row=>row.id===input.id);
-          if((rawEdit?(original?'raw:'+JSON.stringify(original):null):(original?MimaLocalStore.presetCasToken(original):null))!==expectedPresetToken)throw new ApiError('E_PRESET_RECORD_CONFLICT','预设已在其他窗口更新，旧编辑未覆盖');
+          const stored=normalizeState(await window.MimaLocalStore.loadResourceSnapshot(''));
+          const current=assertResourceFresh(table,input.id,stored);
+          if((current?MimaLocalStore.presetCasToken(current):null)!==expectedPresetToken)throw new ApiError('E_PRESET_RECORD_CONFLICT','预设已在其他窗口更新，旧编辑未覆盖');
           const directory=await window.MimaLocalStore.loadSessionDirectory();
           stored.sessions=(await Promise.all(directory.filter(row=>arr(row.presetIds).includes(input.id)).map(row=>window.MimaLocalStore.loadSessionRecord(row.id)))).filter(Boolean).map(normalizeSession);
           const changed=await preserveLegacyLibrary(stored,session=>legacyResourceDependency(session,stored,'presets',[input.id]),{preserveUnresolved:true,affected:{presets:[input.id]}});
           if(changed){
-            const rawFull=await window.MimaLocalStore.loadResourceSnapshot();
-            const full=normalizeState(rawFull),beforePresets=clone(full.presets);
+            const full=normalizeState(await window.MimaLocalStore.loadResourceSnapshot());
             if(full.storeRevision!==stored.storeRevision)throw new ApiError('E_CANONICAL_CONFLICT','旧历史在预检后变化，本次未覆盖');
             const prepared=new Map(stored.sessions.map(row=>[row.id,row]));full.sessions=full.sessions.map(row=>prepared.get(row.id)||row);
-            const result=edit(full),saved=await MimaLocalStore.saveState({...full,presets:mergePresetEdits(rawFull.presets,beforePresets,full.presets)},full.storeRevision);
+            const result=edit(full),saved=await MimaLocalStore.saveState(full,full.storeRevision);
             state={...full,storeRevision:saved.storeRevision,__resourceSignature:null,__appearanceRevision:saved.storeRevision};return result;
           }
         }
         const current=state.presets.find(item=>item.id===input.id)||null;
         if(current&&expectedUpdatedAt&&String(expectedUpdatedAt)!==String(current.updatedAt||''))
           throw new ApiError('E_CANONICAL_CONFLICT','资源已更新，旧编辑不能覆盖新内容：presets/'+input.id);
-        const saved=await window.MimaLocalStore.commitPreset(input.id,record,state.storeRevision,rawEdit?expectedPresetToken.slice(4):expectedPresetToken,{rawEdit});
+        const saved=await window.MimaLocalStore.commitPreset(input.id,input,state.storeRevision,expectedPresetToken);
         const index=state.presets.findIndex(item=>item.id===input.id);
         const next=state.presets.slice();if(index<0)next.push(input);else next[index]=input;
         state={...state,presets:next,storeRevision:saved.storeRevision,__resourceSignature:saved.resourceSignature};
@@ -1008,7 +967,7 @@
     return state;
   }
   let sessionSaveTail=Promise.resolve();
-  function saveSession(s,{allowCreate=false,signal=null,expectedGlobalRevision,insideQueue=false}={}) {
+  function saveSession(s,{allowCreate=false,signal=null,expectedGlobalRevision}={}) {
     const requested=clone(s);
     const commit=async()=>{
       try{
@@ -1026,7 +985,6 @@
         throw error;
       }
     };
-    if(insideQueue)return commit();
     const task=sessionSaveTail.then(commit,commit);
     sessionSaveTail=task.then(()=>{},()=>{});
     return task;
@@ -1125,9 +1083,7 @@
       const titleDirectory=await window.MimaLocalStore.loadSessionDirectory();
       const tpl=id==='default'?stored.settingTemplates.find(x=>x.isDefault):stored.settingTemplates.find(x=>x.id===id);
       if(!tpl)throw new ApiError('E_SETTINGS_TEMPLATE_MISSING','设置模板已删除，未创建剧情');
-      if(body.expectedTemplateRevision!==undefined&&Number(body.expectedTemplateRevision)!==tpl.revision)
-        throw new ApiError('E_SETTINGS_TEMPLATE_STALE','设置模板在预览后被修改，请刷新并核对后再创建剧情');
-      const {sessionTitlePattern:_localOnly,expectedTemplateRevision:_expectedTemplateRevision,...sessionBody}=body;
+      const {sessionTitlePattern:_localOnly,...sessionBody}=body;
       const input=appliedSessionSettings(sessionBody,tpl,stored);
       // The creation time/title are settled once per committed new session.
       const createdAt=nowIso();
@@ -1160,22 +1116,6 @@
     };
     const task=sessionSaveTail.then(commit,commit);sessionSaveTail=task.then(()=>{},()=>{});
     return task;
-  }
-  async function repairPresetPlacement(id,body){
-    if(typeof body?.expectedToken!=='string'||Object.keys(body).some(key=>!['expectedToken','storyPlacement'].includes(key)))
-      throw new ApiError('E_PRESET_REPAIR_BASELINE_REQUIRED','修正位置必须使用原始记录版本，不能同时修改其他字段');
-    const placement=MimaLocalStore.getPresetStoryPlacement({storyPlacement:body.storyPlacement});
-    const commit=async()=>{
-      await refreshPersistedResources();
-      // Position is prompt routing only. Legacy display decoders depend on
-      // preset id/type/content; none is changed, so no history rewrite is needed.
-      const saved=await MimaLocalStore.commitPreset(id,{id,storyPlacement:placement},state.storeRevision,body.expectedToken,{repairPlacementOnly:true});
-      const value=normalizePreset(saved.value,{stored:true}),index=state.presets.findIndex(row=>row.id===id);
-      const next=state.presets.slice();if(index<0)next.push(value);else next[index]=value;
-      state={...state,presets:next,storeRevision:saved.storeRevision,__resourceSignature:saved.resourceSignature};
-      return clone(value);
-    };
-    const task=sessionSaveTail.then(commit,commit);sessionSaveTail=task.then(()=>{},()=>{});return task;
   }
   async function savePreset(p,expectedToken){return commitResource('presets',normalizePreset({...p,updatedAt:nowIso()}),p.updatedAt,expectedToken);}
   async function saveWorldbook(w){return commitResource('worldbooks',normalizeWorldbook({...w,updatedAt:nowIso()}),w.updatedAt);}
@@ -1376,20 +1316,17 @@
     };
     const task=sessionSaveTail.then(read,read);sessionSaveTail=task.then(()=>{},()=>{});return task;
   }
-  async function saveThemeSettings(input={},applyOnCommit=true){
-    const colorModeOnly=Object.keys(input).length===1&&['system','day','night'].includes(input.colorMode);
+  async function saveThemeSettings(input={}){
     const baseline=clone(state.themeSettings);
     const next=await commitAppearanceEdit(stored=>{
       if(resourceChanged(baseline,stored.themeSettings))
         throw new ApiError('E_CANONICAL_CONFLICT','外观已在其他窗口修改，请刷新后再调整');
-      if(colorModeOnly&&input.colorMode===stored.themeSettings.colorMode)
-        return {[NO_LIBRARY_WRITE]:true,value:clone(stored.themeSettings)};
       stored.themeSettings=window.MimaThemeEngine?.normalizeSettings?
         window.MimaThemeEngine.normalizeSettings({...stored.themeSettings,...input,updatedAt:nowIso()}):
         {...stored.themeSettings,...input,updatedAt:nowIso()};
       return clone(stored.themeSettings);
-    },{colorModeOnly});
-    if(applyOnCommit)try{window.MimaThemeEngine?.apply?.(next);}catch(e){console.error('E_THEME_APPLY_AFTER_CANONICAL_COMMIT',e);}
+    });
+    try{window.MimaThemeEngine?.apply?.(next);}catch(e){console.error('E_THEME_APPLY_AFTER_CANONICAL_COMMIT',e);}
     return next;
   }
 
@@ -2017,23 +1954,6 @@
       new Set([protocol.preset.id]),protocol.presetIndex,protocol.presetOrder):mounted;
     return rows.filter(row=>row.enabled!==false).sort((a,b)=>Number(a.priority??50)-Number(b.priority??50));
   }
-  const presetPromptSource=preset=>({kind:'preset',sourceId:preset.id,resourceId:preset.id,name:preset.name,priority:preset.priority});
-  function placeStoryPresets(history,presets){
-    if(!presets.length)return history;
-    const first=history.findIndex(row=>row.source?.kind==='canonical_history');
-    const start=first<0?history.length:first;
-    const lastUser=history.findLastIndex(row=>row.source?.kind==='canonical_history'&&row.source.originalRole==='user');
-    if(lastUser<0){
-      const opening=presets.map(row=>row.source.storyPlacement==='story_start'?row:
-        {...row,source:{...row.source,actualStoryPlacement:'story_start'}});
-      return [...history.slice(0,start),...opening,...history.slice(start)];
-    }
-    const opening=presets.filter(row=>row.source.storyPlacement==='story_start');
-    const before=presets.filter(row=>row.source.storyPlacement==='before_last_user');
-    const after=presets.filter(row=>row.source.storyPlacement==='after_last_user');
-    return [...history.slice(0,start),...opening,...history.slice(start,lastUser),
-      ...before,history[lastUser],...after,...history.slice(lastUser+1)];
-  }
   function collectWorldbookEntries(session){const matched=[],skipped=[];for(const book of mountedWorldbooks(session)){for(const entry of arr(book.entries)){const activation=entryActivation(entry,session),item={book,entry,activation};(activation.active?matched:skipped).push(item);}}matched.sort((a,b)=>Number(a.entry.depth||0)-Number(b.entry.depth||0)||Number(a.entry.priority??50)-Number(b.entry.priority??50));return {matched,skipped};}
   async function collectWorldbookEntriesAsync(session,signal=null){
     const books=mountedWorldbooks(session).map(clone);
@@ -2150,12 +2070,12 @@
     throw new ApiError('E_MEMORY_DIGEST_UNAVAILABLE','没有可用的 SHA-256 进行旧分片复核。');
   }
   function joinWb(items,label){if(!items.length)return'';return `【Worldbook · ${label}】\n`+items.map(({book,entry})=>`【${book.name} / ${entry.name}】\n${clip(entry.content,entry.maxChars)}`).join('\n\n');}
-  function buildSystemPrompt(session,options,matched,systemPresets){
+  function buildSystemPrompt(session,options={},matched=[]){
     const front=matched.filter(x=>Number(x.entry.depth||0)===0&&x.entry.position==='front');
     const middle=matched.filter(x=>Number(x.entry.depth||0)===0&&x.entry.position==='middle');
     const back=matched.filter(x=>Number(x.entry.depth||0)===0&&x.entry.position==='back');
     const chunks=[],sections=[];const add=(name,content,source={})=>{const resolved=String(resolveMacrosForSession(session,content)??'');if(!resolved.trim())return;chunks.push(resolved);sections.push({name,chars:resolved.length,content:resolved,source:{kind:['compact_display_contract','status_viewpoint','html_structure_contract'].includes(name)?'optional_format':['story_summary','manual_core_memory','manual_fact_memories','scene_summary','character_psych','relationship_summary'].includes(name)?'memory':['worldbook_front','worldbook_middle','worldbook_back'].includes(name)?'world_info':['user_persona','character_persona'].includes(name)?'persona':name==='director_note'?'director_note':['pinned_facts','user_notes','ai_notes'].includes(name)?'player_material':'builtin',sourceId:name,section:name,authorityVersion:1,enabled:true,...source}});};
-    for(const preset of systemPresets)add('presets',preset.content,presetPromptSource(preset));
+    const ps=sortedPresets(session,options.replyProtocol);for(const preset of ps)add('presets',preset.content,{kind:'preset',sourceId:preset.id,resourceId:preset.id,name:preset.name,priority:preset.priority});
     // Continuation sends the real assistant tail. It does not inject an extra
     // narrative/director instruction; the owner controls prose in her presets.
     add('worldbook_front',joinWb(front,'System Front'),{sourceId:front.map(x=>x.entry.id).join(','),resourceId:front.map(x=>x.book.id).join(',')});
@@ -2422,6 +2342,7 @@
     const budget=Math.max(1000,Number(session.promptSettings?.worldbookBudgetChars||16000)),budgeted=enforceBudget(activation.matched,budget),matched=budgeted.kept;
     const worldbookMountTrace=arr(session.worldbookIds).map(id=>{const book=getWorldbook(id);return {bookId:id,bookName:book?.name||'',mounted:true,enabled:book?.enabled!==false&&!!book,reason:!book?'missing_book':book.enabled===false?'disabled_book':'enabled'};});
     const maskTrace=[{kind:'character',id:session.loadedCharMaskId},{kind:'user',id:session.loadedUserMaskId}].map(x=>{const mask=x.id?getMask(x.id):null;return {kind:x.kind,id:x.id||null,loaded:!!mask,enabled:!!mask&&mask.enabled!==false,injected:!!enabledMask(x.id),reason:!x.id?'not_mounted':!mask?'missing_mask':mask.enabled===false?'disabled':'included',name:mask?.name||'',chars:mask&&mask.enabled!==false?formatMask(mask,x.kind).length:0};});
+    const presetTrace=[...new Set(arr(session.presetIds))].map(id=>{const preset=getPreset(id);return {id,name:preset?.name||'',priority:preset?.priority??null,mounted:true,enabled:!!preset&&preset.enabled!==false,injected:!!preset&&preset.enabled!==false&&!!text(preset.content),role:'system',reason:!preset?'missing_preset':preset.enabled===false?'disabled':!text(preset.content)?'empty':'included',chars:preset?.content?.length||0};});
     // R11: Project the entire canonical History when the configured model can
     // carry it. A fixed recentMessageLimit governs background summarization,
     // never truncates a sufficiently large model's input.
@@ -2456,18 +2377,7 @@
     const compiledIds=new Set(visibleHistory.filter(m=>session.promptSettings.apiInputProjection==='semantic'&&m.role==='user'&&m.content&&inputSemanticMode(session,m)!=='raw'&&window.MimaUserInputSemanticParser?.compile).map(m=>m.id));
     const assistantTagIds=new Set(visibleHistory.filter(m=>m.role==='assistant'&&m.content&&(assistantPlayerTagEvidence(m.content)||assistantPlayerTagEvidence(promptProjection.get(m.id)))).map(m=>m.id));
     const retainedAssistantEvidence=m=>assistantTagIds.has(m.id)&&(isManuallyRecoveredReply(m)||!(m.metadata?.providerRefused===true||m.metadata?.providerFinishKind==='blocked'||['content_filter','safety','blocked','prohibited_content','refusal'].includes(m.metadata?.providerFinishReason)));
-    const systemPresets=[],storyPresets=[];
-    for(const preset of sortedPresets(session,options.replyProtocol)){
-      const storyPlacement=MimaLocalStore.readPresetStoryPlacement(preset);
-      if(storyPlacement===null)throw new ApiError('E_PRESET_STORY_PLACEMENT_INVALID',
-        '预设「'+preset.name+'」的放置位置无效，本轮未发送。请编辑位置或解除挂载。');
-      if(storyPlacement==='system'){systemPresets.push(preset);continue;}
-      const content=String(resolveMacrosForSession(session,preset.content)??'');
-      if(content.trim())storyPresets.push({role:'user',content,
-        source:{...presetPromptSource(preset),section:'presets',authorityVersion:1,enabled:true,storyPlacement}});
-    }
-    const storyPresetTokens=storyPresets.reduce((n,m)=>n+estimateTokens(m.content)+8,0);
-    const systemForHistory=rows=>buildSystemPrompt(session,{...options,compiledPlayerInput:rows.some(m=>compiledIds.has(m.id)),assistantPlayerTagEvidence:rows.some(retainedAssistantEvidence)},matched,systemPresets);
+    const systemForHistory=rows=>buildSystemPrompt(session,{...options,compiledPlayerInput:rows.some(m=>compiledIds.has(m.id)),assistantPlayerTagEvidence:rows.some(retainedAssistantEvidence)},matched);
     let sys=systemForHistory(visibleHistory);
     // Per-assembly only: no stale cache when regex, original History or
     // settings change. All cost estimates and retrieval reuse this projection.
@@ -2517,7 +2427,7 @@
     const baseTokens=(raw,system)=>{
       const current=raw.map(projectMessage).filter(Boolean);
       const inserted=applyDepth(current,depthOnly,session);
-      return storyPresetTokens+system.sections.reduce((n,row)=>n+estimateTokens(row.content)+8,0)+inserted.messages.reduce((n,m)=>n+estimateTokens(m.content)+8,0)+Math.max(160,Math.ceil(system.prompt.length*.08));
+      return system.sections.reduce((n,row)=>n+estimateTokens(row.content)+8,0)+inserted.messages.reduce((n,m)=>n+estimateTokens(m.content)+8,0)+Math.max(160,Math.ceil(system.prompt.length*.08));
     };
     // A rolling summary is only allowed to stand in for a canonical PREFIX
     // whose source fingerprint and cursor are still current. A core/fact
@@ -2609,7 +2519,7 @@
     // Content comes from mounted resources and verified memory only. Source metadata stays outside the API.
     const sections=sys.sections.map(x=>({role:'system',content:x.content,source:x.source}));
     const depthApplied=applyDepth([...olderMessages,...recent],depthOnly,session);
-    const ordered=[...sections,...placeStoryPresets(depthApplied.messages,storyPresets)];
+    const ordered=[...sections,...depthApplied.messages];
     const messages=ordered.map(({role,content})=>({role,content}));
     // The live counter needs the exact projected message queue, not audit
     // hashes, traces or a duplicate full-text inspector. All normal assembly
@@ -2630,18 +2540,7 @@
       estimate:'按字符长度 / 2.5 粗估，实际 Tokens 由模型分词器决定'};
     historyHtmlProjection.savedChars=historyHtmlProjection.beforeChars-historyHtmlProjection.afterChars;
     historyHtmlProjection.estimatedTokensSaved=Math.round(historyHtmlProjection.savedChars/2.5);
-    const presetIndexes=new Map();
-    messageSources.forEach((source,index)=>{if(source.kind==='preset')presetIndexes.set(source.sourceId,index);});
-    const presetTrace=[...new Set(arr(session.presetIds))].map(id=>{
-      const preset=getPreset(id),index=presetIndexes.get(id),sent=index!==undefined,source=messageSources[index];
-      const storyPlacement=sent?source.storyPlacement||'system':MimaLocalStore.readPresetStoryPlacement(preset);
-      return {id,name:source?.name||preset?.name||'',priority:source?.priority??preset?.priority??null,
-        mounted:true,enabled:sent||!!preset&&preset.enabled!==false,injected:sent,sendIndex:sent?index+1:null,
-        role:sent?messages[index].role:storyPlacement==='system'?'system':'user',
-        storyPlacement,actualStoryPlacement:source?.actualStoryPlacement||storyPlacement,
-        reason:sent?'included':!preset?'missing_preset':storyPlacement===null?'invalid_placement':preset.enabled===false?'disabled':'empty',
-        chars:sent?messages[index].content.length:preset?.content?.length||0};
-    });
+    for(const row of presetTrace){const index=messageSources.findIndex(x=>x.kind==='preset'&&x.sourceId===row.id);row.sendIndex=index<0?null:index+1;row.injected=index>=0;}
     presetTrace.sort((a,b)=>(a.sendIndex??Number.MAX_SAFE_INTEGER)-(b.sendIndex??Number.MAX_SAFE_INTEGER));
     const header=sections.map(x=>x.content).join('\n\n');
     const estimatedInputTokens=messages.reduce((sum,m)=>sum+estimateTokens(m?.content||'')+8,0)+Math.max(160,Math.ceil(header.length*.08));
@@ -2655,7 +2554,7 @@
       actuallySent:messageSources.some(x=>x.kind==='canonical_history'&&x.messageId===lastEligibleAssistantId)},systemChars:header.length,estimatedInputTokens,recentMessageCount:recent.length,unsummarizedGapCount:uncoveredOlder.length,recentMessageLimit:limit,fullHistoryPreferred:true,canonicalHistoryCount,temporarilyOmittedCount:projectedAway.length,allHistoryIncluded:uncoveredOlder.length===0,finalMessageCount:messages.length,
       contextTrace:trace,worldbookBudgetChars:budget,worldbookUsedChars:budgeted.used,upstreamUsage:lastUsage?clone(lastUsage):null,
       sections:sys.sections.map(({name,chars,source})=>({name,chars,transportRole:'system',source})),memoryTrace:sys.memoryTrace,
-      presetConflictPolicy:{kind:'deterministic_order_only',semanticConflictsResolved:false,notice:'同一放置位置按优先级排序，数字小的在前。'},
+      presetConflictPolicy:{kind:'deterministic_order_only',semanticConflictsResolved:false,notice:'优先级只确定排列顺序；自由文本规则之间的语义冲突没有自动裁决。'},
       maskTrace,presetTrace,worldbookMountTrace,userMaterialPreview:'',
       // Legacy systemPreview remains for existing clients, but must not be labeled
       // as actual system-role content in the GUI.
@@ -5676,7 +5575,7 @@
       await refreshPersistedSession(id);assertTokenPreviewActive(opts.signal);session=getSession(id);
     }
     if(!session)throw new ApiError('E_STORY_SESSION_MISSING','原剧情已不存在，未读取其他剧情');
-    const config=JSON.stringify(getApiConfig()),resourceSignature=promptResourceSignature(state.__resourceSignature);
+    const config=JSON.stringify(getApiConfig()),resourceSignature=state.__resourceSignature;
     const basis=JSON.stringify([id,session.recordRevision,resourceSignature]);
     const key=JSON.stringify([basis,config,String(opts.draft||''),String(opts.directorNote||'')]);
     if(tokenPreviewResult?.key===key)return clone(tokenPreviewResult.value);
@@ -5687,7 +5586,7 @@
     assertTokenPreviewActive(opts.signal);
     const latest=await window.MimaLocalStore.loadResourceRevision(id);
     assertTokenPreviewActive(opts.signal);
-    if(latest.sessionRecordRevision!==session.recordRevision||promptResourceSignature(latest.resourceSignature)!==resourceSignature||JSON.stringify(getApiConfig())!==config)
+    if(latest.sessionRecordRevision!==session.recordRevision||latest.resourceSignature!==resourceSignature||JSON.stringify(getApiConfig())!==config)
       throw new ApiError('E_TOKEN_PREVIEW_STALE','估算期间资料已更新，请等待重新估算');
     tokenPreviewResult={key,value};return clone(value);
   }
@@ -5755,93 +5654,6 @@
     if(m)for(let i=1;i<m.length;i++)if(m[i]!==undefined)m[i]=decodeResourcePathId(m[i]);
     return m;
   }
-  // All mount intent derivation occurs inside the same queue as canonical
-  // session saves. Cross-window conflicts remain real CAS failures.
-  async function patchSessionRecord(current,body,{insideQueue=false}={}){
-        if(!current)throw new ApiError('E_STORY_SESSION_MISSING','未找到剧本');const oldBinding=current.promptSettings?.displayContract;
-        if(oldBinding&&!Object.hasOwn(body?.promptSettings||{},'displayContract')){
-          if(body.regexPackIds&&!body.regexPackIds.includes(oldBinding.packId))body={...body,promptSettings:{...current.promptSettings,...body.promptSettings,displayContract:null}};
-          else if(oldBinding.presetId&&body.presetIds&&!body.presetIds.includes(oldBinding.presetId))body={...body,promptSettings:{...current.promptSettings,...body.promptSettings,displayContract:unlinkDisplayPreset({...oldBinding},getPreset(oldBinding.presetId))}};
-        }const proposal={...current,...body};
-        const changesProtocol=Object.hasOwn(body?.promptSettings||{},'displayContract')&&resourceChanged(current.promptSettings?.displayContract,body.promptSettings.displayContract)||body.regexPackIds&&legacyResourceDependency(current,state,'regexPacks',arr(current.regexPackIds).filter(id=>!body.regexPackIds.includes(id)))||body.presetIds&&legacyResourceDependency(current,state,'presets',arr(current.presetIds).filter(id=>!body.presetIds.includes(id)));
-        if(!changesProtocol)return saveSession({...proposal,id:current.id,createdAt:current.createdAt},{insideQueue});
-        const baselineRevision=current.recordRevision;
-        return commitLibraryEdit(async stored=>{
-          const original=stored.sessions.find(s=>s.id===current.id);if(!original||original.recordRevision!==baselineRevision)throw new ApiError('E_CANONICAL_CONFLICT','剧情已在其他窗口变化，请刷新后再修改格式；旧修改未覆盖');
-          const migrated=clone(original);const bindingChanged=Object.hasOwn(body?.promptSettings||{},'displayContract')&&resourceChanged(original.promptSettings?.displayContract,body.promptSettings.displayContract);await preserveLegacyProtocols(migrated,stored,{preserveUnresolved:true,affected:{all:bindingChanged,regexPacks:body.regexPackIds?arr(original.regexPackIds).filter(id=>!body.regexPackIds.includes(id)):[],presets:body.presetIds?arr(original.presetIds).filter(id=>!body.presetIds.includes(id)):[]}});
-          const protectedFields=new Set(['messages','deletedMessages','archivedBranches','displayProtocols','manualMemory','rollingSourceFingerprint','rollingSourceCount','rollingSummary','rollingArchive','rollingVerification','lastSummarizedIndex','summary','longSummary','pendingGeneration','lastGeneration','recordRevision','createdAt','id']);
-          for(const [key,value]of Object.entries(body||{})){
-            if(protectedFields.has(key)){
-              if(key==='manualMemory'&&JSON.stringify({...value,settings:original.manualMemory.settings})===JSON.stringify(original.manualMemory)){migrated.manualMemory.settings={...migrated.manualMemory.settings,...value.settings};continue;}
-              if(JSON.stringify(value)!==JSON.stringify(original[key]))throw new ApiError('E_SESSION_PATCH_MIGRATION_CONFLICT','切换格式时不能同时覆盖历史、记忆或生成来源；请保留当前修改并分别保存');
-              continue;
-            }migrated[key]=value;
-          }
-          const binding=migrated.promptSettings?.displayContract;if(binding&&!arr(migrated.regexPackIds).includes(binding.packId)){delete migrated.promptSettings.displayContract;}else if(binding?.presetId&&!arr(migrated.presetIds).includes(binding.presetId))unlinkDisplayPreset(binding,stored.presets.find(p=>p.id===binding.presetId));
-          if(Object.hasOwn(body?.promptSettings||{},'displayContract')&&resourceChanged(original.promptSettings?.displayContract,body.promptSettings.displayContract))assertNewDisplayBinding(migrated,stored);migrated.recordRevision=original.recordRevision+1;migrated.updatedAt=nowIso();const next=normalizeSession(migrated);stored.sessions[stored.sessions.indexOf(original)]=next;return next;
-        },{insideQueue});
-  }
-  function queueSessionMountChange(owner,derivePatch){
-    const commit=async()=>{
-      await refreshPersistedSession(owner);
-      const current=getSession(owner);
-      if(!current)throw new ApiError('E_STORY_SESSION_MISSING','剧情已不存在，未保存挂载');
-      const patch=derivePatch(current);
-      return patch?patchSessionRecord(current,patch,{insideQueue:true}):current;
-    };
-    const task=sessionSaveTail.then(commit,commit);
-    sessionSaveTail=task.then(()=>{},()=>{});
-    return task;
-  }
-  function mountSessionResource(owner,body){
-    const {kind,id,on}=body||{};
-    const field={presets:'presetIds',worldbooks:'worldbookIds',regexPacks:'regexPackIds'};
-    if(!Object.hasOwn(field,kind)||typeof id!=='string'||!id||typeof on!=='boolean')
-      throw new ApiError('E_SESSION_MOUNT_INPUT','挂载操作参数无效');
-    return queueSessionMountChange(owner,current=>{
-      const resource=state[kind].find(row=>row.id===id);
-      if(on&&!resource)throw new ApiError('E_SESSION_MOUNT_RESOURCE_MISSING','资源已不存在，未保存挂载');
-      if(on&&kind==='presets')MimaLocalStore.getPresetStoryPlacement(resource);
-      const ids=new Set(arr(current[field[kind]]));
-      const changed=ids.has(id)!==on;
-      on?ids.add(id):ids.delete(id);
-      const patch={[field[kind]]:[...ids]};
-      if(kind==='regexPacks'){
-        const binding=current.promptSettings?.displayContract;
-        if(on&&resource.protocolResource){
-          if(current.renderMode!=='safe_html')patch.renderMode='safe_html';
-          if(!resource.protocolResource.schema.local&&binding?.packId!==id)
-            patch.promptSettings={...current.promptSettings,displayContract:{version:3,packId:id,presetId:'',canonical:'compact',numbered:false,terminal:resource.protocolResource.schema.terminal}};
-        }
-        if(!on&&binding?.packId===id)patch.promptSettings={...current.promptSettings,displayContract:null};
-      }
-      return changed||patch.renderMode||patch.promptSettings?patch:null;
-    });
-  }
-  function saveSessionDisplayBinding(owner,body={}){
-    const {binding,protocolStrict,protocolEnd,protocolViewpoint,attachFormatInstructions}=body;
-    if(binding!==null&&(!binding||typeof binding.packId!=='string'||!binding.packId)||
-       typeof protocolStrict!=='boolean'||typeof attachFormatInstructions!=='boolean'||
-       typeof protocolEnd!=='string'||typeof protocolViewpoint!=='string')
-      throw new ApiError('E_SESSION_MOUNT_INPUT','标签设置参数无效');
-    return queueSessionMountChange(owner,current=>{
-      const patch={promptSettings:{...current.promptSettings,displayContract:binding,
-        protocolStrict,protocolEnd,protocolViewpoint,attachFormatInstructions}};
-      if(binding){
-        if(!state.regexPacks.some(pack=>pack.id===binding.packId))
-          throw new ApiError('E_SESSION_MOUNT_RESOURCE_MISSING','标签格式已不存在，未保存设置');
-        patch.regexPackIds=[...new Set([...current.regexPackIds,binding.packId])];
-        if(binding.presetId){
-          const preset=getPreset(binding.presetId);
-          if(!preset)throw new ApiError('E_SESSION_MOUNT_RESOURCE_MISSING','配套预设已不存在，未保存设置');
-          MimaLocalStore.getPresetStoryPlacement(preset);
-          patch.presetIds=[...new Set([...current.presetIds,binding.presetId])];
-        }
-        patch.renderMode='safe_html';
-      }
-      return patch;
-    });
-  }
   async function handle(endpoint,method='GET',body=null,signal=null,progress=null){
     const revisionAtStart=state.storeRevision,signatureAtStart=state.__resourceSignature,cssSelectionAtStart=state.__cssSelectionRevision;
     try{
@@ -5895,10 +5707,7 @@
         try{window.MimaThemeEngine?.apply?.(state.themeSettings);}catch(error){console.error('E_THEME_APPLY_AFTER_CSS_DISABLE',error);}
         return ok(clone(state.themeSettings));
       }
-      if(path==='/theme'&&method==='PATCH'){
-        const {applyOnCommit=true,...settings}=body||{};
-        return ok(await saveThemeSettings(settings,applyOnCommit!==false));
-      }
+      if(path==='/theme'&&method==='PATCH')return ok(await saveThemeSettings(body||{}));
       if(path==='/novel-article-replace'&&method==='POST')return ok(await commitLibraryEdit(stored=>{
         const p=stored.novelProjects.find(x=>x.id===body.projectId),engine=window.MimaNovelEngine,c=engine.getChapter(p,body.chapterId);
         if(!p||!c||p.recordRevision!==body.projectRevision||c.revision!==body.chapterRevision||engine.chapterHash(c)!==body.chapterHash)
@@ -5971,12 +5780,31 @@
         if(stored.storeRevision!==body?.expectedRevision)throw new ApiError('E_CANONICAL_CONFLICT','预览后资料已变化，请重新核实；未提交过期选择');const session=stored.sessions.find(s=>s.id===legacyRoute[1]);if(!session)throw Error('剧情已不存在');
         await preserveLegacyProtocols(session,stored,{selection:body,allowPartial:true});session.recordRevision++;session.updatedAt=nowIso();return session;
       }));
-      const mountRoute=pathIdMatch(path,/^\/sessions\/([^/]+)\/mount-resource$/);
-      if(mountRoute&&method==='POST')return ok(await mountSessionResource(mountRoute[1],body));
-      const displayBindingRoute=pathIdMatch(path,/^\/sessions\/([^/]+)\/display-binding$/);
-      if(displayBindingRoute&&method==='POST')return ok(await saveSessionDisplayBinding(displayBindingRoute[1],body||{}));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)$/);if(m&&method==='GET'){await refreshPersistedSession(m[1]);const s=getSession(m[1]);return s?ok(s):fail('未找到剧本');}
-      if(m&&method==='PATCH')return ok(await patchSessionRecord(getSession(m[1]),body||{}));
+      if(m&&method==='PATCH'){
+        const current=getSession(m[1]);if(!current)return fail('未找到剧本');const oldBinding=current.promptSettings?.displayContract;
+        if(oldBinding&&!Object.hasOwn(body?.promptSettings||{},'displayContract')){
+          if(body.regexPackIds&&!body.regexPackIds.includes(oldBinding.packId))body={...body,promptSettings:{...current.promptSettings,...body.promptSettings,displayContract:null}};
+          else if(oldBinding.presetId&&body.presetIds&&!body.presetIds.includes(oldBinding.presetId))body={...body,promptSettings:{...current.promptSettings,...body.promptSettings,displayContract:unlinkDisplayPreset({...oldBinding},getPreset(oldBinding.presetId))}};
+        }const proposal={...current,...body};
+        const changesProtocol=Object.hasOwn(body?.promptSettings||{},'displayContract')&&resourceChanged(current.promptSettings?.displayContract,body.promptSettings.displayContract)||body.regexPackIds&&legacyResourceDependency(current,state,'regexPacks',arr(current.regexPackIds).filter(id=>!body.regexPackIds.includes(id)))||body.presetIds&&legacyResourceDependency(current,state,'presets',arr(current.presetIds).filter(id=>!body.presetIds.includes(id)));
+        if(!changesProtocol)return ok(await saveSession({...proposal,id:current.id,createdAt:current.createdAt}));
+        const baselineRevision=current.recordRevision;
+        return ok(await commitLibraryEdit(async stored=>{
+          const original=stored.sessions.find(s=>s.id===m[1]);if(!original||original.recordRevision!==baselineRevision)throw new ApiError('E_CANONICAL_CONFLICT','剧情已在其他窗口变化，请刷新后再修改格式；旧修改未覆盖');
+          const migrated=clone(original);const bindingChanged=Object.hasOwn(body?.promptSettings||{},'displayContract')&&resourceChanged(original.promptSettings?.displayContract,body.promptSettings.displayContract);await preserveLegacyProtocols(migrated,stored,{preserveUnresolved:true,affected:{all:bindingChanged,regexPacks:body.regexPackIds?arr(original.regexPackIds).filter(id=>!body.regexPackIds.includes(id)):[],presets:body.presetIds?arr(original.presetIds).filter(id=>!body.presetIds.includes(id)):[]}});
+          const protectedFields=new Set(['messages','deletedMessages','archivedBranches','displayProtocols','manualMemory','rollingSourceFingerprint','rollingSourceCount','rollingSummary','rollingArchive','rollingVerification','lastSummarizedIndex','summary','longSummary','pendingGeneration','lastGeneration','recordRevision','createdAt','id']);
+          for(const [key,value]of Object.entries(body||{})){
+            if(protectedFields.has(key)){
+              if(key==='manualMemory'&&JSON.stringify({...value,settings:original.manualMemory.settings})===JSON.stringify(original.manualMemory)){migrated.manualMemory.settings={...migrated.manualMemory.settings,...value.settings};continue;}
+              if(JSON.stringify(value)!==JSON.stringify(original[key]))throw new ApiError('E_SESSION_PATCH_MIGRATION_CONFLICT','切换格式时不能同时覆盖历史、记忆或生成来源；请保留当前修改并分别保存');
+              continue;
+            }migrated[key]=value;
+          }
+          const binding=migrated.promptSettings?.displayContract;if(binding&&!arr(migrated.regexPackIds).includes(binding.packId)){delete migrated.promptSettings.displayContract;}else if(binding?.presetId&&!arr(migrated.presetIds).includes(binding.presetId))unlinkDisplayPreset(binding,stored.presets.find(p=>p.id===binding.presetId));
+          if(Object.hasOwn(body?.promptSettings||{},'displayContract')&&resourceChanged(original.promptSettings?.displayContract,body.promptSettings.displayContract))assertNewDisplayBinding(migrated,stored);migrated.recordRevision=original.recordRevision+1;migrated.updatedAt=nowIso();const next=normalizeSession(migrated);stored.sessions[stored.sessions.indexOf(original)]=next;return next;
+        }));
+      }
       if(m&&method==='DELETE'){
         const id=m[1];
         const change=async()=>{
@@ -6048,22 +5876,6 @@
       }
       if(m&&method==='DELETE')return ok(await deleteResource('masks',m[1],(db,id)=>{for(const s of db.sessions){if(s.loadedCharMaskId===id||s.loadedUserMaskId===id){if(s.loadedCharMaskId===id)s.loadedCharMaskId=null;if(s.loadedUserMaskId===id)s.loadedUserMaskId=null;s.recordRevision++;}}for(const project of db.novelProjects){let changed=false;if(project.macroUserMaskId===id){project.macroUserMaskId=null;changed=true;}if(project.macroCharMaskId===id){project.macroCharMaskId=null;changed=true;}if(changed)project.recordRevision=(Number(project.recordRevision)||0)+1;}}));
 
-      m=resourcePathMatch(path,/^\/presets\/([^/]+)\/editor-source$/);
-      if(m&&method==='GET'){
-        const snapshot=await MimaLocalStore.loadResourceSnapshotReadOnly('');
-        const raw=snapshot.presets.find(row=>row.id===m[1]);
-        if(!raw)return ok(null);
-        const preset=normalizePreset(raw,{stored:true});
-        const differs=Object.keys(raw).some(key=>JSON.stringify(raw[key])!==JSON.stringify(preset[key]))||Object.keys(preset).some(key=>!Object.hasOwn(raw,key));
-        return ok({preset,expectedToken:differs?'raw:'+JSON.stringify(raw):MimaLocalStore.presetCasToken(raw)});
-      }
-      m=resourcePathMatch(path,/^\/presets\/([^/]+)\/repair-placement$/);
-      if(m&&method==='GET'){
-        const snapshot=await MimaLocalStore.loadResourceSnapshotReadOnly('');
-        const raw=snapshot.presets.find(row=>row.id===m[1]);
-        return ok(raw?{preset:normalizePreset(raw,{stored:true}),expectedToken:JSON.stringify(raw)}:null);
-      }
-      if(m&&method==='PATCH')return ok(await repairPresetPlacement(m[1],body));
       m=resourcePathMatch(path,/^\/presets\/([^/]+)\/latest$/);
       if(m&&method==='GET'){await refreshPersistedResources();return ok(getPreset(m[1])||null);}
       if(path==='/presets'&&method==='GET')return ok(state.presets);
@@ -6144,9 +5956,7 @@
   async function exportLibrary(){
     // schemaVersion=4 spans multiple historical release shapes; new backups
     // declare the independently versioned full-data contract on export.
-    const raw=await window.MimaLocalStore.exportAll();
-    const snapshot=normalizeState(raw);
-    snapshot.presets=presetBackupRows(raw.presets,snapshot.presets);
+    const snapshot=normalizeState(await window.MimaLocalStore.exportAll());
     delete snapshot.__resourceSignature; // internal cache stamp is not user backup data
     delete snapshot.__appearanceRevision; // internal UI CAS token never enters backups
     // Some historical/offline consumers supply only loadState/saveState. The
@@ -6164,11 +5974,8 @@
     if(!['replace','preserve','merge'].includes(templatePolicy))throw new ApiError('E_TEMPLATE_IMPORT_POLICY','未知的模板恢复策略，未写入资料库');
     // A fresh verified read is mandatory. Never take preservation templates from
     // a stale in-memory state or reinterpret an unreadable library as empty.
-    const rawBefore=await window.MimaLocalStore.exportAll();
-    const before=normalizeState(rawBefore);
+    const before=normalizeState(await window.MimaLocalStore.exportAll());
     let next=normalizeState(verified);
-    before.presets=presetBackupRows(rawBefore.presets,before.presets);
-    if(verified.schemaVersion===4)next.presets=presetBackupRows(verified.presets,next.presets);
     for(const session of next.sessions)await verifyProtocolDependencies(session);
     // Backup/imported authorizations cannot grant a new plugin private access.
     // Keep only permissions already granted locally for the identical source.
@@ -6281,5 +6088,5 @@
 
   window.MimaMemoryContracts=Object.freeze({normalizeManualMemory});
   // Normalized CSS presets contain scalar fields; copy their records without serializing History or immutable CSS strings.
-  window.MimaStandalone={getPlayTools:()=>({theaterCards:state.theaterCards.map(p=>({...p})),quickCommands:state.quickCommands.map(p=>({...p}))}),init,handle,previewMemoryPlan,memorySourceParts,memoryWorkPlan,runRecordedMemory,memorySourceFingerprint,memoryFactSignature,manualReplyFingerprint,isManuallyRecoveredReply,getApiConfig,saveApiConfig,validateApiConfigSnapshot,replaceApiConfigSnapshot,captureApiConfigBytes,restoreApiConfigBytes,apiCapacityIdentity,effectiveRequestConfig,buildEndpoints,listModels,listModelsWithConfig,testApi,callModel,callModelWithConfig,makeApiBody,auditRequestBody,estimateRequestTokens,extractUsageMetrics,validateStoryReply,classifyStoryReply,applyRegexForSession,applyRegexForSessionAsync,applyRegexBatchForSessionAsync,applyDisplayBatchForSessionAsync,nativeDisplayProjection,activeDisplayContract,protocolDisplayResources,continuationSource,validateSessionReply,hasActiveRegexForSession,resolveMacrosForSession,compileUserInputForPrompt,exportLibrary,importLibrary,previewLibraryImport,validateLibrary,assemble,getLastUsage,getPhoneResources:()=>({masks:clone(state.masks),presets:clone(state.presets),worldbooks:clone(state.worldbooks),themeSettings:clone(state.themeSettings),storeRevision:state.storeRevision}),getThemeSettings:()=>({...clone(state.themeSettings),selectionRevision:state.__cssSelectionRevision}),cssSelectionIdentity,getResourceCategoryList:kind=>categorySpec[kind]?categoryView(state,kind):[],getPromptInputRevision:id=>({recordRevision:getSession(id)?.recordRevision??null,resourceSignature:promptResourceSignature(state.__resourceSignature),unverifiedResourceRevision:state.__resourceSignature==null?[state.storeRevision,state.__cssSelectionRevision]:null}),getStoreRevision:()=>state.storeRevision,getAppearanceRevision:()=>state.__appearanceRevision,getCssAppearance:()=>({themeSettings:clone(state.themeSettings),cssPresets:state.cssPresets.map(p=>({...p}))}),getState:()=>clone(state)};
+  window.MimaStandalone={getPlayTools:()=>({theaterCards:state.theaterCards.map(p=>({...p})),quickCommands:state.quickCommands.map(p=>({...p}))}),init,handle,previewMemoryPlan,memorySourceParts,memoryWorkPlan,runRecordedMemory,memorySourceFingerprint,memoryFactSignature,manualReplyFingerprint,isManuallyRecoveredReply,getApiConfig,saveApiConfig,validateApiConfigSnapshot,replaceApiConfigSnapshot,captureApiConfigBytes,restoreApiConfigBytes,apiCapacityIdentity,effectiveRequestConfig,buildEndpoints,listModels,listModelsWithConfig,testApi,callModel,callModelWithConfig,makeApiBody,auditRequestBody,estimateRequestTokens,extractUsageMetrics,validateStoryReply,classifyStoryReply,applyRegexForSession,applyRegexForSessionAsync,applyRegexBatchForSessionAsync,applyDisplayBatchForSessionAsync,nativeDisplayProjection,activeDisplayContract,protocolDisplayResources,continuationSource,validateSessionReply,hasActiveRegexForSession,resolveMacrosForSession,compileUserInputForPrompt,exportLibrary,importLibrary,previewLibraryImport,validateLibrary,assemble,getLastUsage,getPhoneResources:()=>({masks:clone(state.masks),presets:clone(state.presets),worldbooks:clone(state.worldbooks),themeSettings:clone(state.themeSettings),storeRevision:state.storeRevision}),getThemeSettings:()=>({...clone(state.themeSettings),selectionRevision:state.__cssSelectionRevision}),cssSelectionIdentity,getResourceCategoryList:kind=>categorySpec[kind]?categoryView(state,kind):[],getPromptInputRevision:id=>({recordRevision:getSession(id)?.recordRevision??null,resourceSignature:state.__resourceSignature,unverifiedResourceRevision:state.__resourceSignature==null?[state.storeRevision,state.__cssSelectionRevision]:null}),getStoreRevision:()=>state.storeRevision,getAppearanceRevision:()=>state.__appearanceRevision,getCssAppearance:()=>({themeSettings:clone(state.themeSettings),cssPresets:state.cssPresets.map(p=>({...p}))}),getState:()=>clone(state)};
 })();

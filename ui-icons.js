@@ -36,194 +36,29 @@
   if(/^(分析|记忆|档案)/.test(text))return 'memory';if(/^(模型|连接)/.test(text))return 'connection';if(/^(外观|CSS 美化)/.test(text))return 'appearance';
   if(/^(固定侧栏)/.test(text))return 'pin';if(/^(上移)/.test(text))return 'up';if(/^(下移)/.test(text))return 'down';return null;
  }
- // Only nodes and class changes installed by this service are reversible.
- const owned=new WeakMap(),known=new Set(),pending=new Set();
- const candidates='button,summary';
- const sheets='#mima-global-css-style,#mima-custom-css-style,#mima-atelier-runtime-style,#assistant-custom-css,#novel-project-custom-css';
- const marks='img,svg,.mima-oss-icon,.mima-gothic-inline-icon,.mima-ui-icon,[data-mima-author-icon]';
- let queued=false,all=false,authorPaint=false,controlObserver;
- const visible=style=>style.display!=='none'&&style.visibility==='visible'&&Number(style.opacity)!==0;
- const image=value=>/\b(?:url|image-set|-webkit-image-set|image|cross-fade|element)\(/i.test(value||'');
- const layers=value=>W.MimaStoryDisplay?.selectors(value||'')||[value||''];
- function smallImage(value,repeat,size,mask=false){
-  const sizes=layers(size),repeats=layers(repeat);
-  return layers(value).some((part,index)=>{
-   const dimensions=(sizes[index%sizes.length]||'').trim().split(/\s+/);
-   const noRepeat=repeats[index%repeats.length]==='no-repeat';
-   return (mask?part!=='none':image(part))&&noRepeat&&dimensions.some(v=>parseFloat(v)>0&&parseFloat(v)<=48&&v.endsWith('px'))&&
-    dimensions.every(v=>v==='auto'||v.endsWith('px')&&parseFloat(v)>0&&parseFloat(v)<=48);
-  });
- }
- function pseudoIcon(el,part){
-  const style=getComputedStyle(el,part),content=style.content;
-  if(!visible(style)||content==='none'||content==='normal')return false;
-  if(image(content)||Number.parseFloat(style.fontSize)>0&&!/^(['"])\s*\1$/.test(content))return true;
-  const mask=style.maskImage||style.webkitMaskImage;
-  if(!image(style.backgroundImage)&&(!mask||mask==='none'))return false;
-  const width=parseFloat(style.width),height=parseFloat(style.height);
-  return width>0&&height>0&&width<=48&&height<=48;
- }
- function authoredIcon(el,icon){
-  for(const node of el.querySelectorAll(marks))if(node!==icon&&(!authorPaint||visible(getComputedStyle(node))))return true;
-  if(!authorPaint)return false;
-  const style=getComputedStyle(el);
-  if(!visible(style))return false;
-  return pseudoIcon(el,'::before')||pseudoIcon(el,'::after')||
-   smallImage(style.backgroundImage,style.backgroundRepeat,style.backgroundSize)||
-   smallImage(style.maskImage||style.webkitMaskImage,style.maskRepeat||style.webkitMaskRepeat,style.maskSize||style.webkitMaskSize,true);
- }
- function eligible(el){return el.isConnected&&el.closest(roots)&&!el.closest(ignore)&&!el.classList.contains('icon-btn');}
- function defaultFor(el){
-  const row=owned.get(el);
-  if(row&&(row.attached?row.icon.parentNode===el:!row.icon.parentNode))return row;
-  if(row)owned.delete(el);
-  const icon=el.querySelector(':scope > [data-mima-icon-fallback]');
-  if(!icon)return null;
-  const fallback={icon,attached:true,fromMarkup:true,next:icon.nextSibling};
-  owned.set(el,fallback);
-  return fallback;
- }
- function removeDefault(el,row){
-  if(!row||row.icon.parentNode!==el)return;
-  row.next=row.icon.nextSibling;
-  row.icon.remove();
-  row.attached=false;
-  if(row.classAdded)el.classList.remove('mima-icon-control');
-  if(row.text?.parentNode===el&&row.text.data===row.short)row.text.data=row.original;
- }
- function showDefault(el,row){
-  if(row.icon.parentNode===el)return;
-  el.insertBefore(row.icon,row.next?.parentNode===el?row.next:null);
-  row.attached=true;
-  if(row.classAdded)el.classList.add('mima-icon-control');
-  if(row.text?.parentNode===el&&row.text.data===row.original)row.text.data=row.short;
- }
- function installIcon(el,name){
-  const icon=make(name);
-  if(!icon)return;
-  const text=[...el.childNodes].find(node=>node.nodeType===Node.TEXT_NODE);
-  const original=text?.data,short=original?.replace(/^(\s*)[＋+↻↺⇧↓↑✓✒☷⚡]\s*/,'$1');
-  const row={name,icon,text,original,short,classAdded:!el.classList.contains('mima-icon-control'),next:el.firstChild};
-  showDefault(el,row);
-  owned.set(el,row);
- }
- function reconcile(){
-  collectMutations(controlObserver?.takeRecords()||[]);
-  if(all){
-   authorPaint=[...document.head.querySelectorAll(sheets)].some(tag=>tag.sheet&&!tag.disabled&&!tag.sheet.disabled&&(!tag.media||matchMedia(tag.media).matches)&&tag.sheet.cssRules.length);
-   for(const el of known)pending.add(el);
-   all=false;
+ function decorate(root){
+  const controls=root.matches?.('button,summary')?[root]:[...root.querySelectorAll?.('button,summary')||[]];
+  for(const el of controls){if(!el.closest(roots)||el.closest(ignore)||el.classList.contains('icon-btn'))continue;
+   // Keep hand-authored icons, logos and any per-theme illustrations intact.
+   if(el.querySelector('img,svg,.mima-oss-icon,.mima-gothic-inline-icon,.mima-ui-icon'))continue;
+   if(el.closest('.settings-tabs,.mima-settings-groups')&&['::before','::after'].some(part=>{const s=getComputedStyle(el,part);return /url\s*\(/i.test([s.backgroundImage,s.maskImage,s.webkitMaskImage,s.content].join(' '));}))continue;
+   const label=el.textContent.trim();if(!label||/^[‹›×✕↑↓＋+⚡★☆☷]+$/.test(label)||/^[\p{Extended_Pictographic}©☀☾]/u.test(label))continue;
+   const name=key(el);if(!name)continue;const icon=make(name);if(!icon)continue;
+   const first=[...el.childNodes].find(n=>n.nodeType===Node.TEXT_NODE);if(first)first.textContent=first.textContent.replace(/^(\s*)[＋+↻↺⇧↓↑✓✒☷⚡]\s*/,'$1');
+   el.prepend(icon);el.classList.add('mima-icon-control');
   }
-  const targets=[];
-  for(const el of pending){
-   if(!eligible(el)){
-    known.delete(el);
-    const row=owned.get(el);
-    if(!row?.fromMarkup){removeDefault(el,row);owned.delete(el);}
-   }else if((!authorPaint||!el.closest('.hidden,[hidden]'))&&(defaultFor(el)||key(el)))targets.push(el);
-  }
-  pending.clear();
-  const removed=[],decisions=new Map();
-  try{
-   if(targets.length&&authorPaint){
-    // Test the actual document without our defaults. A sibling, an ancestor
-    // :has(), or a positional selector can depend on more than one control.
-    for(const el of known){
-     const row=defaultFor(el);
-     if(row?.attached){removeDefault(el,row);removed.push([el,row]);}
-    }
-   }
-   for(const el of targets){
-    const row=defaultFor(el);
-    const label=el.textContent.trim();
-    const name=label&&!/^[‹›×✕↑↓＋+⚡★☆☷]+$/.test(label)&&!/^[\p{Extended_Pictographic}©☀☾]/u.test(label)?key(el):null;
-    const wants=(row?.fromMarkup||name)&&!authoredIcon(el,row?.icon);
-    decisions.set(el,{row,wants,name});
-   }
-  }catch(error){
-   for(const [el,row] of removed)showDefault(el,row);
-   throw error;
-  }finally{
-   // Our own mutations never become a new reason to sample the cascade.
-   controlObserver?.takeRecords();
-  }
-  for(const [el,row] of removed)if(!decisions.has(el))showDefault(el,row);
-  for(const [el,{row,wants,name}] of decisions){
-   if(row?.fromMarkup){
-    if(wants)showDefault(el,row);
-    else removeDefault(el,row);
-   }else if(wants&&row?.name===name)showDefault(el,row);
-   else if(row||wants){
-    removeDefault(el,row);owned.delete(el);
-    if(wants)installIcon(el,name);
-   }
-  }
-  controlObserver?.takeRecords();
- }
- function flush(){
-  queued=false;
-  if(W.MimaThemeCanvas?.requestSync){W.MimaThemeCanvas.requestSync();return;}
-  reconcile();
- }
- function schedule(){
-  // Panel construction and enhancement may enqueue the same controls in
-  // separate microtasks. Reconcile the final DOM once before it is painted.
-  if(W.MimaThemeCanvas?.requestSync){W.MimaThemeCanvas.requestSync();return;}
-  if(!queued){queued=true;queueMicrotask(flush);}
- }
- function collect(root){
-  for(const el of root.matches?.(candidates)?[root]:root.querySelectorAll?.(candidates)||[]){
-   if(eligible(el)){known.add(el);pending.add(el);}
-  }
- }
- function decorate(root){collect(root);schedule();}
- function appearanceChanged(){all=true;schedule();}
- function collectMutations(records){
-  let removed=false;
-  for(const record of records){
-   const target=record.target.nodeType===1?record.target:record.target.parentElement;
-   if(!target||target.closest(ignore))continue;
-   const control=target.closest(candidates);
-   if(control&&eligible(control)){known.add(control);pending.add(control);}
-   if(record.type==='attributes'){
-    if(target.matches(roots)||record.attributeName==='hidden'||record.attributeName==='open'||
-     record.attributeName==='class'&&String(record.oldValue||'').split(/\s+/).includes('hidden')!==target.classList.contains('hidden'))collect(target);
-    continue;
-   }
-   if(record.type!=='childList')continue;
-   for(const node of record.addedNodes)if(node.nodeType===1)collect(node);
-   removed ||= record.removedNodes.length>0;
-  }
-  if(removed)for(const el of known)if(!el.isConnected)known.delete(el);
  }
  function start(){
-  controlObserver=new MutationObserver(records=>{
-   collectMutations(records);
-   if(pending.size)schedule();
+  decorate(document);const observer=new MutationObserver(records=>{
+   const nodes=new Set();for(const r of records){const target=r.target.nodeType===1?r.target:r.target.parentElement;if(!target?.closest(roots)||target.closest(ignore))continue;
+    if(target.matches('button,summary')){if([...r.addedNodes].every(n=>n.nodeType===1&&n.matches('.mima-ui-icon')))continue;nodes.add(target);}
+    else for(const n of r.addedNodes)if(n.nodeType===1&&!n.matches('.mima-ui-icon'))nodes.add(n);
+   }for(const node of nodes)if(node.isConnected)decorate(node);
   });
-  const watch=root=>{
-   decorate(root);
-   controlObserver.observe(root,{childList:true,characterData:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['class','id','hidden','open','style','disabled','aria-expanded','aria-pressed','data-tab','data-mima-icon']});
-  };
-  for(const el of document.querySelectorAll(roots))if(!el.parentElement?.closest(roots))watch(el);
-  new MutationObserver(records=>{
-   for(const record of records)for(const el of record.addedNodes)if(el.nodeType===1&&el.matches(roots))watch(el);
-   for(const el of known)if(!el.isConnected)known.delete(el);
-  }).observe(document.body,{childList:true});
-  new MutationObserver(records=>{
-   const isAuthor=node=>node?.nodeType===1&&node.matches(sheets);
-   if(records.some(record=>isAuthor(record.target.nodeType===1?record.target:record.target.parentElement)||
-    [...record.addedNodes,...record.removedNodes].some(isAuthor)))appearanceChanged();
-  }).observe(document.head,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['media','disabled']});
-  const stateChanged=event=>{
-   if(!authorPaint)return;
-   const el=event.target?.closest?.(candidates);
-   if(el&&known.has(el)&&!el.contains(event.relatedTarget)){pending.add(el);schedule();}
-  };
-  for(const event of ['focusin','focusout','pointerover','pointerout'])document.addEventListener(event,stateChanged,{passive:true});
-  window.addEventListener('resize',appearanceChanged,{passive:true});
-  appearanceChanged();
+  // UI subtrees only; direct-body popup discovery never observes the story subtree.
+  const watch=root=>{decorate(root);observer.observe(root,{childList:true,subtree:true});};
+  const mounted=[...document.querySelectorAll(roots)].filter(el=>!el.parentElement?.closest(roots));for(const root of mounted)watch(root);
+  new MutationObserver(records=>{for(const r of records)for(const el of r.addedNodes)if(el.nodeType===1&&el.matches(roots))watch(el);}).observe(document.body,{childList:true});
  }
- W.MimaUiIcons={make,decorate,appearanceChanged,hasAppearanceWork:()=>all||pending.size>0,syncAppearance(){if(all||pending.size)reconcile();}};
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+ W.MimaUiIcons={make,decorate};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();
