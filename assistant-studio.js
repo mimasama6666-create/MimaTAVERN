@@ -651,7 +651,7 @@
           if(!latest.success||MimaStandalone.cssSelectionIdentity(latest.data)!==MimaStandalone.cssSelectionIdentity(preset))throw Error('外观在准备期间更新，请重新选择');
         }
         if(intent!==assistantCssIntent)return {status:'STALE'};
-        tag.textContent=css;painted=true;
+        tag.textContent=css;window.MimaUiDensity?.projectTag(tag);painted=true;
         if(panel){
           const computed=getComputedStyle(panel);
           if(computed.display==='none'||computed.visibility==='hidden'||Number(computed.opacity)<.01)
@@ -663,7 +663,7 @@
         if(select)select.value=state.ui.cssPresetId;
         return {status:'APPLIED',id};
       }catch(error){
-        if(painted)tag.textContent=priorCss;
+        if(painted){tag.textContent=priorCss;window.MimaUiDensity?.projectTag(tag);}
         if(!restore&&!committed)state.ui.cssPresetId=priorId;
         const select=document.getElementById('assistant-css-choice');if(select)select.value=state.ui.cssPresetId;
         notify('助手外观未应用：'+error.message);

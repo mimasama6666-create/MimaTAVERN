@@ -1,11 +1,11 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R12",
-  "date": "2026-12-02",
-  "source_base": "R51-R11",
-  "production_base_sha256": "7faed54f3b4eb1081d779fada37aa4169f8ffd19f1b5f30ee14be7594697b176",
-  "repository_base_sha256": "3ea7b02516538807342af03d4e46300728eb241e893aae083269e177b0cefc5f",
+  "revision": "R51-R22-V10",
+  "date": "2026-12-07",
+  "source_base": "R51-R22-V9",
+  "production_base_sha256": "228dfbb8743bf76ddba98aa2ee868d53f5df2d61362a158d9cb55fb658c1eba2",
+  "repository_base_sha256": "9653b51b20f0375af07b128da17fdaea408ccacefb717969c550c20f51a159e2",
   "user_resources": "explicit import only",
-  "presentation_reference": "R51-R11 program and viewport with scalable author typography and explicit daytime paint",
-  "validation_status": "Candidate. Local browser rendering and browser auto-dark reproduction; native iOS pending."
+  "presentation_reference": "R51-R22 V7 author CSS, story display, keyboard and density coordinates",
+  "validation_status": "V10 root canvas paint ownership and repeated global style invalidation rework; browser evidence supplied separately. Physical iOS and persistent cross-window storage not tested."
 }

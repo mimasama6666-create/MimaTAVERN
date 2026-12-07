@@ -302,7 +302,7 @@
         prepared=await root.MimaCssResources.prepare(full.css);
         const compiled=root.MimaTavernBridge.compileCustomCss({...full,css:prepared.css},'novel');
         if(novelCssEpoch!==epoch||project?.id!==owner||project.appearance?.customCssId!==bodyId)return {status:'STALE'};
-        style.textContent=compiled;
+        style.textContent=compiled;root.MimaUiDensity?.projectTag(style);
         await new Promise(resolve=>requestAnimationFrame(resolve));
         if(novelCssEpoch!==epoch||project?.id!==owner)return {status:'STALE'};
         if(getComputedStyle(el).display==='none'){style.textContent=previousCss;throw Error('新样式隐藏了小说界面，已保留原外观');}
@@ -340,7 +340,7 @@
         candidate=root.MimaTavernBridge.compileCustomCss({...css,css:prepared.css},'novel');
       }
       if(!owns())return {status:'STALE'};
-      style.textContent=candidate;painted=true;
+      style.textContent=candidate;root.MimaUiDensity?.projectTag(style);painted=true;
       const computed=getComputedStyle(rootEl);
       if(computed.display==='none'||computed.visibility==='hidden'||Number(computed.opacity)<.01)
         throw Error('此样式使小说主界面不可见');
@@ -356,7 +356,7 @@
       render();
       return {status:'APPLIED',projectId:view.projectId,id:id||null};
     }catch(error){
-      if(painted&&owns())style.textContent=previous;
+      if(painted&&owns()){style.textContent=previous;root.MimaUiDensity?.projectTag(style);}
       if(owns())render();
       notify('小说外观未应用：'+error.message);
       return {status:committed?'SAVED':'FAILED',error:error.message};

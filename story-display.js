@@ -4,9 +4,12 @@
  const document=window.document,{CSSStyleSheet,DOMParser,MutationObserver,ResizeObserver,DOMMatrix,DOMPoint,Element,URL}=window;
  const getComputedStyle=window.getComputedStyle.bind(window),requestAnimationFrame=window.requestAnimationFrame.bind(window);
  const instances=new WeakMap();
- if(!window.MimaSHA256&&window.parent!==window){window.MimaSHA256=window.parent.MimaSHA256;window.compileColorModeCss=window.parent.compileColorModeCss;}
+ if(!window.MimaSHA256&&window.parent!==window)window.MimaSHA256=window.parent.MimaSHA256;
  const sourceCache=new Map(), cascadeCache=new Map(), verified=new Map(), packInspections=new WeakMap();
  const images=new Map(), ownedUrls=new Set(), mountedHosts=new Map(), inlineSources=new WeakMap();
+ const paintSources=new WeakMap(),indexedPaintSheets=new WeakSet(),indexedPaintRules=new WeakSet();
+ const pendingSources=new WeakMap(),pendingRevisions=new WeakMap(),pendingStyleHooks=new WeakSet(),pendingInsertHooks=new WeakSet();
+ const pendingStylePrototypes=new WeakMap();
  const inlineLayout=new WeakSet(),layoutClips=new WeakMap(),layoutGuards=new Map();let layoutFrame=0,layoutSerial=0;
  // Important declarations in this reserved first layer beat generated layers,
  // including a generated !important clip/transition on a pseudo-element.
@@ -127,12 +130,184 @@
   }
   return item.url;
  }
- function declarations(style,diagnostics,materialize,names=new Map(),font=false){
+ // Shorthands containing var() are pending substitution. CSSOM exposes
+ // empty longhands and, after a partial override, may hide the shorthand
+ // from cssText as well. Keep its validated source before the longhands.
+ const paintShorthand=/^(?:background|border(?:-(?:top|right|bottom|left|block(?:-start|-end)?|inline(?:-start|-end)?|image))?|outline|(?:-webkit-)?mask)$/i;
+ function pendingPaint(style){return [...style].filter(n=>/^(?:background-|border-|outline-|(?:-webkit-)?mask-)/.test(n)&&!style.getPropertyValue(n));}
+ function pendingDeclarations(style){
+  const pending=[...style].filter(name=>!name.startsWith('--')&&!style.getPropertyValue(name));
+  if(!pending.length)return [];
+  return [...(pendingSources.get(style)?.values()||[])].filter(row=>pending.some(name=>row.properties.has(name)&&style.getPropertyPriority(name)===row.priority));
+ }
+ function capturePendingSources(style,source){
+  if(![...style].some(name=>!name.startsWith('--')&&!style.getPropertyValue(name))){pendingSources.delete(style);return;}
+  const rows=new Map(),probe=document.createElement('span').style;
+  for(const unit of cssUnits(source,true)){
+   if(unit.block)continue;
+   probe.cssText=unit.raw;
+   const name=unit.raw.slice(0,unit.raw.indexOf(':')).trim().toLowerCase(),value=probe.getPropertyValue(name);
+   if(!value||![...probe].some(prop=>!probe.getPropertyValue(prop)))continue;
+   const priority=probe.getPropertyPriority(name),key=name+'!'+priority;
+   if(rows.has(key))rows.delete(key);
+   rows.set(key,{name,value,priority,properties:new Set(probe)});
+  }
+  if(rows.size)pendingSources.set(style,rows);else pendingSources.delete(style);
+ }
+ function updatePendingSource(style,name){
+  const value=style.getPropertyValue(name),rows=pendingSources.get(style);
+  // An invalid assignment can leave the previous shorthand hidden behind
+  // a longhand override. Only discard it when its native entries are gone.
+  if(!value){
+   if(rows&&!pendingDeclarations(style).length)pendingSources.delete(style);
+   return;
+  }
+  const priority=style.getPropertyPriority(name),key=name+'!'+priority;
+  if(rows?.get(key)?.value===value)return;
+  if(rows)for(const [key,row]of rows)if(row.name===name)rows.delete(key);
+  const probe=document.createElement('span').style;
+  probe.setProperty(name,value,priority);
+  if([...probe].some(prop=>!probe.getPropertyValue(prop))){
+   const next=rows||new Map();
+   next.set(key,{name,value,priority,properties:new Set(probe)});
+   pendingSources.set(style,next);
+   pendingRevisions.set(style,(pendingRevisions.get(style)||0)+1);
+  }else if(rows&&!rows.size)pendingSources.delete(style);
+ }
+ function nativeStyleDescriptor(proto,name){
+  for(;proto;proto=Object.getPrototypeOf(proto)){
+   const descriptor=Object.getOwnPropertyDescriptor(proto,name);
+   if(descriptor)return descriptor;
+  }
+ }
+ function pendingStylePrototype(style){
+  const native=Object.getPrototypeOf(style);
+  if(pendingStylePrototypes.has(native))return pendingStylePrototypes.get(native);
+  const shared=Object.create(native),probe=document.createElement('span').style;
+  const names=new Set(Object.getOwnPropertyNames(probe));
+  for(let proto=native;proto&&proto!==Object.prototype;proto=Object.getPrototypeOf(proto)){
+   for(const key of Object.getOwnPropertyNames(proto))if(Object.getOwnPropertyDescriptor(proto,key)?.set)names.add(key);
+  }
+  const token='var(--mima-pending-shorthand-probe)';
+  for(const key of names){
+   const name=key.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()).replace(/^(webkit|moz|ms|o)-/,'-$1-');
+   probe.cssText='';
+   probe.setProperty(name,token);
+   if(probe.length<2||probe.getPropertyValue(name)!==token)continue;
+   for(const alias of new Set([key,name])){
+    if(!(alias in probe)||Object.hasOwn(shared,alias))continue;
+    const descriptor=nativeStyleDescriptor(native,alias);
+    Object.defineProperty(shared,alias,{
+     configurable:true,enumerable:!!descriptor?.enumerable,
+     get:descriptor?.get||function(){return native.getPropertyValue.call(this,name);},
+     set(value){
+      if(descriptor?.set)descriptor.set.call(this,value);
+      else native.setProperty.call(this,name,value);
+      if(pendingStyleHooks.has(this))updatePendingSource(this,name);
+     }
+    });
+   }
+  }
+  // Only managed rule declarations inherit these accessors. Element styles
+  // and the browser's CSSStyleDeclaration prototype keep their native shape.
+  pendingStylePrototypes.set(native,shared);
+  return shared;
+ }
+ function hookPendingStyle(style){
+  if(pendingStyleHooks.has(style)||Object.hasOwn(style,'setProperty')||Object.hasOwn(style,'removeProperty'))return;
+  const set=style.setProperty,remove=style.removeProperty;
+  const cssText=nativeStyleDescriptor(Object.getPrototypeOf(style),'cssText');
+  const descriptors={
+   setProperty:{configurable:true,writable:true,value:function(name,...args){const result=set.call(this,name,...args);if(this===style)updatePendingSource(style,String(name).toLowerCase());return result;}},
+   // Removing one longhand must leave the source of its pending siblings intact.
+   removeProperty:{configurable:true,writable:true,value:function(name){const result=remove.call(this,name);if(this===style&&!pendingDeclarations(style).length)pendingSources.delete(style);return result;}}
+  };
+  if(cssText?.get&&cssText?.set)descriptors.cssText={configurable:true,get:cssText.get,set(value){const source=String(value);cssText.set.call(this,source);if(this===style){capturePendingSources(style,source);pendingRevisions.set(style,(pendingRevisions.get(style)||0)+1);}}};
+  Object.setPrototypeOf(style,pendingStylePrototype(style));
+  Object.defineProperties(style,descriptors);pendingStyleHooks.add(style);
+ }
+ function markPendingRules(rules){for(const rule of rules){
+  indexedPaintRules.add(rule);if(rule.style)hookPendingStyle(rule.style);
+  if(rule.cssRules){hookPendingInsert(rule);markPendingRules(rule.cssRules);}
+ }}
+ function hookPendingInsert(owner){
+  if(!owner.insertRule||pendingInsertHooks.has(owner))return;
+  const insert=owner.insertRule;
+  Object.defineProperty(owner,'insertRule',{configurable:true,writable:true,value:function(source,...args){
+   const raw=String(source),index=insert.call(this,raw,...args);
+   if(this===owner){const rule=this.cssRules[index];if(/\bvar\(/i.test(raw))auditSource(raw,[rule],null,{importBase:rule.parentStyleSheet?.href||document.baseURI});markPendingRules([rule]);}
+   return index;
+  }});pendingInsertHooks.add(owner);
+ }
+ function paintDeclarations(style,source=paintSources.get(style)||style.cssText){
+  const pending=pendingPaint(style);if(!pending.length)return [];
+  const probe=document.createElement('span').style,found=[];
+  for(const unit of cssUnits(source,true)){
+   if(unit.block)continue;
+   const name=unit.raw.slice(0,unit.raw.indexOf(':')).trim().toLowerCase();if(!paintShorthand.test(name))continue;
+   probe.cssText=unit.raw;const value=probe.getPropertyValue(name),priority=probe.getPropertyPriority(name);
+   const properties=new Set(probe);
+   if(!value||!pending.some(n=>properties.has(n)&&!probe.getPropertyValue(n)&&style.getPropertyPriority(n)===priority))continue;
+   found.push({name,value,priority,pending:true,properties});
+  }
+  return found;
+ }
+ const serializeDeclaration=({name,value,priority})=>name+': '+value+(priority?' !important':'')+';';
+ function scopedPaintText(style){
+  const css=style.cssText;
+  return /(?:^|;)\s*(?:background-|border-|outline-|(?:-webkit-)?mask-)[\w-]+\s*:\s*(?:!important\s*)?(?:;|$)/.test(css)
+   ?paintDeclarations(style).map(serializeDeclaration).join('')+css:css;
+ }
+ function indexPaintSheet(sheet){
+  if(!sheet||sheet.ownerNode?.tagName!=='STYLE')return;
+  const mark=markPendingRules;hookPendingInsert(sheet);
+  if(!indexedPaintSheets.has(sheet)){
+   const raw=sheet.ownerNode.textContent;
+   if(/\bvar\(/i.test(raw))auditSource(raw,sheet.cssRules,null,{importBase:sheet.ownerNode.baseURI});
+   indexedPaintSheets.add(sheet);mark(sheet.cssRules);return;
+  }
+  // CSSOM insertRule does not change the <style> text or the sheet object.
+  // Index only newly inserted rules; old paint sources retain their exact
+  // authored shorthand rather than being inferred from projected CSSOM.
+  const added=[];
+  const collect=rules=>{for(const rule of rules){if(!indexedPaintRules.has(rule))added.push(rule);else if(rule.cssRules)collect(rule.cssRules);}};
+  collect(sheet.cssRules);
+  for(const rule of added){if(/\bvar\(/i.test(rule.cssText))auditSource(rule.cssText,[rule],null,{importBase:sheet.ownerNode.baseURI});mark([rule]);}
+ }
+ function mountedPaintText(rule,recordRemoval){
+  const style=rule.style,css=style.cssText;
+  if(!/(?:^|;)\s*[\w-]+\s*:\s*(?:!important\s*)?(?:;|$)/.test(css))return css;
+  indexPaintSheet(rule.parentStyleSheet);
+  // Managed declarations already reflect subsequent CSSOM edits and density
+  // projection. The author source is for compilation, not a live fallback.
+  const paint=pendingStyleHooks.has(style)
+   ?pendingDeclarations(style).filter(row=>paintShorthand.test(row.name))
+   :paintDeclarations(style);
+  if(!paint.length)return css;
+  const live=new Set(style),removed=new Map();
+  for(const {properties,priority} of paint)for(const name of properties){
+   if(!live.has(name)&&!removed.get(name))removed.set(name,priority);
+  }
+  const recovered=paint.map(serializeDeclaration).join('')+css;
+  if(!removed.size)return recovered;
+  if(recordRemoval)return recovered+recordRemoval([...removed.keys()]);
+  // Recovered shorthands must not resurrect a removed longhand or suppress
+  // the earlier rule that legitimately supplies it.
+  const value=CSS.supports('background-image','revert-rule')?'revert-rule':'initial';
+  const reset=[...removed].map(([name,priority])=>serializeDeclaration({name,value,priority})).join('');
+  return recovered+reset;
+ }
+ function declarations(style,diagnostics,materialize,names=new Map(),font=false,source,omitShell=false){
   let result;
   if(font){const sheet=new CSSStyleSheet();sheet.replaceSync('@font-face{}');result=sheet.cssRules[0].style;}
   else result=document.createElement('span').style;
-  for(const name of [...style]){
-   let value=style.getPropertyValue(name);
+  const paint=[];
+  const entries=font?[]:paintDeclarations(style,source);
+  entries.push(...[...style].map(name=>({name,value:style.getPropertyValue(name),priority:style.getPropertyPriority(name)})));
+  for(const entry of entries){
+   const {name,priority}=entry;let {value}=entry;
+   if(omitShell&&shellProperty.test(name)){diagnostics.push({kind:'boundary',name,reason:'生成的根样式不能移动消息外壳；内部定位与可信主题不受此限制'});continue;}
+   if(!value.trim())continue;
    if(/expression\s*\(|javascript\s*:|vbscript\s*:|-moz-binding|behavior\s*:/i.test(name+':'+value)){diagnostics.push({kind:'declaration',name,reason:'含可执行声明'});continue;}
    let rejected=false;
    value=value.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi,(all,a,b,c)=>{const safe=safeImage(a??b??c,diagnostics,materialize,font);if(!safe){rejected=true;return 'none';}return `url("${safe.replace(/"/g,'%22')}")`;});
@@ -141,11 +316,12 @@
    if(name==='font'||name==='font-family')for(const [old,next]of names.fonts||[])value=value.replace(new RegExp('(^|[\\s,\"\'])'+old.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=$|[\\s,\"\'])','g'),(_,prefix)=>prefix+next);
    if(name==='animation'||name==='animation-name')for(const [old,next]of names)value=value.replace(new RegExp('(^|[\\s,\\"\\\'])'+old.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=$|[\\s,\\"\\\'])','g'),(_,prefix)=>prefix+next);
    value=value.replace(/url\([^)]*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(-?(?:\d*\.)?\d+)rem\b/gi,(whole,n)=>n===undefined?whole:'calc('+n+'rem / var(--mima-display-rem-unit,1))');
-   result.setProperty(name,value,style.getPropertyPriority(name));
+   if(entry.pending){paint.push(serializeDeclaration({...entry,value}));continue;}
+   result.setProperty(name,value,priority);
    if(value.trim()&&!result.getPropertyValue(name))diagnostics.push({kind:'declaration',name,reason:'浏览器未保留处理后的声明',declaration:(name+':'+value).slice(0,240)});
   }
   if(materialize&&!font)window.MimaUiDensity?.projectStyle(result,'author');
-  return result.cssText;
+  return paint.join('')+result.cssText;
  }
  function selectors(raw){
   const values=[];let part='',quote='',depth=0,bracket=0,escape=false;
@@ -171,7 +347,10 @@
   const units=[];let start=0,braces=0,round=0,square=0,quote='',open=-1,declarationBlock=false;
   const add=end=>{
    const raw=source.slice(start,end).replace(/^(?:\s|\/\*[\s\S]*?\*\/)*/,'').trim();
-   if(raw&&raw!==';')units.push({raw,block:open>=0&&!declarationBlock});
+   if(raw&&raw!==';'){
+    if(open>=0&&!declarationBlock)units.push({raw,block:true,start,end,header:source.slice(start,open),body:source.slice(open+1,source[end-1]==='}'?end-1:end)});
+    else units.push({raw,block:false,start,end});
+   }
    start=end;open=-1;declarationBlock=false;
   };
   for(let i=0;i<source.length;i++){
@@ -180,8 +359,8 @@
    if(quote){if(ch===quote)quote='';continue;}
    if(ch==='"'||ch==="'"){quote=ch;continue;}
    if(ch==='/'&&source[i+1]==='*'){const end=source.indexOf('*/',i+2);if(end<0)break;i=end+1;continue;}
-   if(ch==='(')round++;else if(ch===')')round--;
-   else if(ch==='[')square++;else if(ch===']')square--;
+   if(ch==='(')round++;else if(ch===')'&&round)round--;
+   else if(ch==='[')square++;else if(ch===']'&&square)square--;
    if(round||square)continue;
    if(ch==='{'){if(!braces&&open<0){open=i;declarationBlock=inStyle&&/^(?:\s|\/\*[\s\S]*?\*\/)*--[^:;{}]+:/.test(source.slice(start,i));}braces++;}
    else if(ch==='}'&&braces&&!--braces&&!declarationBlock)add(i+1);
@@ -189,33 +368,100 @@
   }
   add(source.length);return units;
  }
- function auditSource(raw,rules,diagnostics,inStyle=false,fontFace=false,compareRules=true) {
-  const units=cssUnits(raw,inStyle);
-  if(inStyle)for(const unit of units){
-   if(unit.block||unit.raw.startsWith('@'))continue;
-   const declaration=unit.raw.replace(/;\s*$/,'').trim();
-   if(!declaration)continue;
-   const colon=declaration.indexOf(':');
-   let probe;
-   if(fontFace){const sheet=new CSSStyleSheet();sheet.replaceSync('@font-face{'+declaration+'}');probe=sheet.cssRules[0]?.style;}
-   else{probe=document.createElement('span').style;probe.cssText=declaration;}
-   if(colon<1||!probe?.length)diagnostics.push({kind:'declaration',name:colon>0?declaration.slice(0,colon).trim():'',
-    reason:'浏览器未保留此声明',declaration:declaration.slice(0,240)});
+ const nestedDeclarations=rule=>rule?.constructor?.name==='CSSNestedDeclarations';
+ const cssEscape=String.raw`\\(?:[\da-f]{1,6}(?:\r\n|[\t\n\f\r ])?|[^\r\n\f])`;
+ const cssName=String.raw`(?:[\w\u0080-\uffff-]|${cssEscape})+`;
+ const cssNameStart=new RegExp('^@('+cssName+')','i');
+ function unescapeCss(value){
+  return value.replace(/\\(?:([\da-f]{1,6})(?:\r\n|[\t\n\f\r ])?|([^\r\n\f]))/gi,(_,hex,char)=>{
+   if(!hex)return char;
+   const code=parseInt(hex,16);
+   return code>0&&code<=0x10ffff&&!(code>=0xd800&&code<=0xdfff)?String.fromCodePoint(code):'\ufffd';
+  });
+ }
+ let importProbe;
+ function matchesMountedImport(unit,rule,base,probe){
+  if(unit.block)return false;
+  const keyword=cssNameStart.exec(unit.raw);
+  if(!keyword||unescapeCss(keyword[1]).toLowerCase()!=='import')return false;
+  // Constructed sheets discard @import. A document with no browsing context
+  // parses import qualifiers without loading the author's external stylesheet.
+  if(!importProbe){
+   const inert=document.implementation.createHTMLDocument('');
+   importProbe={base:inert.head.appendChild(inert.createElement('base')),style:inert.head.appendChild(inert.createElement('style'))};
   }
-  const candidates=units.filter(unit=>!inStyle||unit.block||unit.raw.startsWith('@'));
-  const parsed=[...rules].filter(rule=>rule.selectorText!==undefined||!rule.style||rule.type===5||rule.keyText!==undefined);
-  if(compareRules&&candidates.length>parsed.length)diagnostics.push({kind:'rule',reason:`浏览器未保留 ${candidates.length-parsed.length} 条样式规则`,rule:candidates.map(v=>v.raw.slice(0,100)).join('；')});
-  for(const [index,unit]of candidates.entries()){
-   if(!unit.block)continue;
-   const rule=compareRules&&candidates.length===parsed.length?parsed[index]:null;
-   const a=unit.raw.indexOf('{'),b=unit.raw.lastIndexOf('}');
-   const header=unit.raw.slice(0,a).trim(),font=rule?.type===5||/^@font-face\b/i.test(header);
-   const group=/^@(media|supports|container|layer|starting-style)\b/i.test(header);
-   // A discarded peer rule must not hide declaration losses in surviving
-   // rules. Source nesting still supplies the correct declaration grammar.
-   const declarationsContext=rule?!!rule.style:font||!header.startsWith('@')||group&&inStyle;
-   if(a>=0&&b>a)auditSource(unit.raw.slice(a+1,b),rule?.cssRules||[],diagnostics,declarationsContext,font,!!rule);
+  const {base:probeBase,style}=importProbe;
+  probeBase.href=base;style.textContent=unit.raw;
+  const sheet=style.sheet,candidate=sheet?.cssRules[0];
+  const exact=candidate?.type===3&&candidate.cssText===rule.cssText;
+  style.textContent='';
+  if(sheet)return exact;
+  // Engines without a CSSOM on inert documents can still parse the resource
+  // token as a namespace URI. Use only an actual import at this cursor.
+  const tail=unit.raw.slice(keyword[0].length).replace(/^(?:\s|\/\*[\s\S]*?\*\/)*/,'');
+  const location=/^(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|url\(\s*(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(?:\\[\s\S]|[^\s"'()\\])*)\s*\))/i.exec(tail);
+  if(!location)return false;
+  probe.replaceSync('@namespace '+location[0]+';');
+  const uri=probe.cssRules[0]?.namespaceURI;
+  if(uri===undefined)return false;
+  try{return new URL(uri,base).href===new URL(rule.href,base).href;}catch(_){return uri===rule.href;}
+ }
+ function sourceRuleKey(rule){
+  if(!rule||nestedDeclarations(rule))return null;
+  const header=rule.selectorText??rule.keyText??rule.cssText.split('{',1)[0].trim();
+  return `${rule.type}:${header}`;
+ }
+ function probeSourceRule(unit,probe,namespaces,nested,keyframes){
+  const descriptor=unit.block&&/^\s*@(property|counter-style|position-try|font-palette-values)\b/i.test(unit.header);
+  const source=unit.block&&!descriptor?unit.header+'{}':unit.raw;
+  const wrapper=keyframes?'@keyframes mima-source-probe':nested?':where(*)':'';
+  probe.replaceSync(namespaces.map(rule=>rule.cssText).join('\n')+'\n'+(wrapper?wrapper+'{'+source+'}':source));
+  const candidate=probe.cssRules[namespaces.length];
+  return sourceRuleKey(wrapper?candidate?.cssRules?.[0]:candidate);
+ }
+ function auditDeclaration(unit,diagnostics,fontFace){
+  if(!diagnostics)return;
+  const declaration=unit.raw.replace(/;\s*$/,'').trim(),colon=declaration.indexOf(':');
+  let probe;
+  if(fontFace){const sheet=new CSSStyleSheet();sheet.replaceSync('@font-face{'+declaration+'}');probe=sheet.cssRules[0]?.style;}
+  else{probe=document.createElement('span').style;probe.cssText=declaration;}
+  if(colon<1||!probe?.length)diagnostics.push({kind:'declaration',name:colon>0?declaration.slice(0,colon).trim():'',
+   reason:'浏览器未保留此声明',declaration:declaration.slice(0,240)});
+ }
+ function auditSource(raw,rules,diagnostics,{nested=false,owner=null,keyframes=false,compare=true,probe=compare?new CSSStyleSheet():null,importBase=null,
+  namespaces=[...(rules[0]?.parentStyleSheet?.cssRules||rules)].filter(rule=>rule.type===10)}={}){
+  let cursor=0,leading=!!owner,run=[];
+  const finishRun=()=>{
+   if(!run.length)return;
+   const style=leading?owner:nestedDeclarations(rules[cursor])?rules[cursor++].style:null;
+   if(style){
+    const source=run.join('\n');
+    if(pendingPaint(style).length)paintSources.set(style,source);
+    capturePendingSources(style,source);
+   }
+   run=[];
+  };
+  for(const unit of cssUnits(raw,nested||!!owner)){
+   if((nested||owner)&&!unit.block&&!unit.raw.startsWith('@')){auditDeclaration(unit,diagnostics,owner?.parentRule?.type===5);run.push(unit.raw);continue;}
+   if(!compare)continue;
+   // The browser independently validates each candidate in its own grammar.
+   // Advance only on a match, so a rejected rule cannot shift its siblings.
+   const hasRun=!leading&&run.length&&nestedDeclarations(rules[cursor]);
+   const rule=rules[cursor+(hasRun?1:0)];
+   const expected=sourceRuleKey(rule);
+   const matches=rule?.type===3&&importBase
+    ?matchesMountedImport(unit,rule,importBase,probe)
+    :expected&&probeSourceRule(unit,probe,namespaces,nested,keyframes)===expected;
+   if(!matches){
+    diagnostics?.push({kind:'rule',reason:'浏览器未保留此样式规则',rule:unit.raw.slice(0,100)});
+    continue;
+   }
+   finishRun();cursor++;leading=false;
+   if(unit.block&&(diagnostics||rule.style||rule.cssRules?.length))auditSource(unit.body,rule.cssRules||[],diagnostics,{
+    nested:rule.selectorText!==undefined||nested,owner:rule.style||null,keyframes:rule.type===7,probe,namespaces
+   });
   }
+  finishRun();
  }
  function parseSource(raw,id,trusted=false) {
   const key=(trusted?'trusted:':'generated:')+raw;let result=sourceCache.get(key);
@@ -259,7 +505,7 @@
   if(!root)return false;
   let depth=0,quote='';for(const c of selector.slice(root[0].length)){if(quote){if(c===quote)quote='';continue;}if(c==='"'||c==="'"){quote=c;continue;}if(c==='('||c==='[')depth++;if(c===')'||c===']')depth--;if(!depth&&/[\s>+~]/.test(c))return false;}return true;
  }
- function nestedSelectors(source,parents){
+ function nestedSelectors(source,parents,scope){
   const parent=parents.length===1?parents[0]:`:is(${parents.join(', ')})`;
   return selectors(source).map(s=>{
    let quote='',brackets=0,value='',found=false;
@@ -271,7 +517,10 @@
     if(c==='[')brackets++;else if(c===']')brackets--;
     if(c==='&'&&!brackets){found=true;value+=parent;}else value+=c;
    }
-   return found?value:parent+' '+value;
+   const target=found?value:parent+' '+value;
+   if(!scope)return target;
+   const i=pseudoIndex(target);
+   return target.slice(0,i)+`:where(${scope},${scope} *)`+target.slice(i);
   });
  }
  const gather=(rules,names,family)=>{
@@ -285,9 +534,9 @@
  };
  function renderRules(rules,host,diagnostics,names,parents=null,family='mima',layout=[]) {
   const block=(selectors,style)=>selectors.map(s=>{
-   const target=scopedSelector(s,host);let body=declarations(style,diagnostics,false,names);
-   if(layout&&targetsShell(s)){const safe=document.createElement('span').style;safe.cssText=body;for(const name of [...safe])if(shellProperty.test(name)){safe.removeProperty(name);diagnostics.push({kind:'boundary',name,reason:'生成的根样式不能移动消息外壳；内部定位与可信主题不受此限制'});}body=safe.cssText;}
-   else if(layout&&hasLayout(style))layout.push(target);
+   const target=scopedSelector(s,host),omitShell=!!layout&&targetsShell(s);
+   const body=declarations(style,diagnostics,false,names,false,undefined,omitShell);
+   if(layout&&!omitShell&&hasLayout(style))layout.push(target);
    return target+'{'+body+'}';
   }).join('\n');
   return [...rules].map(rule=>{
@@ -319,9 +568,7 @@
   names.fonts=new Map();
   for(const s of styles)gather(s.rules,names,id);
   const scoped=styles.map(s=>renderRules(s.rules,host,diagnostics,names,null,id,s.trusted?null:layout)).join('\n');
-  let css=scoped;
-  if(scoped&&typeof window.compileColorModeCss==='function')css=window.compileColorModeCss(scoped);
-  plan={id,css,names,diagnostics,layout:[...new Set(layout)],styleCount:styles.length,tag:null,urls:[]};
+  plan={id,css:scoped,names,diagnostics,layout:[...new Set(layout)],styleCount:styles.length,tag:null,urls:[]};
   cascadeCache.set(key,plan);
   for(const [cacheKey,item] of cascadeCache){if(cascadeCache.size<=96)break;if(!item.tag?.isConnected)cascadeCache.delete(cacheKey);}
   return plan;
@@ -346,7 +593,7 @@
     if(!url)return whole;
     plan.urls.push(url);return `url("${url}")`;
    });
-   document.head.append(tag);window.MimaUiDensity?.projectSheet(tag.sheet,'author');plan.tag=tag;
+   document.head.append(tag);window.MimaUiDensity?.projectTag(tag);plan.tag=tag;
   }
   startGc();
  }
@@ -616,7 +863,7 @@
    for(const attr of [...el.attributes]){
     const n=attr.name.toLowerCase(),v=attr.value;
     if(n==='id'){el.dataset.mimaDisplayId=v;el.id=sourceIds?v:scopeId(scope,v);continue;}
-    if(n==='style'){auditSource(v,[],diagnostics,true,false,false);if(hasLayout(el.style)){inlineLayout.add(el);context.hasInlineLayout=true;}if(/(?:^|;)\s*(?:animation|font)(?:-|\s*:)/i.test(v))inlineSources.set(el,v);const clean=declarations(el.style,diagnostics,shared,names);clean?el.setAttribute('style',clean):el.removeAttribute('style');continue;}
+    if(n==='style'){auditSource(v,[],diagnostics,{nested:true,compare:false});if(hasLayout(el.style)){inlineLayout.add(el);context.hasInlineLayout=true;}if(/(?:^|;)\s*(?:animation|font)(?:-|\s*:)/i.test(v))inlineSources.set(el,v);const clean=declarations(el.style,diagnostics,shared,names,false,v);clean?el.setAttribute('style',clean):el.removeAttribute('style');continue;}
     if(n==='src'&&el.tagName==='IMG'){const safe=safeImage(v,diagnostics,shared);safe?el.setAttribute('src',safe):el.removeAttribute('src');continue;}
     if(n==='href'&&el.tagName==='A'&&v.startsWith('#')){if(!sourceIds)el.setAttribute('href','#'+scopeId(scope,v.slice(1)));continue;}
     if(n==='aria-labelledby'||n==='aria-describedby'){if(!sourceIds)el.setAttribute(n,v.split(/\s+/).map(id=>scopeId(scope,id)).join(' '));continue;}
@@ -652,14 +899,17 @@
   for(const image of images.values())URL.revokeObjectURL(image.url);
   images.clear();ownedUrls.clear();
  });
- window.MimaStoryDisplay={compile,inspectionHtml,compileCss:css,parseFragment,createContext,cleanFragment,scopeHost,
+ window.MimaStoryDisplay={compile,inspectionHtml,compileCss:css,parseFragment,createContext,cleanFragment,scopeHost,scopedPaintText,nestedSelectors,selectors,cssUnits,pseudoIndex,indexPaintSheet,mountedPaintText,cssName,unescapeCss,
+  pendingDeclarations,capturePendingSources,pendingRevision:style=>pendingRevisions.get(style)||0,
+  invalidatePaintRule(style){paintSources.delete(style);},
+  indexPaintSources(raw,rules){auditSource(raw,rules,null);},
   forWindow(target){if(target===window)return window.MimaStoryDisplay;if(!instances.has(target)){target.MimaUiDensity=window.MimaUiDensity;createStoryDisplay(target);instances.set(target,target.MimaStoryDisplay);}return instances.get(target);},
   layoutStats:()=>({hosts:layoutGuards.size,targets:[...layoutGuards.values()].reduce((n,g)=>n+g.targets.size,0),animated:[...layoutGuards.values()].reduce((n,g)=>n+g.animated.size,0)}),
   refreshInlineNames(host,context){
    for(const el of host.querySelectorAll('[style]')){
     const original=inlineSources.get(el);if(!original)continue;
     const source=document.createElement('span');source.style.cssText=original;
-    el.style.cssText=declarations(source.style,context.diagnostics,true,context.plan.names);
+    el.setAttribute('style',declarations(source.style,context.diagnostics,true,context.plan.names,false,original));
    }
   },
   transferInlineSource(old,next,deep=false){
