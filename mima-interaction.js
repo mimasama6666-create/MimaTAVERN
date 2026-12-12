@@ -84,15 +84,27 @@
   for(const kind of KINDS)delete audioRecords[kind];for(const record of records)audioRecords[record.kind]=record;
   personalAudioRevision++;refreshEffective();return getSoundInfo();}
 
- const PREF_DEFAULTS=Object.freeze({motionEnabled:true,soundEnabled:true,particleEnabled:true,transitionsEnabled:true,screenTouchEnabled:true,animation:'theme',volume:100,soundStyle:'classic'});
+ const PREF_DEFAULTS=Object.freeze({motionEnabled:true,soundEnabled:true,particleEnabled:true,transitionsEnabled:true,screenTouchEnabled:true,animation:'theme',volume:100,soundStyle:'classic',
+  inputAccentMode:'theme',inputAccentColor:'#9a6f85',scrollEdgeEnabled:true});
  const PREF_FIELDS=Object.keys(PREF_DEFAULTS);
+ const accentModes=['theme','browser','custom'];
+ const isAccentColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
+ function validatePolishPreferences(p){
+  if(!p||typeof p!=='object'||Array.isArray(p)||
+     Object.hasOwn(p,'inputAccentMode')&&!accentModes.includes(p.inputAccentMode)||
+     Object.hasOwn(p,'inputAccentColor')&&!isAccentColor(p.inputAccentColor)||
+     Object.hasOwn(p,'scrollEdgeEnabled')&&typeof p.scrollEdgeEnabled!=='boolean')throw Error('原生外观偏好格式无效');
+ }
  function normalizePreferences(raw){
   const p=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
   return {motionEnabled:p.motionEnabled!==false,soundEnabled:p.soundEnabled!==false,
     particleEnabled:p.particleEnabled!==false,transitionsEnabled:p.transitionsEnabled!==false,screenTouchEnabled:p.screenTouchEnabled!==false,
     animation:['theme','jelly','press','glow','ripple','float','orbit','twinkle','heartbeat','none'].includes(p.animation)?p.animation:'theme',
     volume:Math.max(0,Math.min(100,Number.isFinite(Number(p.volume))?Math.round(Number(p.volume)):100)),
-    soundStyle:BUILTIN_SOUND_STYLES.includes(p.soundStyle)?p.soundStyle:'classic'};
+    soundStyle:BUILTIN_SOUND_STYLES.includes(p.soundStyle)?p.soundStyle:'classic',
+    inputAccentMode:accentModes.includes(p.inputAccentMode)?p.inputAccentMode:PREF_DEFAULTS.inputAccentMode,
+    inputAccentColor:isAccentColor(p.inputAccentColor)?p.inputAccentColor.toLowerCase():PREF_DEFAULTS.inputAccentColor,
+    scrollEdgeEnabled:p.scrollEdgeEnabled!==false};
  }
  function readPreferences(){try{return normalizePreferences(JSON.parse(localStorage.getItem(PREF_KEY)||'null'));}
   catch(error){console.warn('[Interaction] personal preference read failed; previous data left unchanged',error);return normalizePreferences();}}
@@ -139,14 +151,17 @@
  }
  function setPreference(key,value){
   if(!PREF_FIELDS.includes(key))throw Error('未知的外观交互选项');
-  const next=normalizePreferences({...preferences,[key]:value});
+  const draft={...preferences,[key]:value};
+  validatePolishPreferences(draft);
+  const next=normalizePreferences(draft);
   // Commit to storage before claiming success in the running UI.
   localStorage.setItem(PREF_KEY,JSON.stringify(next));
   preferences=next;
+  window.MimaNativePolish?.applyPreferences(next);
   refreshEffective();
   return {...preferences};
  }
- function reloadPreferences(){preferences=readPreferences();refreshEffective();return {...preferences};}
+ function reloadPreferences(){preferences=readPreferences();window.MimaNativePolish?.applyPreferences(preferences);refreshEffective();return {...preferences};}
  const reduced=()=>typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
  function closestButton(event){
   const path=event.composedPath?.()||[event.target];
@@ -481,9 +496,10 @@
   if(event.target?.matches?.('input,textarea,[contenteditable],[role="textbox"]'))cancelPointers();
  },true);
  document.addEventListener('click',onClick,true);
+ window.MimaNativePolish?.applyPreferences(preferences);
  apply(null); // default theme needs no stored project to feel interactive.
  const ready=reloadSounds().catch(error=>{console.warn('[Interaction] personal audio assets unavailable; records preserved',error);throw error;});
  ready.catch(()=>{}); // Deliberately keep the failure accessible to Settings; no unhandled rejection.
  window.addEventListener('storage',event=>{if(event.key===PREF_KEY)reloadPreferences();});
- window.MimaInteraction={apply,demo,demoCurrent,setSound,clearSound,getSoundInfo,exportSounds,validateSounds,importSounds,previewSoundMerge,mergeSounds,reloadSounds,ready,get:()=>({...settings,sounds:{...settings.sounds}}),getPreferences:()=>({...preferences}),setPreference,reloadPreferences,previewBuiltInSound,getBuiltInSoundStyles:()=>[...BUILTIN_SOUND_STYLES],_normalize:normalize,preferenceKey:PREF_KEY};
+ window.MimaInteraction={apply,demo,demoCurrent,setSound,clearSound,getSoundInfo,exportSounds,validateSounds,importSounds,previewSoundMerge,mergeSounds,reloadSounds,ready,get:()=>({...settings,sounds:{...settings.sounds}}),getPreferences:()=>({...preferences}),setPreference,reloadPreferences,validatePolishPreferences,previewBuiltInSound,getBuiltInSoundStyles:()=>[...BUILTIN_SOUND_STYLES],_normalize:normalize,preferenceKey:PREF_KEY};
 })();

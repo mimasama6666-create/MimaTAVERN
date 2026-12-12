@@ -8,6 +8,10 @@ html[data-mima-feedback="on"] .session-drawer :is(button,.session-item){touch-ac
 @keyframes mimaTapParticle{0%{transform:translate(-50%,-50%) scale(.48) rotate(0);opacity:0}17%{opacity:.95}58%{opacity:.8}100%{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(.92) rotate(var(--turn,20deg));opacity:0}}
 html[data-mima-menu-motion="on"] .app-shell > .mima-feature-menu:not(.hidden){animation:mimaMenuEnter 240ms cubic-bezier(.2,.8,.2,1) both;transform-origin:top center}
 html[data-mima-menu-motion="on"] .modal:not(.hidden) > .modal-panel{animation:mimaPanelEnter 240ms cubic-bezier(.2,.8,.2,1) both}
+@keyframes mimaContextMenuEnter{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:no-preference) {
+ html[data-mima-menu-motion="on"] :where(.session-action-menu,.mima-css-more-menu):not(.hidden){animation:mimaContextMenuEnter 125ms ease-out both}
+}
 @keyframes mimaMenuEnter{from{opacity:0;transform: translateY(calc(-7px * var(--mima-component-unit))) scale(0.988)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes mimaPanelEnter{from{opacity:.4;transform: translateY(calc(12px * var(--mima-component-unit)))}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.mima-tap-particle-field{display:none!important;animation:none!important}html[data-mima-menu-motion="on"] .app-shell > .mima-feature-menu:not(.hidden),html[data-mima-menu-motion="on"] .modal:not(.hidden) > .modal-panel{animation:none!important}}

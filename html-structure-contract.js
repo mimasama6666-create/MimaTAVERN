@@ -59,6 +59,11 @@
  // Opt-in structure contract: mixed HTML prefix + unwrapped narrative prose + status tail.
  // Legacy selector-only contracts retain their historical semantics.
  const statusOrder=['mima-gaze','mima-bond','mima-abyss','mima-pulse','mima-cocoon','mima-echo','mima-pets','mima-nexus'];
+ function readingRegion(host){
+   const head=host.getElementsByClassName('mima-current'),tail=host.getElementsByClassName(statusOrder[0]);
+   if(head.length!==1||tail.length!==1||head[0].contains(tail[0])||!(head[0].compareDocumentPosition(tail[0])&Node.DOCUMENT_POSITION_FOLLOWING))return null;
+   const range=host.ownerDocument.createRange();range.setStartAfter(head[0]);range.setEndBefore(tail[0]);return range;
+ }
  function threePart(content,{strictValues=false}={},parsedBody=null,parsedSyntax=null){
    const source=String(content||''),body=parsedBody||elTree(source),missing=[],warnings=[];
    const balanced=parsedSyntax||rawBalance(source);
@@ -521,5 +526,5 @@
    if(!comparable(model,contract.bodySelector).isEqualNode(comparable(elTree(admit.targetHtml),contract.bodySelector)))throw htmlError('E_HTML_AI_LAYOUT_OR_DYNAMIC_UNVERIFIED');
    return {ok:true,missingFields:admit.missingFields,normalizedContent:admit.targetHtml};
  }
- window.MimaHtmlStructure=Object.freeze({selectors,configErrors,repairAttempt,inspect,threePart,continuationKind,propose,finalizeProposal,finalizeWithProse,aiAdmission,verifyReformat,rawBalance,closeUnclosedTags});
+ window.MimaHtmlStructure=Object.freeze({selectors,configErrors,repairAttempt,inspect,threePart,readingRegion,continuationKind,propose,finalizeProposal,finalizeWithProse,aiAdmission,verifyReformat,rawBalance,closeUnclosedTags});
 })();

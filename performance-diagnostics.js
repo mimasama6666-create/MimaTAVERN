@@ -33,7 +33,8 @@
     if(k==='history_update'){entry.hydrated+=Number(extra.hydrated)||0;entry.suspended+=Number(extra.suspended)||0;}
   }
   const detailKinds=['css_apply_start','css_apply_success','css_apply_failed','css_apply_cancelled','css_apply_skipped','css_style_write',
-    'css_resource_prepare','font_idb_metadata','font_idb_binary','font_face_register','font_face_load_start','font_face_load_success','font_face_load_error'];
+    'css_resource_prepare','css_resource_ready','css_selector_compile','css_style_mount','css_canvas_settled','reading_paper',
+    'font_idb_metadata','font_idb_binary','font_face_register','font_face_load_start','font_face_load_success','font_face_load_error'];
   function detail(kind,duration=0,extra={}){
     const s=state;if(!s||s.endedISO||!isVisible()||!detailKinds.includes(kind))return;
     const entry=s.phases[s.phase].events[kind];entry.count++;

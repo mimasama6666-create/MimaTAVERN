@@ -251,3 +251,5 @@
 
 :host([data-mima-mode="night"]) :is(.atl-preview-toolbar,.atl-preview-foot,.atl-splitter){background:var(--atl-bg);color:var(--atl-text);border-color:var(--atl-line)}
 :host([data-mima-mode="night"]) :is(.atl-preview-toolbar button,.atl-preview-toolbar select,.atl-split-presets button){background:#26252d;color:var(--atl-text);border-color:var(--atl-line)}
+
+[data-sticker-drag].is-dragging{outline:1px solid var(--accent,#8c6279);outline-offset:2px;cursor:grabbing}

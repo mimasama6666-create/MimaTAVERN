@@ -1,11 +1,11 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R12",
-  "date": "2026-12-02",
-  "source_base": "R51-R11",
-  "production_base_sha256": "7faed54f3b4eb1081d779fada37aa4169f8ffd19f1b5f30ee14be7594697b176",
-  "repository_base_sha256": "3ea7b02516538807342af03d4e46300728eb241e893aae083269e177b0cefc5f",
+  "revision": "R51-R22-V12-REPAIR8",
+  "date": "2026-12-13",
+  "source_base": "R51-R22-V12-REPAIR7",
+  "production_base_sha256": "bea649f89b7d872848cd578436887c80fc35a08afd4647398ddaf1cdb643c40c",
+  "repository_base_sha256": "edffb6cc4bd974715aac0d437e839cb7cdd0d5ea2f9a1a0e795ca6249e97382a",
   "user_resources": "explicit import only",
-  "presentation_reference": "R51-R11 program and viewport with scalable author typography and explicit daytime paint",
-  "validation_status": "Candidate. Local browser rendering and browser auto-dark reproduction; native iOS pending."
+  "presentation_reference": "REPAIR7 targeted reading geometry and transparent background repair with diagnostic provenance display",
+  "validation_status": "Chrome for Testing and WebKitGTK over local HTTP with native IndexedDB and an isolated SSE fixture. Physical iOS and paid providers pending."
 }

@@ -3,15 +3,16 @@
    Only an explicitly confirmed manual recovery may copy a retained reply back.
    Failed writes are reported, never used to classify a model reply as successful. */
 (()=>{'use strict';
- const DB='MimaTAVERN_Native_Diagnostics_V1',STORE='entries',CANDIDATES='full_candidates',META='entry_meta_v1',MAINT='diagnostic_meta_state_v1';
+ const DB='MimaTAVERN_Native_Diagnostics_V1',STORE='entries',CANDIDATES='full_candidates',META='entry_meta_v1',MAINT='diagnostic_meta_state_v1',REQUESTS='request_payloads_v1';
  const LIMIT_COUNT=30,LIMIT_DAYS=14,LIMIT_BYTES=24*1024*1024,MAX_REQUEST_CHARS=4*1024*1024,MAX_BAD_REPLY_CHARS=128*1024;
  let dbPromise=null,queue=Promise.resolve(),lastError='';
  const pickString=(s,max)=>String(s??'').slice(0,max);
+ const bodyKey=id=>id+':body';
  function notice(e){lastError=`${e?.name||'StorageError'}：${e?.message||String(e)}`;console.error('咪嘛馆诊断日志无法持久化（未改写剧情数据库）',e);}
  function open(){
    if(!('indexedDB' in window))return Promise.reject(new Error('当前浏览器不支持 IndexedDB，无法保留诊断日志'));
    if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
-     const r=indexedDB.open(DB,4);
+     const r=indexedDB.open(DB,5);
      r.onupgradeneeded=(upgrade)=>{
        const db=r.result,st=db.objectStoreNames.contains(STORE)?r.transaction.objectStore(STORE):db.createObjectStore(STORE,{keyPath:'id'});
        // Upgrade the existing diagnostic store in place. IndexedDB builds this
@@ -19,6 +20,7 @@
        if(!st.indexNames.contains('sessionId'))st.createIndex('sessionId','sessionId',{unique:false});
        if(!st.indexNames.contains('traceId'))st.createIndex('traceId','traceId',{unique:false});
        if(!db.objectStoreNames.contains(CANDIDATES))db.createObjectStore(CANDIDATES,{keyPath:'id'});
+       if(!db.objectStoreNames.contains(REQUESTS))db.createObjectStore(REQUESTS,{keyPath:'id'});
        const meta=db.objectStoreNames.contains(META)?r.transaction.objectStore(META):db.createObjectStore(META,{keyPath:'id'});
        if(!meta.indexNames.contains('createdAtMs'))meta.createIndex('createdAtMs','createdAtMs');
        if(!meta.indexNames.contains('sessionId'))meta.createIndex('sessionId','sessionId');
@@ -37,19 +39,20 @@
  // Metadata is the only input to routine pruning and list rendering. A legacy
  // full row is materialized only once in a bounded, resumable migration batch.
  function transact(job){const next=queue.then(job).then(value=>{lastError='';return value});queue=next.catch(notice);return next;}
- function finished(tx){return new Promise((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error||new Error('诊断日志事务已中止'));tx.onerror=()=>reject(tx.error||new Error('诊断日志事务失败'));});}
+ function finished(tx){return new Promise((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error||new Error('诊断日志事务已中止'));tx.onerror=event=>reject(event.target?.error||tx.error||new Error('诊断日志事务失败'));});}
  function roughSize(row){try{return JSON.stringify(row).length*2+(Number(row?.requestArchive?.blob?.size)||0)}catch(_){return null;}}
  function metadata(row,prior=null){
+   const stateBytes=roughSize(row);
    return {id:String(row.id),sessionId:String(row.sessionId||''),traceId:String(row.traceId||''),
      action:String(row.action||''),turnId:String(row.turnId||''),requestId:String(row.requestId||''),
      generationId:String(row.generationId||''),generationAttempt:Number(row.generationAttempt)||0,
      createdAt:String(row.createdAt||''),createdAtMs:Number.isFinite(Number(row.createdAtMs))&&Number(row.createdAtMs)>0?Number(row.createdAtMs):null,
-     status:String(row.status||''),requestOperation:String(row.requestAudit?.operation||''),model:String(row.model||''),phase:String(row.phase||''),
-     estimatedInputTokens:row.requestTokenEstimate?.inputTokens??row.requestAudit?.tokenEstimate?.inputTokens??null,
+     status:String(row.status||''),requestOperation:String(row.requestOperation||row.requestAudit?.operation||''),model:String(row.model||''),phase:String(row.phase||''),
+     estimatedInputTokens:row.estimatedInputTokens??row.requestTokenEstimate?.inputTokens??row.requestAudit?.tokenEstimate?.inputTokens??null,
      finishKind:String(row.finishKind||''),finishReason:String(row.finishReason||''),
      errorCode:String(row.error?.code||''),httpStatus:Number(row.transport?.httpStatus||row.error?.status)||0,
      requestSent:row.requestSent!==false,requestSerialized:row.requestSerialized===true||!!row.request,fetchInvoked:row.fetchInvoked===true,requestDispatchAttempted:row.requestDispatchAttempted===true,responseReceived:!!row.transport?.responseReceivedAt,manualRecovery:!!row.manualRecovery,
-     entryBytes:roughSize(row),candidateBytes:prior?.candidateBytes??0,
+     entryBytes:stateBytes===null?null:stateBytes+(row.requestPayloadBytes||0),candidateBytes:prior?.candidateBytes??0,
      hasCandidate:prior?.hasCandidate===true,settledAt:row.settledAt||null,
      revision:(Number(prior?.revision)||0)+1};
  }
@@ -130,11 +133,11 @@
    // Re-check revision and candidate ownership in the WRITE transaction. A
    // second tab that retained a reply after the read can never lose it here.
    for(let i=0;i<deletes.length;i+=BATCH){
-     const part=deletes.slice(i,i+BATCH),t=db.transaction([STORE,CANDIDATES,META],'readwrite');
-     const ms=t.objectStore(META),es=t.objectStore(STORE),cs=t.objectStore(CANDIDATES);
+     const part=deletes.slice(i,i+BATCH),t=db.transaction([STORE,CANDIDATES,META,REQUESTS],'readwrite');
+     const ms=t.objectStore(META),es=t.objectStore(STORE),cs=t.objectStore(CANDIDATES),ps=t.objectStore(REQUESTS);
      for(const old of part){const live=await waitRequest(ms.get(old.id));
        if(!live||live.revision!==old.revision||live.hasCandidate!==old.hasCandidate)continue;
-       es.delete(old.id);cs.delete(old.id);ms.delete(old.id);
+       es.delete(old.id);cs.delete(old.id);ps.delete(old.id);ps.delete(bodyKey(old.id));ms.delete(old.id);
      }
      await finished(t);
    }
@@ -163,25 +166,55 @@
    void transact(async()=>{const db=await open(),tx=db.transaction([STORE,META],'readwrite');tx.objectStore(STORE).put(row);tx.objectStore(META).put(metadata(row));await finished(tx);}).then(scheduleMaintenance).catch(()=>{});
    return id;
  }
+ async function prepareRequestPayload(id,data){
+   const request=data.request||{},serialized=typeof data.serializedRequest==='string'?data.serializedRequest:JSON.stringify(request);
+   const original=new Blob([serialized],{type:'application/json'});
+   const gzip=serialized.length>MAX_REQUEST_CHARS&&typeof CompressionStream==='function'&&typeof DecompressionStream==='function';
+   // An ordinary body is an exact serialized string. Large ones use encoded
+   // bytes to preserve gzip without relying on an IDB Blob side file. Some
+   // WebKit stores reject that side file even though IDB otherwise works.
+   const binary=gzip?await new Response(original.stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+     :serialized.length>MAX_REQUEST_CHARS?await original.arrayBuffer():null;
+   const storedBody=binary?{id:bodyKey(id),binary}:{id:bodyKey(id),raw:serialized};
+   const requestAudit=data.requestAudit||null;
+   const messageSources=[];
+   const sourceKeys=['kind','sourceId','messageId','resourceId','name','section','path','slot','declaredRole','originalRole','depth','position','storyPlacement','actualStoryPlacement','injectionPosition','priority','positionAdaptation','authorVariables','authorityVersion','enabled','inputProjection','contentSha256'];
+   if(Array.isArray(data.messageSources))for(const source of data.messageSources){
+     messageSources.push(Object.fromEntries(sourceKeys.filter(key=>Object.hasOwn(source||{},key)).map(key=>[key,source[key]])));
+   }
+   const body=Array.isArray(request.messages)?request:JSON.parse(serialized);
+   const requestTokenEstimate=requestAudit?.tokenEstimate||window.MimaStandalone?.estimateRequestTokens?.(body)||null;
+   const requestArchive={encoding:gzip?'gzip':'utf8',rawChars:serialized.length,rawBytes:original.size,storedBytes:binary?.byteLength??original.size};
+   const proof={id,requestAudit,messageSources,requestTokenEstimate,requestArchive};
+   const proofBytes=roughSize(proof);
+   if(proofBytes===null)throw Error('E_DIAGNOSTIC_PAYLOAD_SIZE');
+   return {proof,storedBody,bytes:proofBytes+(binary?.byteLength??serialized.length*2)};
+ }
+ function sameRequestOwner(row,data){
+   const trace=data.traceId||data.ownerTraceId;
+   const attempt=Number(data.generationAttempt||data.attempt)||0;
+   return !(trace&&row.traceId&&String(trace)!==row.traceId||
+     data.sessionId&&String(data.sessionId)!==row.sessionId||
+     data.generationId&&row.generationId&&String(data.generationId)!==row.generationId||
+     attempt&&row.generationAttempt&&attempt!==row.generationAttempt||
+     data.requestId&&row.requestId&&String(data.requestId)!==row.requestId);
+ }
  function event(id,data={}){
    if(!id||!data||!['generation_prepared','dispatch_attempt','request','fetch_invoked','transport_response','provider_result','settlement','manual_recovery','timing','preflight_failure','transformation_provenance','protocol_boundary'].includes(data.type))return Promise.resolve();
    return transact(async()=>{
-     // Compression finishes before opening a transaction; never let an IDB
-     // transaction auto-close while waiting for a stream. Only large requests
-     // use this separate Blob representation; normal metadata remains small.
-     let requestArchive=null;
-     if(data.type==='request'){
-       const raw=typeof data.serializedRequest==='string'?data.serializedRequest:JSON.stringify(data.request||{});
-       if(raw.length>MAX_REQUEST_CHARS){
-         const original=new Blob([raw],{type:'application/json'});
-         const gzip=typeof CompressionStream==='function';
-         const blob=gzip?await new Response(original.stream().pipeThrough(new CompressionStream('gzip'))).blob():original;
-         requestArchive={blob,encoding:gzip?'gzip':'utf8',rawChars:raw.length,rawBytes:original.size,storedBytes:blob.size};
+     // Compression has to finish before the native write transaction begins.
+     const payload=data.type==='request'?await prepareRequestPayload(id,data):null;
+     const db=await open(),tx=db.transaction(payload?[STORE,META,REQUESTS]:[STORE,META],'readwrite');
+     const done=finished(tx);
+     const st=tx.objectStore(STORE),ms=tx.objectStore(META);
+     try{
+       const row=await waitRequest(st.get(id));
+       // A deleted entry or a different request owner cannot be updated.
+       if(!row){await done;return;}
+       if(!sameRequestOwner(row,data))throw Error('E_DIAGNOSTIC_REQUEST_IDENTITY_MISMATCH');
+       if(row.settledAt&&['request','provider_result','settlement','preflight_failure'].includes(data.type)){
+         await done;return;
        }
-     }
-     const db=await open();const tx=db.transaction([STORE,META],'readwrite'),st=tx.objectStore(STORE),ms=tx.objectStore(META),row=await waitRequest(st.get(id));
-     // Deleting a record is final, even if a request still runs.
-     if(row){
        if(data.type==='generation_prepared'){
          // Write correlation before fetch. Even when the later request-logging
          // transaction fails, verified primary fragments can still be found.
@@ -207,36 +240,47 @@
          row.configuredWindow=Number(data.configuredWindow)||0;row.sourceCount=Number(data.sourceCount)||0;
          row.preparationElapsedMs=Number(data.preparationElapsedMs)||0;
          row.error={code:pickString(data.code,120),message:pickString(data.message,3000),details:pickString(data.details,6000),status:0};
-       }else if(data.type==='request'){
+       }else if(payload){
+         const proof=payload.proof,requestSha=proof.requestAudit?.bodySha256||null;
+         if(row.requestPayloadBytes||row.request||row.requestArchive){
+           if(requestSha&&requestSha===(row.requestBodySha256||row.requestAudit?.bodySha256)){
+             await done;return;
+           }
+           throw Error('E_DIAGNOSTIC_REQUEST_IMMUTABLE');
+         }
          const req=data.request||{};
-         // Preserve the final serialization's key order and all actual body fields.
-         // This body contains no API headers or credentials added by the client.
-         const serialized=typeof data.serializedRequest==='string'?data.serializedRequest:JSON.stringify(req);
-         const safe=requestArchive?req:JSON.parse(serialized);
-         row.requestMeta={model:safe.model,
+         const old=await waitRequest(ms.get(id));
+         row.requestMeta={model:req.model,
            max_tokens:Number.isSafeInteger(req.max_tokens)&&req.max_tokens>=0?req.max_tokens:null,
            top_p:Number.isFinite(req.top_p)&&req.top_p>=0&&req.top_p<=1?req.top_p:null,
            reasoning_effort:['low','medium','high'].includes(req.reasoning_effort)?req.reasoning_effort:null,
            temperature:Number.isFinite(req.temperature)?req.temperature:null,
            stream:req.stream===true,
            gemini_thoughts:req.extra_body?.google?.thinking_config?.include_thoughts===true};
-         // Exact protocol body, plus source metadata outside the messages. No credentials or headers.
-         const sourceKeys=['kind','sourceId','messageId','resourceId','name','section','path','slot','declaredRole','originalRole','depth','position','priority','positionAdaptation','authorVariables','authorityVersion','enabled','inputProjection','contentSha256'];
-         row.messageSources=Array.isArray(data.messageSources)?data.messageSources.map(source=>Object.fromEntries(sourceKeys.filter(key=>Object.hasOwn(source||{},key)).map(key=>[key,source[key]]))):[];
-         const all=serialized;
-         row.requestAudit=data.requestAudit||null;
-         row.requestTokenEstimate=data.requestAudit?.tokenEstimate||window.MimaStandalone?.estimateRequestTokens?.(safe)||null;
-         if(data.requestAudit?.summary)row.requestPurity=data.requestAudit.summary;
-         row.request=requestArchive?null:safe;
-         if(requestArchive)row.requestArchive=requestArchive;else delete row.requestArchive;
+         row.requestBodySha256=requestSha;
+         row.requestPayloadBytes=payload.bytes;
+         row.requestOperation=proof.requestAudit?.operation||'';
+         row.estimatedInputTokens=proof.requestTokenEstimate?.inputTokens??null;
+         if(proof.requestAudit?.summary)row.requestPurity=proof.requestAudit.summary;
          row.requestTruncated=false;
-         row.requestChars=all.length;row.messageCount=safe.messages.length;row.model=safe.model;row.requestId=pickString(data.requestId,120);row.endpointOrigin=pickString(data.endpointOrigin,260);row.status='requesting';
+         row.requestChars=proof.requestArchive.rawChars;
+         row.messageCount=Array.isArray(req.messages)?req.messages.length:proof.requestAudit?.messageCount??0;
+         row.model=req.model||row.model;row.requestId=pickString(data.requestId,120);
+         row.endpointOrigin=pickString(data.endpointOrigin,260);row.status='requesting';
          row.requestSerialized=true;
-         row.requestEvidenceState=requestArchive?'archived_complete':'complete';
-         // Keep legacy conservative requestSent semantics for existing retry/recovery guards.
+         row.requestEvidenceState=row.requestChars>MAX_REQUEST_CHARS?'archived_complete':'complete';
+         // Keep legacy conservative transport semantics for retry/recovery.
          row.requestSent=true;
-         row.requestBytes=Number(data.requestBytes)||0;row.preparationElapsedMs=Number.isFinite(data.preparationElapsedMs)?data.preparationElapsedMs:null;
-         row.serializationElapsedMs=Number(data.serializationElapsedMs)||0;row.generationId=pickString(data.generationId,120);row.generationAttempt=Number(data.generationAttempt)||null;
+         row.requestBytes=Number(data.requestBytes)||proof.requestArchive.rawBytes;
+         row.preparationElapsedMs=Number.isFinite(data.preparationElapsedMs)?data.preparationElapsedMs:null;
+         row.serializationElapsedMs=Number(data.serializationElapsedMs)||0;
+         row.generationId=pickString(data.generationId||row.generationId,120);
+         row.generationAttempt=Number(data.generationAttempt)||row.generationAttempt||null;
+         // Body, immutable source proof, entry and index share this commit.
+         const archive=tx.objectStore(REQUESTS);
+         archive.add(proof);archive.add(payload.storedBody);
+         st.put(row);ms.put(metadata(row,old));await done;
+         return;
        }else if(data.type==='timing'){
          row.timings=Array.isArray(row.timings)?row.timings:[];
          row.timings.push({phase:pickString(data.phase,80),requestId:pickString(data.requestId||row.requestId,120),
@@ -288,12 +332,14 @@
            row.error={code:pickString(data.code,120),message:pickString(data.message,3000),details:pickString(data.details,6000),status:Number(data.httpStatus)||0};
          }
        }
-       st.put(row);const old=await waitRequest(ms.get(id));ms.put(metadata(row,old));
+       const old=await waitRequest(ms.get(id));
+       st.put(row);ms.put(metadata(row,old));
+       await done;
+     }catch(error){
+       try{tx.abort();}catch(_){/* The browser already closed this transaction. */}
+       await done.catch(()=>{});
+       throw error;
      }
-     await finished(tx);
-     // Retention is checked on new diagnostic creation and when the owner opens
-     // the diagnostic list. Pruning on *every* SSE/timing/settlement event copied
-     // all long Prompts into JS during generation and the failure popup.
    });
  }
  // Never join UI events using the legacy page-local turnId. Exact traceId
@@ -328,9 +374,47 @@
      await finished(tx);
    });
  }
+ function withRecordedPresetPositions(row){
+   const {requestAudit:audit,messageSources:sources,requestBodySha256:sentHash}=row;
+   if(!Array.isArray(sources)||!Array.isArray(audit?.rows)||!audit.bodySha256||
+      sentHash&&audit.bodySha256!==sentHash)return row;
+   let result=null;
+   for(const proof of audit.rows){
+     if(proof?.category!=='preset'||proof.role!=='system'||proof.verification!=='verified'||
+        proof.sourceMatch!=='matched'||!proof.injectionPosition||
+        window.MimaLocalStore?.presetInjectionPosition(proof)!==proof.injectionPosition)continue;
+     const source=sources[proof.index];
+     if(source?.kind!=='preset'||Object.hasOwn(source,'injectionPosition')||!proof.sourceId||
+        source.sourceId!==proof.sourceId||!proof.contentSha256||source.contentSha256!==proof.contentSha256)continue;
+     result??=sources.slice();
+     result[proof.index]={...source,injectionPosition:proof.injectionPosition};
+   }
+   // Repair only the read view, so inspection and JSON export agree while the
+   // immutable audit, request bytes and saved historical records stay intact.
+   return result?{...row,messageSources:result}:row;
+ }
+ async function getForDisplay(id){
+   await queue;const db=await open(),tx=db.transaction([STORE,REQUESTS],'readonly'),done=finished(tx);
+   try{
+     const row=await waitRequest(tx.objectStore(STORE).get(String(id)));
+     const payload=row?.requestPayloadBytes?await waitRequest(tx.objectStore(REQUESTS).get(row.id)):null;
+     await done;
+     if(!row)return null;
+     if(row.requestPayloadBytes&&!payload)return {...row,requestArchiveMissing:true};
+     return withRecordedPresetPositions(payload?{...row,requestAudit:payload.requestAudit,messageSources:payload.messageSources,
+       requestTokenEstimate:payload.requestTokenEstimate,requestArchive:payload.requestArchive}:row);
+   }catch(error){await done.catch(()=>{});throw error;}
+ }
  async function get(id){
-   await queue;const db=await open(),tx=db.transaction(STORE,'readonly'),done=finished(tx);
-   const row=await waitRequest(tx.objectStore(STORE).get(String(id)));await done;return row||null;
+   const row=await getForDisplay(id);
+   if(row?.requestPayloadBytes&&row.requestChars<=MAX_REQUEST_CHARS&&row.requestArchive)
+     row.request=(await readRequestBody(row)).body;
+   return row;
+ }
+ async function getForRecovery(id){
+   await queue;
+   const db=await open(),tx=db.transaction(STORE,'readonly');
+   return (await waitRequest(tx.objectStore(STORE).get(String(id))))||null;
  }
  // A format-rejected full Provider reply must never depend on the 128 KiB
  // diagnostic preview or automatic 14-day pruning. Keep the original immutable
@@ -358,7 +442,12 @@
  async function fullCandidate(id){await queue;const db=await open(),tx=db.transaction(CANDIDATES,'readonly');return (await waitRequest(tx.objectStore(CANDIDATES).get(String(id))))||null;}
  async function recoverySource(record){
    const saved=await fullCandidate(record.id);
-   if(saved)return {id:record.id,raw:saved.raw,rawChars:saved.rawChars,complete:true,digest:saved.rawDigest,source:'full_candidate'};
+   if(saved){
+     if(typeof saved.raw!=='string'||saved.raw.length!==saved.rawChars||!saved.rawDigest||
+        (await window.MimaRequestHash.digestText(saved.raw)).sha256!==saved.rawDigest)
+       throw Error('失败回复原文完整性校验失败，已保留诊断与归档');
+     return {id:record.id,raw:saved.raw,rawChars:saved.rawChars,complete:true,digest:saved.rawDigest,source:'full_candidate'};
+   }
    const raw=String(record.rawRejectedReply||'');
    const legacyLimited=String(record.action||'').startsWith('compat_')&&raw.length===24000&&!record.replyCaptureVersion;
    let ledgerReadError='';
@@ -371,27 +460,40 @@
      const receipt=read.receipt;
      const ownerMatches=!record.traceId||!receipt?.ownerId||receipt.ownerId===record.traceId;
      const dispatched=receipt?.requestDispatchAttempted===true||record.requestDispatchAttempted===true||record.requestSent===true||!!record.transport?.responseReceivedAt;
-     const last=record.request?.messages?.at(-1),prefix=last?.role==='assistant'&&last.prefix===true?String(last.content||''):'';
-     let matches=typeof read.text==='string'&&read.text.startsWith(raw),prefixObserved=false;
-     if(!matches&&prefix){
-       if(raw.startsWith(prefix)){matches=read.text?.startsWith(raw.slice(prefix.length));prefixObserved=matches&&raw.length>prefix.length;}
-       else if(prefix.startsWith(raw))matches=true;
-     }
-     if(dispatched&&ownerMatches&&read.complete&&read.text?.trim()&&matches&&read.text.length>=raw.length&&(!raw||record.rejectedReplyTruncated||read.text.length>raw.length)){
-       const expected=Math.max(prefixObserved?0:Number(record.responseChars)||0,...(record.timings||[]).map(t=>Math.max(0,(Number(t.receivedChars)||0)-(prefixObserved&&['first_visible_delta','last_delta','stream_finish'].includes(t.phase)?prefix.length:0),Number(t.chars)||0)));
-       // Contiguous local fragments are not proof the provider completed. An
-       // interrupted stream stays explicitly PARTIAL even when locally intact.
-       const complete=record.finishKind==='complete'&&expected>0&&read.text.length>=expected;
-       return {id:record.id,raw:read.text,rawChars:read.text.length,complete,digest:null,source:'stream_fragments'};
+     if(dispatched&&ownerMatches&&read.complete&&read.text?.trim()&&read.text.length>=raw.length&&(!raw||record.rejectedReplyTruncated||read.text.length>raw.length)){
+       let matches=read.text.startsWith(raw),prefixObserved=false,prefix='';
+       if(!matches){
+         // Some older continuation previews include the supplied assistant
+         // prefix, unlike the transport ledger. Use its immutable proof when
+         // possible. Only that legacy mismatch can need archived prefix text.
+         const proof=record.requestPayloadBytes?await getForDisplay(record.id):record;
+         const tail=proof?.requestAudit?.rows?.at(-1);
+         if(tail?.role==='assistant'&&tail.prefix===true&&tail.contentSha256&&Number.isSafeInteger(tail.chars)&&tail.chars>0&&raw.length>=tail.chars){
+           const source=raw.slice(0,tail.chars);
+           if((await window.MimaRequestHash.digestText(source)).sha256===tail.contentSha256)prefix=source;
+         }else if(!tail||tail.role==='assistant'&&tail.prefix===true){
+           const request=proof?.request||(proof?.requestArchive?(await readRequestBody(proof)).body:null);
+           const last=request?.messages?.at(-1);
+           if(last?.role==='assistant'&&last.prefix===true)prefix=String(last.content||'');
+         }
+         if(prefix&&raw.startsWith(prefix)){matches=read.text.startsWith(raw.slice(prefix.length));prefixObserved=matches&&raw.length>prefix.length;}
+         else if(prefix&&prefix.startsWith(raw))matches=true;
+       }
+       if(matches){
+         const expected=Math.max(prefixObserved?0:Number(record.responseChars)||0,...(record.timings||[]).map(t=>Math.max(0,(Number(t.receivedChars)||0)-(prefixObserved&&['first_visible_delta','last_delta','stream_finish'].includes(t.phase)?prefix.length:0),Number(t.chars)||0)));
+         // Contiguous local fragments are not proof the provider completed.
+         const complete=record.finishKind==='complete'&&expected>0&&read.text.length>=expected;
+         return {id:record.id,raw:read.text,rawChars:read.text.length,complete,digest:null,source:'stream_fragments'};
+       }
      }
      }catch(error){ledgerReadError=String(error?.message||error);console.warn('独立流式账本读取失败，保留现有诊断原文',{diagnosticId:record.id,error});}
    }
    return {id:record.id,raw,rawChars:raw.length,complete:!!raw&&!record.rejectedReplyTruncated&&!legacyLimited,digest:null,source:'diagnostic_preview',...(ledgerReadError?{ledgerReadError}:{})};
  }
- async function candidatePreview(id){const record=await get(id);if(!record)throw Error('诊断记录不存在');return recoverySource(record);
+ async function candidatePreview(id){const record=await getForRecovery(id);if(!record)throw Error('诊断记录不存在');return recoverySource(record);
  }
  async function recoveryCandidate(id,{allowPartial=false,allowUnsettled=false}={}){
-   const row=await get(id),bad=message=>{throw Object.assign(new Error(message),{code:'E_REPLY_RECOVERY_UNAVAILABLE'});};
+   const row=await getForRecovery(id),bad=message=>{throw Object.assign(new Error(message),{code:'E_REPLY_RECOVERY_UNAVAILABLE'});};
    if(!row)bad('诊断记录已清理，无法恢复。');
    if(!['rejected','aborted','conflict'].includes(row.status)&&!(allowUnsettled===true&&['requesting','provider_returned'].includes(row.status)&&row.generationId&&Number.isInteger(row.generationAttempt)))bad('本记录不是已结算的坏回复，也不是经主人确认的原生未结算请求。');
    const candidate=await recoverySource(row);
@@ -433,41 +535,59 @@
    }
    return rows;
  }
- function remove(id){return transact(async()=>{const db=await open(),tx=db.transaction([STORE,CANDIDATES,META],'readwrite');
-   tx.objectStore(STORE).delete(id);tx.objectStore(CANDIDATES).delete(id);tx.objectStore(META).delete(id);await finished(tx);
+ function remove(id){return transact(async()=>{const db=await open(),tx=db.transaction([STORE,CANDIDATES,META,REQUESTS],'readwrite');
+   for(const name of [STORE,CANDIDATES,META,REQUESTS])tx.objectStore(name).delete(id);
+   tx.objectStore(REQUESTS).delete(bodyKey(id));await finished(tx);
  });}
  function clearSession(sessionId){return transact(async()=>{
    await ensureMigrated();const db=await open(),tx=db.transaction(META,'readonly');
    const rows=await waitRequest(tx.objectStore(META).index('sessionId').getAllKeys(IDBKeyRange.only(String(sessionId))));
-   for(let i=0;i<rows.length;i+=BATCH){const t=db.transaction([STORE,CANDIDATES,META],'readwrite');
+   for(let i=0;i<rows.length;i+=BATCH){const t=db.transaction([STORE,CANDIDATES,META,REQUESTS],'readwrite');
      for(const id of rows.slice(i,i+BATCH)){const live=await waitRequest(t.objectStore(META).get(id));
        if(live?.sessionId!==String(sessionId))continue;
-       t.objectStore(STORE).delete(id);t.objectStore(CANDIDATES).delete(id);t.objectStore(META).delete(id);
+       for(const name of [STORE,CANDIDATES,META,REQUESTS])t.objectStore(name).delete(id);
+       t.objectStore(REQUESTS).delete(bodyKey(id));
      }await finished(t);
    }
  });}
- function clearAll(){return transact(async()=>{const db=await open(),tx=db.transaction([STORE,CANDIDATES,META,MAINT],'readwrite');
-   for(const name of [STORE,CANDIDATES,META,MAINT])tx.objectStore(name).clear();await finished(tx);
+ function clearAll(){return transact(async()=>{const db=await open(),tx=db.transaction([STORE,CANDIDATES,META,REQUESTS,MAINT],'readwrite');
+   for(const name of [STORE,CANDIDATES,META,REQUESTS])tx.objectStore(name).clear();
+   tx.objectStore(MAINT).put({id:'migration',entriesDone:true,candidatesDone:true,entryKey:null,candidateKey:null});await finished(tx);
  });}
  function status(){return {error:lastError,limitCount:LIMIT_COUNT,limitDays:LIMIT_DAYS,limitBytes:LIMIT_BYTES,database:DB};}
+ async function readArchiveBlob(saved,blob){
+   if(saved.encoding==='gzip'){
+     if(typeof DecompressionStream!=='function')throw Error('当前浏览器不能展开压缩请求；原始归档仍保留');
+     return new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+   }
+   if(saved.encoding==='utf8')return blob.text();
+   throw Error('请求归档编码无法识别');
+ }
  async function readRequestBody(recordOrId){
-   const row=typeof recordOrId==='object'?recordOrId:await get(recordOrId);
+   const row=typeof recordOrId==='object'?recordOrId:await getForDisplay(recordOrId);
    if(!row)throw Error('原请求记录已不存在');
+   if(row.requestArchiveMissing)throw Error('诊断状态仍在，但请求归档缺失');
+   const sentHash=row.requestBodySha256||null,archiveHash=row.requestAudit?.bodySha256||null;
+   if(sentHash&&archiveHash&&sentHash!==archiveHash)
+     throw Error('实际发送 SHA-256 与请求归档凭据冲突；未采用请求正文');
+   const expected=sentHash||archiveHash;
    let raw;
-   if(row.requestArchive?.blob){
-     const saved=row.requestArchive;
-     if(saved.encoding==='gzip'){
-       if(typeof DecompressionStream!=='function')throw Error('当前浏览器不能展开压缩请求；原始归档仍保留');
-       raw=await new Response(saved.blob.stream().pipeThrough(new DecompressionStream('gzip'))).text();
-     }else raw=await saved.blob.text();
-     if(raw.length!==saved.rawChars)throw Error('请求归档长度校验失败；未采用不完整正文');
-   }else if(row.request)raw=JSON.stringify(row.request);
+   const saved=row.requestArchive;
+   if(row.requestPayloadBytes){
+     const db=await open(),tx=db.transaction(REQUESTS,'readonly');
+     const body=await waitRequest(tx.objectStore(REQUESTS).get(bodyKey(row.id)));
+     if(!body||!saved)throw Error('请求归档缺失，未采用不完整正文');
+     if(typeof body.raw==='string')raw=body.raw;
+     else if(body.binary instanceof ArrayBuffer)raw=await readArchiveBlob(saved,new Blob([body.binary]));
+     else throw Error('请求归档编码无法识别');
+   }else if(saved?.blob)raw=await readArchiveBlob(saved,saved.blob);
+   else if(row.request)raw=JSON.stringify(row.request);
    else throw Error(row.requestTruncated?'旧版请求只保留摘要，完整原文未留存':'本记录没有完整请求正文');
    const hashed=await window.MimaRequestHash.digestText(raw),digest=hashed.sha256;
-   if(row.requestArchive?.blob&&hashed.bytes!==row.requestArchive.rawBytes)throw Error('请求归档长度校验失败；未采用不完整正文');
-   const expected=row.requestAudit?.bodySha256||null;
-   if(expected&&digest&&expected!==digest)throw Error('请求归档 SHA-256 与实际发送记录不同；未冒充可核对正文');
-   return {body:JSON.parse(raw),sha256:digest,verified:!!expected&&!!digest&&digest===expected,bytes:hashed.bytes};
+   if(saved&&(raw.length!==saved.rawChars||hashed.bytes!==saved.rawBytes))
+     throw Error('请求归档长度校验失败；未采用不完整正文');
+   if(expected&&expected!==digest)throw Error('请求归档 SHA-256 与实际发送记录不同；未冒充可核对正文');
+   return {raw,body:JSON.parse(raw),sha256:digest,verified:!!expected,bytes:hashed.bytes};
  }
- window.MimaDiagnosticJournal=Object.freeze({begin,event,uiTiming,get,readRequestBody,findGeneration,findFailedGeneration,recoveryCandidate,retainCandidate,discardCandidate,fullCandidate,candidatePreview,listSummaries,list,remove,clearSession,clearAll,status});
+ window.MimaDiagnosticJournal=Object.freeze({begin,event,uiTiming,get,getForDisplay,getForRecovery,readRequestBody,findGeneration,findFailedGeneration,recoveryCandidate,retainCandidate,discardCandidate,fullCandidate,candidatePreview,listSummaries,list,remove,clearSession,clearAll,status});
 })();

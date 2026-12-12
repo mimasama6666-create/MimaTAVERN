@@ -407,13 +407,40 @@
       throw Error('E_PRESETS_OVERLAY_UNVERIFIED: 预设存储无法核实，拒绝覆盖');
     return value;
   }
+  function readPresetStoryPlacement(row){
+    if(!row||!Object.hasOwn(row,'storyPlacement'))return 'system';
+    const value=row.storyPlacement;
+    return ['system','story_start','before_last_user','after_last_user'].includes(value)?value:null;
+  }
+  function getPresetStoryPlacement(row){
+    const value=readPresetStoryPlacement(row);
+    if(value!==null)return value;
+    throw Error('E_PRESET_STORY_PLACEMENT_INVALID: 预设放置位置无效；未将其转换为系统提示词');
+  }
+  const presetInjectionPositions=['legacy_front','after_persona','after_context'];
+  function presetInjectionPosition(row){
+    const position=row?.injectionPosition;
+    return presetInjectionPositions.includes(position)?position:'legacy_front';
+  }
+  function getPresetInjectionPosition(row){
+    if(row&&Object.hasOwn(row,'injectionPosition')&&!presetInjectionPositions.includes(row.injectionPosition))
+      throw Error('E_PRESET_INJECTION_POSITION_INVALID: 系统预设注入位置无效，原预设未更改');
+    return presetInjectionPosition(row);
+  }
   // Stable, compact target-record CAS. The full preset text stays in its own
   // original base or overlay record; the baseline index never duplicates it.
   function presetCasToken(row){
     if(!row)return null;
-    const serialized=JSON.stringify([row.id,row.updatedAt||row.createdAt||'',row.name||'未命名预设',row.content||'',
+    const fields=[row.id,row.updatedAt||row.createdAt||'',row.name||'未命名预设',row.content||'',
       row.category||'未分类',row.enabled!==false,row.type||'style',row.description||'',
-      !!row.favorite,Number.isFinite(Number(row.priority))?Number(row.priority):50]);
+      !!row.favorite,Number.isFinite(Number(row.priority))?Number(row.priority):50];
+    const storyPlacement=readPresetStoryPlacement(row);
+    // V4 could index an invalid value from a raw restore with the legacy token.
+    // Keep that token usable for correction; new writes validate separately.
+    if(storyPlacement&&storyPlacement!=='system')fields.push(storyPlacement);
+    const injectionPosition=presetInjectionPosition(row);
+    if(injectionPosition!=='legacy_front')fields.push(['injectionPosition',1,injectionPosition]);
+    const serialized=JSON.stringify(fields);
     let h1=0x811c9dc5,h2=0x9e3779b9;
     for(let i=0;i<serialized.length;i++){
       const c=serialized.charCodeAt(i);h1=Math.imul(h1^c,0x01000193);
@@ -459,19 +486,26 @@
   }
   // ONE preset ID + small CAS head in the same transaction. The global
   // revision checks protect concurrent edits and ensure old view cannot win.
-  async function commitPreset(id,record,expectedRevision,expectedToken){
-    if(typeof id!=='string'||!id||!record||record.id!==id||typeof record.content!=='string'||
+  async function commitPreset(id,record,expectedRevision,expectedToken,{repairPlacementOnly=false,rawEdit=false}={}){
+    // Repair compares the exact original record, including invalid placement and
+    // extension fields, not the normal editor's projected/normalized token.
+    if(repairPlacementOnly&&(typeof expectedToken!=='string'||!Object.hasOwn(record||{},'storyPlacement')))
+      throw Error('E_PRESET_REPAIR_BASELINE_REQUIRED');
+    if(typeof id!=='string'||!id||!record||record.id!==id||(!repairPlacementOnly&&typeof record.content!=='string')||
        !Number.isSafeInteger(expectedRevision)||expectedRevision<0||
        !(expectedToken===null||typeof expectedToken==='string'))
       throw Error('E_PRESET_EDIT_INVALID');
+    getPresetStoryPlacement(record);
+    getPresetInjectionPosition(record);
     const db=await openDb();return new Promise((resolve,reject)=>{
       const tx=db.transaction(STORE,'readwrite'),kv=tx.objectStore(STORE);
       const a=kv.get(PRESETS_KEY),b=kv.get(BASE_REVISION_KEY),c=kv.get(APPEARANCE_META_KEY),
         t=kv.get(TEMPLATE_META_KEY),h=kv.get(SESSION_HEAD_KEY),
         i=kv.get(PRESET_BASE_INDEX_KEY),r=kv.get(PRESET_RECORD_PREFIX+id),selection=kv.get(CSS_SELECTION_KEY);
+      const rawBase=repairPlacementOnly||rawEdit?kv.get(STATE_KEY):null;
       let issue,result,ready=0;
       const fail=e=>{issue=e;try{tx.abort();}catch{}};
-      const settle=()=>{if(++ready!==8)return;try{
+      const settle=()=>{if(++ready!==(rawBase?9:8))return;try{
         const head=assertPresetsOverlay(a.result),base=b.result,appearance=assertAppearanceMeta(c.result);
         if(!base||!Number.isInteger(base.revision)||base.revision!==head.baseRevision||appearance.baseRevision!==base.revision)
           throw Error('E_PRESETS_BASE_CONFLICT: 资料库基线已经改变，本次未覆盖');
@@ -479,7 +513,19 @@
         const target=head.changes.includes(id)?r.result:undefined;
         if(head.changes.includes(id)&&(!target||target.id!==id))
           throw Error('E_PRESET_FRAGMENT_INCOMPLETE');
-        const actualToken=target?presetCasToken(target):
+        let actualToken;
+        if(repairPlacementOnly||rawEdit){
+          const raw=rawBase.result;
+          if(!isCanonicalStateRecord(raw)||Number(raw.storeRevision)!==base.revision)
+            throw Error('E_PRESETS_BASE_CONFLICT: 原始预设基线不一致');
+          const rows=raw.presets.filter(row=>row.id===id);
+          if(rows.length>1)throw Error('E_PRESET_REPAIR_DUPLICATE');
+          const original=target||rows[0];
+          if(!original||(repairPlacementOnly&&(readPresetStoryPlacement(original)!==null||typeof original.content!=='string')))
+            throw Error('E_PRESET_RECORD_CONFLICT: 旧预设已变化，请重新打开');
+          actualToken=JSON.stringify(original);
+          if(repairPlacementOnly)record={...original,storyPlacement:record.storyPlacement,updatedAt:new Date().toISOString()};
+        }else actualToken=target?presetCasToken(target):
           Object.prototype.hasOwnProperty.call(index.entries,id)?index.entries[id]:null;
         if(actualToken!==expectedToken)
           throw Error('E_PRESET_RECORD_CONFLICT: 这条预设已在其他窗口更新，旧编辑未覆盖，请重新打开预设');
@@ -493,7 +539,7 @@
         kv.put(record,PRESET_RECORD_PREFIX+id);kv.put(next,PRESETS_KEY);
         result={value:record,storeRevision:globalRevision+1,resourceSignature:resourceSignature(base.revision,appearance.storeRevision,next.storeRevision,templateHead.storeRevision,verifiedCssSelection(selection.result).selectionRevision)};
       }catch(e){fail(e)}};
-      for(const req of [a,b,c,t,h,i,r,selection]){req.onsuccess=settle;req.onerror=()=>fail(req.error);}
+      for(const req of [a,b,c,t,h,i,r,selection,...(rawBase?[rawBase]:[])]){req.onsuccess=settle;req.onerror=()=>fail(req.error);}
       tx.oncomplete=()=>{db.close();resolve(result)};
       tx.onabort=()=>{db.close();reject(issue||tx.error||Error('E_PRESET_COMMIT_ABORTED'))};
     });
@@ -1465,9 +1511,11 @@
           const global=globalRevisionLight(base,appearanceMeta(result),preset,template,globalSessionHeadReq.result);
           if(!Number.isSafeInteger(global)||global>=Number.MAX_SAFE_INTEGER)
             throw Error('E_CANONICAL_REVISION_OVERFLOW');
-          receipt={appearance:result,storeRevision:global,appearanceRevision:result.storeRevision,
-            resourceSignature:resourceSignature(base,result.storeRevision,preset.storeRevision,template.storeRevision,
-              (wanted.globalCssPresetId!==oldCssSelection.globalCssPresetId||wanted.globalCssEnabled!==oldCssSelection.globalCssEnabled)?cssHead.selectionRevision+1:cssHead.selectionRevision)};
+          const selectionRevision=wanted.globalCssPresetId!==oldCssSelection.globalCssPresetId||wanted.globalCssEnabled!==oldCssSelection.globalCssEnabled
+            ?cssHead.selectionRevision+1:cssHead.selectionRevision;
+          receipt={appearance:result,storeRevision:global,appearanceRevision:result.storeRevision,selectionRevision,
+            previousResourceSignature:resourceSignature(base,revision,preset.storeRevision,template.storeRevision,cssHead.selectionRevision),
+            resourceSignature:resourceSignature(base,result.storeRevision,preset.storeRevision,template.storeRevision,selectionRevision)};
         }
         if(outcome===false)return;
         if(signal?.aborted){abort();return;}
@@ -1653,6 +1701,24 @@
     }
     return snapshot;
   }
+  const PRESET_RECOVERY_FORMAT='mimamao-tavern-preset-recovery';
+  async function exportPresetRecovery(){
+    const {__resourceSignature:_resourceSignature,__cssSelectionRevision:_selectionRevision,...library}=
+      await loadResourceSnapshotReadOnly();
+    const issues=library.presets.filter(row=>readPresetStoryPlacement(row)===null).map(row=>({
+      id:row.id,field:'storyPlacement',valueType:typeof row.storyPlacement
+    }));
+    if(!issues.length)throw Error('当前没有需要修复位置的旧预设，可以使用正常备份。');
+    const cssPresets=[];
+    for(const row of library.cssPresets){
+      if(typeof row.css==='string'){cssPresets.push(row);continue;}
+      const body=await loadCssContent(row.id);
+      if(!body||body.contentRevision!==row.contentRevision||body.contentHash!==row.contentHash)
+        throw Error('导出时 CSS 版本已变化，未生成不完整文件。请重试。');
+      cssPresets.push({...row,css:body.css});
+    }
+    return {format:PRESET_RECOVERY_FORMAT,version:1,exportedAt:new Date().toISOString(),issues,data:{library:{...library,cssPresets}}};
+  }
   const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   function invalid(path, explanation) { throw new Error(`备份 ${path} ${explanation}`); }
   function mustObject(value, path) { if (!isRecord(value)) invalid(path, '必须为对象'); }
@@ -1734,6 +1800,7 @@
   }
   function validateLibrary(raw) {
     if(!raw || typeof raw!=='object' || Array.isArray(raw))throw new Error('备份不是资料库 JSON 对象');
+    if(raw.format===PRESET_RECOVERY_FORMAT)throw new Error('预设救援文件仅留存原始资料。请在「数据备份」修正预设位置后，再导出可恢复的备份。');
     if(raw.format && !['mimamao-tavern-standalone','mimamao-tavern-full-settings'].includes(raw.format))throw new Error('备份格式不属于咪嘛馆');
     if(raw.format==='mimamao-tavern-full-settings' && !raw.data?.library)throw new Error('完整设置备份缺少 library');
     const src=raw.format==='mimamao-tavern-full-settings'?raw.data.library:(raw.data||raw);
@@ -1776,7 +1843,11 @@
       if(m.remark!==null)mustString(m.remark,`${at}.remark`,false); // Historical null means no remark; malformed non-strings still fail.
       for (const key of ['aliases','tags']) mustStringList(m[key],`${at}.${key}`,version>=4);
     }});
-    validateItems(src.presets, 'presets',{validate:(p,at)=>persistedTextFields(p,['content','description'],at,version)});
+    validateItems(src.presets, 'presets',{validate:(p,at)=>{
+      persistedTextFields(p,['content','description'],at,version);
+      try{getPresetStoryPlacement(p);}catch(error){invalid(at+'.storyPlacement',error.message+'。本机旧预设可从「数据备份」的救援入口处理。');}
+      try{getPresetInjectionPosition(p);}catch(error){invalid(at+'.injectionPosition',error.message);}
+    }});
     validateItems(src.worldbooks, 'worldbooks', {validate:(w,at)=>{
       validateItems(mustArray(w.entries, `${at}.entries`, true), `${at}.entries`, {requireId:version>=4, validate:(e,ep)=>{
         mustString(e.content,`${ep}.content`,version>=4);
@@ -2975,5 +3046,5 @@
     if(text.length!==receipt.persistedChars)throw new Error('E_GENERATION_FRAGMENT_INCOMPLETE');
     return {receipt,text,complete:true};
   }
-  window.MimaLocalStore={commitGlobalCssSelection,loadSessionCssSelection,commitSessionCssDisable,commitBulkDelete,loadSessionRecord,commitMaskRecord,maskCasToken,loadResourceSnapshot,loadResourceSnapshotReadOnly,hasVerifiedCssCatalog,hasLegacyCssSources,loadResourceRevision,loadAppearanceWithRevision,presetCasToken,loadSessionDirectory,loadCssSelectionSnapshot,commitSessionRecord,deleteSessionRecord,commitSessionCssSelection,commitSettingTemplates,validateSessionOrganization,loadSessionOrganization,commitSessionOrganization,commitPreset,putHtmlRepairDraft,getHtmlRepairDraft,loadAppearance,loadGlobalCssSelection,loadCssCatalog,loadCssContent,commitGlobalCssDisable,commitAppearance,mergeAppearance,exportPlayToolRecords,importPlayToolRecords,listPlayToolLocal,getPlayToolLocal:key=>get('play_tools_v1:'+key),putPlayToolLocal:(key,value)=>set('play_tools_v1:'+key,value),generationReceipt,generationAppendFragment,generationStatus,generationRead,getRollingPreflight,putRollingPreflight,clearRollingPreflight,commitHtmlRepair,putHtmlRepairCandidate,getHtmlRepairCandidate,setHtmlRepairCandidateState,listMemoryStages,inspectLegacyMemoryStages,putMemoryRejectedDraft,listMemoryRejectedDrafts,memoryReferenceContract,putFactRangeCandidate,listFactRangeCandidates,commitVerifiedFactRanges,getMergeStage,putMergeStage,getMergeDraft,createMergeDraft,updateMergeDraft,commitFactMerge,undoFactMerge,updateRollingMemory,dismissMemoryJob,loadState,saveState,commitState,validateLibrary,exportAll,importAll,saveSettingsSnapshot,loadSettingsSnapshot,loadSettingsSnapshotSummary,clearSettingsSnapshot,beginSettingsSnapshotV2,stageSettingsSnapshotFontV2,completeSettingsSnapshotV2,discardFailedSettingsSnapshotV2,hasIncompleteSettingsSnapshotV2,loadSettingsSnapshotFontV2,pruneOldSettingsSnapshotsV2,getMemoryJob,getMemoryStage,putMemoryStage,beginMemoryJob,checkpointMemoryJob,settleMemoryJob,interruptMemoryJob,commitMemoryJob,heartbeatMemoryJob,reviewMemoryCandidate};
+  window.MimaLocalStore={commitGlobalCssSelection,loadSessionCssSelection,commitSessionCssDisable,commitBulkDelete,loadSessionRecord,commitMaskRecord,maskCasToken,loadResourceSnapshot,loadResourceSnapshotReadOnly,hasVerifiedCssCatalog,hasLegacyCssSources,loadResourceRevision,loadAppearanceWithRevision,presetCasToken,getPresetStoryPlacement,readPresetStoryPlacement,presetInjectionPosition,getPresetInjectionPosition,loadSessionDirectory,loadCssSelectionSnapshot,commitSessionRecord,deleteSessionRecord,commitSessionCssSelection,commitSettingTemplates,validateSessionOrganization,loadSessionOrganization,commitSessionOrganization,commitPreset,putHtmlRepairDraft,getHtmlRepairDraft,loadAppearance,loadGlobalCssSelection,loadCssCatalog,loadCssContent,commitGlobalCssDisable,commitAppearance,mergeAppearance,exportPlayToolRecords,importPlayToolRecords,listPlayToolLocal,getPlayToolLocal:key=>get('play_tools_v1:'+key),putPlayToolLocal:(key,value)=>set('play_tools_v1:'+key,value),generationReceipt,generationAppendFragment,generationStatus,generationRead,getRollingPreflight,putRollingPreflight,clearRollingPreflight,commitHtmlRepair,putHtmlRepairCandidate,getHtmlRepairCandidate,setHtmlRepairCandidateState,listMemoryStages,inspectLegacyMemoryStages,putMemoryRejectedDraft,listMemoryRejectedDrafts,memoryReferenceContract,putFactRangeCandidate,listFactRangeCandidates,commitVerifiedFactRanges,getMergeStage,putMergeStage,getMergeDraft,createMergeDraft,updateMergeDraft,commitFactMerge,undoFactMerge,updateRollingMemory,dismissMemoryJob,loadState,saveState,commitState,validateLibrary,exportAll,exportPresetRecovery,importAll,saveSettingsSnapshot,loadSettingsSnapshot,loadSettingsSnapshotSummary,clearSettingsSnapshot,beginSettingsSnapshotV2,stageSettingsSnapshotFontV2,completeSettingsSnapshotV2,discardFailedSettingsSnapshotV2,hasIncompleteSettingsSnapshotV2,loadSettingsSnapshotFontV2,pruneOldSettingsSnapshotsV2,getMemoryJob,getMemoryStage,putMemoryStage,beginMemoryJob,checkpointMemoryJob,settleMemoryJob,interruptMemoryJob,commitMemoryJob,heartbeatMemoryJob,reviewMemoryCandidate};
 })();

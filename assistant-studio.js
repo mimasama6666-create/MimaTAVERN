@@ -409,7 +409,13 @@
   function artifactNumber(v,fallback=50){const raw=String(v??'').trim();if(!raw)return fallback;const n=Number(raw);return Number.isFinite(n)?n:fallback;}
   function artifactBool(v,fallback=true){const x=String(v??'').trim().toLowerCase();if(x==='true'||x==='1'||x==='yes')return true;if(x==='false'||x==='0'||x==='no')return false;return fallback;}
   function parseV2Preset(block){
-    return {name:firstTaggedBlock(block,'NAME',{required:true}),type:firstTaggedBlock(block,'TYPE')||'style',description:firstTaggedBlock(block,'DESCRIPTION'),priority:artifactNumber(firstTaggedBlock(block,'PRIORITY'),50),content:firstTaggedBlock(block,'CONTENT',{required:true,trim:false})};
+    const content=firstTaggedBlock(block,'CONTENT',{required:true,trim:false});
+    const metadata=block.replace(/<CONTENT\b[^>]*>[\s\S]*?<\/CONTENT>/i,'');
+    const positions=allTaggedBlocks(metadata,'INJECTION_POSITION');
+    if(positions.length>1)throw Error('预设工件的注入位置重复，未保存');
+    const position=positions.length?{injectionPosition:firstTaggedBlock(metadata,'INJECTION_POSITION')}:{};
+    if(positions.length)MimaLocalStore.getPresetInjectionPosition(position);
+    return {name:firstTaggedBlock(block,'NAME',{required:true}),type:firstTaggedBlock(block,'TYPE')||'style',description:firstTaggedBlock(block,'DESCRIPTION'),priority:artifactNumber(firstTaggedBlock(block,'PRIORITY'),50),content,...position};
   }
   function parseV2RegexPack(block){
     const ruleBlocks=allTaggedBlocks(block,'RULE');
@@ -651,7 +657,7 @@
           if(!latest.success||MimaStandalone.cssSelectionIdentity(latest.data)!==MimaStandalone.cssSelectionIdentity(preset))throw Error('外观在准备期间更新，请重新选择');
         }
         if(intent!==assistantCssIntent)return {status:'STALE'};
-        tag.textContent=css;painted=true;
+        tag.textContent=css;window.MimaUiDensity?.projectTag(tag);painted=true;
         if(panel){
           const computed=getComputedStyle(panel);
           if(computed.display==='none'||computed.visibility==='hidden'||Number(computed.opacity)<.01)
@@ -663,7 +669,7 @@
         if(select)select.value=state.ui.cssPresetId;
         return {status:'APPLIED',id};
       }catch(error){
-        if(painted)tag.textContent=priorCss;
+        if(painted){tag.textContent=priorCss;window.MimaUiDensity?.projectTag(tag);}
         if(!restore&&!committed)state.ui.cssPresetId=priorId;
         const select=document.getElementById('assistant-css-choice');if(select)select.value=state.ui.cssPresetId;
         notify('助手外观未应用：'+error.message);
