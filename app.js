@@ -7291,8 +7291,8 @@ function renderPerformanceTab(box){
  <div class="toolbar"><button type="button" class="primary-btn" id="mima-perf-start">▶ 开始记录</button><button type="button" class="ghost-btn" id="mima-perf-stop">■ 停止记录</button><button type="button" class="ghost-btn" id="mima-perf-refresh">刷新结果</button></div>
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-perf-boot">↻ 记录下次启动</button><button type="button" class="ghost-btn" id="mima-perf-idle">◎ 开始静置阶段</button></div>
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-perf-copy">复制诊断 JSON</button><button type="button" class="ghost-btn" id="mima-perf-download">导出 JSON</button><button type="button" class="ghost-btn" id="mima-perf-clear">清空本次记录</button></div>
- <div class="toolbar"><button type="button" class="primary-btn" id="mima-isolation-start">一键卡顿定位</button><button type="button" class="ghost-btn" id="mima-isolation-download">导出定位结果</button></div>
- <p class="helper" id="mima-isolation-status">卡顿时使用；自动返回剧情，约40秒内临时隔离绘制模块并恢复。请保持前台，不发送或切换剧情。完成后返回此处导出。</p>
+ <div class="toolbar"><button type="button" class="primary-btn" id="mima-isolation-start">一键画布定位</button><button type="button" class="ghost-btn" id="mima-isolation-download">导出定位结果</button></div>
+ <p class="helper" id="mima-isolation-status">卡顿时使用；自动返回剧情，仅暂时隔离主题画布重复更新，保留当前视觉效果。请保持前台，不发送或切换剧情。完成后返回此处导出。</p>
  <p id="mima-perf-status" role="status" class="row-sub"></p>
  <div id="mima-perf-summary" class="prompt-stats"></div>
  <div id="mima-perf-signals" class="hit-list"></div>

@@ -8,5 +8,5 @@
   "user_resources": "explicit import only",
   "presentation_reference": "Owner REPAIR9 performance, provider identity and source decision blueprint",
   "validation_status": "Local HTTP/SSE with native IndexedDB in Chrome and WebKitGTK; physical iOS pending",
-  "diagnostic_overlay": "idle-isolation-probe1 (not a performance fix)"
+  "diagnostic_overlay": "canvas-isolation-probe2 (not a performance fix)"
 }
