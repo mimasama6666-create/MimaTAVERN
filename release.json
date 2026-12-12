@@ -7,5 +7,6 @@
   "repository_base_sha256": "5aaaba18b3bcd0573766772c3fb4171841cdbbe58807eb245d0d378e26a29438",
   "user_resources": "explicit import only",
   "presentation_reference": "Owner REPAIR9 performance, provider identity and source decision blueprint",
-  "validation_status": "Local HTTP/SSE with native IndexedDB in Chrome and WebKitGTK; physical iOS pending"
+  "validation_status": "Local HTTP/SSE with native IndexedDB in Chrome and WebKitGTK; physical iOS pending",
+  "diagnostic_overlay": "idle-isolation-probe1 (not a performance fix)"
 }

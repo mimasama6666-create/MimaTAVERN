@@ -24,7 +24,7 @@
     },
     {
       "path": "app.js",
-      "sha256": "1ac083da600d6530b8a8b131efcc77419eee29a91e6de5c9bc766a178f2c14c2"
+      "sha256": "72d35ecb9b5d7fd073dc041c1949f33e3d80825e432a3d132b8627ac1cd24e54"
     },
     {
       "path": "apple-touch-icon.png",
@@ -475,8 +475,12 @@
       "sha256": "135c8df88e664a1a2f33b8d14edb6184935e3e6310672ea007b9f27cd33cc4e5"
     },
     {
+      "path": "idle-isolation.js",
+      "sha256": "25cb8b0d78f3e4f868ea9d90227ecebca3939579629539c9bdfb89d1b428610f"
+    },
+    {
       "path": "index.html",
-      "sha256": "bf07da95ec09a04b4c20c104dd609d07cc0a3f45e3f065043d5d4b32bd270781"
+      "sha256": "683f81bf8f3d0630ccf561ee28837f804629d0750c5955eef624e3b2a167925a"
     },
     {
       "path": "license-policy.json",
@@ -632,7 +636,7 @@
     },
     {
       "path": "release.json",
-      "sha256": "b93096ae5e51b69a24b3ac677e7d9e1068d1c2f7c01e3e23391edb749365c4c5"
+      "sha256": "01314ec6b7cc17b7c15de57b679a4000099f6fe00f3fba82bcb9976fa7b9a74d"
     },
     {
       "path": "request-hash-worker.js",

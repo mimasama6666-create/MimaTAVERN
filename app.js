@@ -7291,6 +7291,8 @@ function renderPerformanceTab(box){
  <div class="toolbar"><button type="button" class="primary-btn" id="mima-perf-start">▶ 开始记录</button><button type="button" class="ghost-btn" id="mima-perf-stop">■ 停止记录</button><button type="button" class="ghost-btn" id="mima-perf-refresh">刷新结果</button></div>
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-perf-boot">↻ 记录下次启动</button><button type="button" class="ghost-btn" id="mima-perf-idle">◎ 开始静置阶段</button></div>
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-perf-copy">复制诊断 JSON</button><button type="button" class="ghost-btn" id="mima-perf-download">导出 JSON</button><button type="button" class="ghost-btn" id="mima-perf-clear">清空本次记录</button></div>
+ <div class="toolbar"><button type="button" class="primary-btn" id="mima-isolation-start">一键卡顿定位</button><button type="button" class="ghost-btn" id="mima-isolation-download">导出定位结果</button></div>
+ <p class="helper" id="mima-isolation-status">卡顿时使用；自动返回剧情，约40秒内临时隔离绘制模块并恢复。请保持前台，不发送或切换剧情。完成后返回此处导出。</p>
  <p id="mima-perf-status" role="status" class="row-sub"></p>
  <div id="mima-perf-summary" class="prompt-stats"></div>
  <div id="mima-perf-signals" class="hit-list"></div>
@@ -7321,7 +7323,12 @@ function renderPerformanceTab(box){
    catch(error){report.closest('details').open=true;report.textContent=result;toast('自动复制不可用，请长按下方报告选取复制');}
  };
  box.querySelector('#mima-perf-download').onclick=()=>{const blob=new Blob([JSON.stringify(meter.snapshot(),null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='MimaTAVERN-performance-readonly.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);};
- display();
+ const isolation=window.MimaIdleIsolation;
+ const isolateStart=box.querySelector('#mima-isolation-start'),isolateDownload=box.querySelector('#mima-isolation-download'),isolateStatus=box.querySelector('#mima-isolation-status');
+ function refreshIsolation(){isolateStart.disabled=!isolation||isolation.isRunning();isolateDownload.disabled=!isolation?.hasResult();if(isolation?.hasResult())isolateStatus.textContent=isolation.getResult().completed?'定位完成，可导出 JSON。':'采样未完成，可导出已有结果或重新定位。';}
+ isolateStart.onclick=async()=>{if(!isolation||isolation.isRunning())return;if(meter?.isRunning())return toast('请先停止普通性能记录');if(!currentSessionId||currentGenerationOwner())return toast('请打开剧情并结束生成后再定位');closeSettings();if(isSettingsOpen())return;try{const result=await isolation.run();toast(result.completed?'定位完成：设置 → 性能检查 → 导出定位结果':'定位已停止，临时效果已恢复');}catch(e){toast('定位未启动：'+String(e.message||e));}finally{refreshIsolation();}};
+ isolateDownload.onclick=()=>isolation?.download();
+ refreshIsolation();display();
 }
 
 // Independent diagnostics viewer. No route into canonical History or Memory.
