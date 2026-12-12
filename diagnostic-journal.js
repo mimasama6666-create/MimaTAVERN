@@ -250,7 +250,8 @@
          }
          const req=data.request||{};
          const old=await waitRequest(ms.get(id));
-         row.requestMeta={model:req.model,
+         row.requestedModel=pickString(req.model,240);
+         row.requestMeta={model:req.model,requestedModel:row.requestedModel,
            max_tokens:Number.isSafeInteger(req.max_tokens)&&req.max_tokens>=0?req.max_tokens:null,
            top_p:Number.isFinite(req.top_p)&&req.top_p>=0&&req.top_p<=1?req.top_p:null,
            reasoning_effort:['low','medium','high'].includes(req.reasoning_effort)?req.reasoning_effort:null,
@@ -312,6 +313,14 @@
          row.transport={requestStartedAt:pickString(data.requestStartedAt,50),responseReceivedAt:pickString(data.responseReceivedAt,50),fetchElapsedMs:Number(data.fetchElapsedMs)||0,httpStatus:Number(data.httpStatus)||0,
            providerRequestId:pickString(data.providerRequestId,200),cfRay:pickString(data.cfRay,200)};
        }else if(data.type==='provider_result'){
+         row.responseDeclaredModel=pickString(data.responseDeclaredModel,240)||null;
+         row.responseDeclaredModels=Array.isArray(data.responseDeclaredModels)?[...new Set(data.responseDeclaredModels.filter(x=>typeof x==='string').map(x=>pickString(x,240)))]:[];
+         row.responseModelConflict=data.responseModelConflict===true;
+         row.responseModelEvidence=['sse_payload','json_payload'].includes(data.responseModelEvidence)?data.responseModelEvidence:'unreported';
+         row.responseModelHeaderHint=data.responseModelHeaderHint?Object.fromEntries(['x-model','x-model-id','x-upstream-model','x-provider-model'].filter(k=>typeof data.responseModelHeaderHint[k]==='string').map(k=>[k,pickString(data.responseModelHeaderHint[k],240)])):null;
+         const input=window.MimaStandalone?.extractUsageMetrics?.({usage:data.usage})?.inputTokens,estimate=row.estimatedInputTokens;
+         row.providerUsageTelemetry=Number.isFinite(input)&&estimate>=1024&&Math.abs(input-estimate)>1000&&(input<estimate*.1||input>estimate*10)?'suspicious':'unremarkable';
+
          row.finishKind=pickString(data.finishKind,50);row.finishReason=pickString(data.finishReason,120);row.responseChars=Number(data.responseChars)||0;row.status='provider_returned';
          if(data.usage)row.providerUsage=data.usage;
          if(data.localCompletion!==undefined)row.localCompletion=data.localCompletion===true;

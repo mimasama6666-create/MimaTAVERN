@@ -11,11 +11,11 @@
  const ports=new Map(definitions.map(([selector,horizontal])=>[document.querySelector(selector),{horizontal,rtl:false}]).filter(([node])=>node));
  const edgeAttribute='data-mima-scroll-edge';
  const pending=new Set();
- const supportsMask=CSS.supports('mask-image','linear-gradient(black, transparent)');
  let controller=null,geometry=null,frame=0,selectionPort=null;
 
  function request(node,layout=false){
   if(!controller||document.hidden||!ports.has(node))return;
+  window.MimaPerfDiagnostics?.edgeUpdate?.({requests:1});
   if(layout)ports.get(node).directionDirty=true;
   pending.add(node);
   if(!frame)frame=requestAnimationFrame(flush);
@@ -29,9 +29,24 @@
  }
  function flush(){
   frame=0;
-  const updates=[];
+  const perf=window.MimaPerfDiagnostics,started=perf?.isRunning()?performance.now():null;
+  const updates=[];let writes=0;
   for(const node of pending){
    const info=ports.get(node);
+   if(info.directionDirty){
+    const overlay=info.overlay,rect=node.getBoundingClientRect(),parent=overlay.offsetParent;
+    if(parent){
+     const base=parent.getBoundingClientRect(),scale=base.width/parent.offsetWidth||1;
+     const geometry=[(rect.left-base.left)/scale+parent.scrollLeft-parent.clientLeft,(rect.top-base.top)/scale+parent.scrollTop-parent.clientTop,rect.width/scale,rect.height/scale];
+     const key=geometry.join('|');
+     if(key!==info.geometry){
+      ['left','top','width','height'].forEach((field,i)=>{overlay.style[field]=geometry[i]+'px';writes++;});info.geometry=key;
+     }
+     const background=getComputedStyle(node).backgroundColor;
+     const color=background==='transparent'||/rgba\([^)]*,\s*0\)$/.test(background)?'var(--panel,Canvas)':background;
+     if(info.color!==color){overlay.style.setProperty('--mima-edge-color',color);info.color=color;writes++;}
+    }
+   }
    if(info.horizontal&&info.directionDirty&&node.clientWidth){
     const rtl=getComputedStyle(node).direction==='rtl';
     info.rtl=rtl;info.directionDirty=false;
@@ -44,15 +59,18 @@
     :node.scrollTop;
    const position=Math.max(0,Math.min(max,offset));
    const start=position>2,end=max-position>2;
-   const edge=!viewport||max<=2||selectionPort===node?''
+   const edge=!viewport||max<=2||selectionPort===node||node.hasAttribute('data-mima-no-scroll-edge')?''
     :start&&end?'both':start?'start':end?'end':'';
-   if((node.getAttribute(edgeAttribute)||'')!==edge)updates.push([node,edge]);
+   info.directionDirty=false;
+   if((node.getAttribute(edgeAttribute)||'')!==edge)updates.push([node,edge,info.overlay]);
   }
   pending.clear();
-  for(const [node,edge] of updates){
+  for(const [node,edge,overlay] of updates){
    if(edge)node.setAttribute(edgeAttribute,edge);
    else node.removeAttribute(edgeAttribute);
+   overlay.dataset.edge=edge;writes++;
   }
+  if(started!==null)perf.edgeUpdate?.({changes:updates.length,writes,duration:performance.now()-started});
  }
  function trackSelection(){
   const selected=document.getSelection();
@@ -67,14 +85,18 @@
   geometry?.disconnect();geometry=null;
   if(frame)cancelAnimationFrame(frame);
   frame=0;pending.clear();selectionPort=null;
-  for(const node of ports.keys())node.removeAttribute(edgeAttribute);
+  for(const [node,info] of ports){node.removeAttribute(edgeAttribute);info.overlay?.remove();info.overlay=null;info.geometry=null;info.color=null;}
  }
  function start(){
-  if(controller||!supportsMask)return;
+  if(controller)return;
   controller=new AbortController();
   const {signal}=controller;
   if(window.ResizeObserver)geometry=new ResizeObserver(records=>{for(const {target}of records)request(target,true);});
   for(const port of ports.keys()){
+   const info=ports.get(port),overlay=document.createElement('div');overlay.className='mima-scroll-edge-overlay';
+   overlay.setAttribute('aria-hidden','true');overlay.dataset.edgePort=port.id||port.classList[0];overlay.dataset.axis=info.horizontal?'horizontal':'vertical';
+   overlay.append(document.createElement('i'),document.createElement('i'));
+   port.after(overlay);info.overlay=overlay;
    port.addEventListener('scroll',()=>request(port),{passive:true,signal});
    // Details and images can change scrollHeight without resizing the viewport.
    for(const event of ['toggle','load','error'])port.addEventListener(event,()=>request(port,true),{capture:true,signal});
@@ -83,6 +105,7 @@
   document.addEventListener('selectionchange',trackSelection,{signal});
   document.addEventListener('mima-density-change',()=>refresh(),{signal});
   window.addEventListener('resize',()=>refresh(),{passive:true,signal});
+  window.addEventListener('mima-font-selection-change',()=>refresh(),{signal});
   document.addEventListener('visibilitychange',()=>{
    if(document.hidden){if(frame)cancelAnimationFrame(frame);frame=0;pending.clear();}
    else refresh();
@@ -95,7 +118,7 @@
   if(inputAccentMode==='custom'){
    if(root.style.getPropertyValue(accent)!==inputAccentColor)root.style.setProperty(accent,inputAccentColor);
   }else if(root.style.getPropertyValue(accent))root.style.removeProperty(accent);
-  if(scrollEdgeEnabled)start();
+  if(scrollEdgeEnabled){start();refresh();}
   else if(controller)stop();
  }
  window.MimaNativePolish=Object.freeze({applyPreferences,refresh});

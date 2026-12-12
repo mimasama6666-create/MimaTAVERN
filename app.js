@@ -7024,12 +7024,48 @@ function renderActualApiMessages(root,d,{actual=false,record=null}={}){
  const proof=disclosure('请求完整性与来源依据','request-proof');
  proof.append(line(requestAuditSummaryText(audit)));
  const sentHash=actual?record?.requestBodySha256:null;
- const verification=line(actual?(sentHash||audit?.bodySha256?'SHA-256 待校验':'旧记录缺少完整性凭据'):'预览参考');
+ const verification=line(actual?(sentHash||audit?.bodySha256?'客户端发送完整性：待校验':'客户端发送完整性：未验证（旧记录缺少凭据）'):'客户端发送完整性：预览尚未发送');
  section.append(verification);
  if(sentHash&&sentHash!==audit?.bodySha256)proof.append(line(`实际发送 SHA-256 ${sentHash}`,'row-sub request-hashes'));
  if(audit?.bodySha256||audit?.messagesSha256)proof.append(line(`请求 SHA-256 ${audit.bodySha256||'未记录'} · 消息序列 SHA-256 ${audit.messagesSha256||'未记录'}`,'row-sub request-hashes'));
  if(actual&&audit?.preparedMatch)proof.append(line({matched:'准备快照与发送序列化匹配。',different:'准备快照与发送序列化有差异。',unverified:'没有可核对的准备快照。'}[audit.preparedMatch]||'准备快照状态未记录。'));
  section.append(proof);
+ section.append(line(record?.providerUsageTelemetry==='suspicious'?'Provider 接收完整性：无法直接验证 · Provider 遥测可疑':'Provider 接收完整性：无法直接验证'));
+ if(actual){
+   const requested=record?.requestedModel||record?.requestMeta?.requestedModel||record?.requestMeta?.model||record?.model||null;
+   const declared=record?.responseDeclaredModel||null;
+   const identity=record?.responseModelConflict?'流式声明冲突':!declared?'上游未声明':requested===declared?'同名':'名称不同';
+   section.append(line('请求模型：'+(requested||'未记录')),line('响应声明模型：'+(declared||'上游未提供')),line('身份状态：'+identity));
+   if(record?.responseModelConflict)section.append(line('流式声明序列：'+(record.responseDeclaredModels||[]).join(' → ')));
+   if(record?.responseModelHeaderHint)section.append(line('响应头模型线索：'+Object.entries(record.responseModelHeaderHint).map(([k,v])=>k+'='+v).join(' · ')));
+   if(record?.providerUsageTelemetry==='suspicious')section.append(line('Provider 报告的输入 token 与客户端估算差异很大；可能是 tokenizer/usage 口径差异、中转遥测异常或上下文处理差异，不能仅凭此项认定截断。'));
+ }
+ const ledger=audit?.sourceDecisionLedger||d.sourceDecisionLedger;
+ const decisions=disclosure('Persona、预设与世界书进入／未进入原因','request-source-ledger');
+ const decisionBody=document.createElement('div');decisions.append(decisionBody);
+ const reasons={entered:'已进入',disabled:'已停用',empty:'正文为空',not_selected:'未挂载',worldbook_keyword_miss:'关键词激活未命中',budget_excluded:'被世界书预算排除',invalid_source:'资源或位置无效',source_not_in_final_body:'最终消息未包含该来源'};
+ const ledgerRows=ledger?.entries||[];
+ function ledgerPage(page=0){
+   decisionBody.replaceChildren();
+   if(!ledger){decisionBody.append(line('这条旧记录没有来源决策账本。现有消息来源凭据和完整请求仍可查看。'));return;}
+   const wb=ledger.worldbooks;
+   if(wb)decisionBody.append(line(`世界书候选 ${wb.candidateBooks} 本／${wb.candidateEntries} 条 · 启用 ${wb.enabledEntries} 条 · 激活命中 ${wb.matchedEntries} 条 · 进入 ${wb.enteredEntries} 条`));
+   for(const entry of ledgerRows.slice(page*24,(page+1)*24)){
+     const row=disclosure((entry.name||entry.section||entry.sourceId||'未选资源')+' · '+(reasons[entry.decisionReason]||entry.decisionReason),'request-ledger-row');
+     row.ontoggle=()=>{
+       row.querySelector('pre')?.remove();if(!row.open)return;
+       const pre=document.createElement('pre');pre.className='prompt-pre';pre.textContent=JSON.stringify(entry,null,2);row.append(pre);
+     };
+     row.append(line([entry.category,entry.section||entry.placement,entry.enabled===true?'已启用':entry.enabled===false?'已停用':'启用状态未记录',entry.finalMessageIndices?.length?'最终消息 '+entry.finalMessageIndices.map(i=>'#'+(i+1)).join('、'):'未进入最终消息'].filter(Boolean).join(' · ')));
+     decisionBody.append(row);
+   }
+   if(ledgerRows.length>24){
+     const nav=document.createElement('div');nav.className='toolbar';
+     const prev=button('上一组',()=>ledgerPage(page-1)),next=button('下一组',()=>ledgerPage(page+1));prev.disabled=page===0;next.disabled=(page+1)*24>=ledgerRows.length;
+     nav.append(prev,line(`${page*24+1}–${Math.min((page+1)*24,ledgerRows.length)} / ${ledgerRows.length}`),next);decisionBody.append(nav);
+   }
+ }
+ decisions.ontoggle=()=>{if(decisions.open)ledgerPage();else decisionBody.replaceChildren();};section.append(decisions);
  const area=document.createElement('div');area.className='request-message-list';
  const notes=line('');notes.setAttribute('role','status');
  const stored=!!(record?.request||record?.requestArchive)&&!record?.requestArchiveMissing;
@@ -7045,11 +7081,11 @@ function renderActualApiMessages(root,d,{actual=false,record=null}={}){
      const value=await job;
      if(section.isConnected){
        if(area.querySelector('.request-message[open]'))openArchive=value;
-       verification.textContent=value.verified?'SHA-256 已核对，归档与发送凭据一致。':'归档可读，缺少可对照的发送凭据。';
+       verification.textContent=value.verified?'客户端发送完整性：已验证，归档与发送凭据一致。':'客户端发送完整性：未验证，缺少可对照的发送凭据。';
      }
      return value;
    }catch(error){
-     if(section.isConnected)verification.textContent='请求校验失败：'+error.message;
+     if(section.isConnected)verification.textContent='客户端发送完整性：校验失败，'+error.message;
      throw error;
    }finally{if(reading===job)reading=null;}
  };
@@ -7259,15 +7295,16 @@ function renderPerformanceTab(box){
  <div id="mima-perf-summary" class="prompt-stats"></div>
  <div id="mima-perf-signals" class="hit-list"></div>
  <details><summary>查看完整性能数据（不包含剧情、密钥或字体文件）</summary><pre id="mima-perf-report" class="prompt-pre"></pre></details>
- <p class="helper">采样只记录渲染入口次数、操作耗时、DOM 变化、历史消息重挂载、部分浏览器长任务和抽样帧间隔。它不能直接测量手机温度、电池功耗、GPU 绘制次数或真实 CPU 占用；Safari 不支持的指标会标记为不支持，而不是显示成零。</p></section>`;
+ <p class="helper">记录期间连续统计帧间隔与输入到下一帧延迟，查看结果时检查可见 mask、毛玻璃和运行动画。它不能直接测量手机温度、电池功耗、GPU 绘制次数或真实 CPU 占用；Safari 不支持的指标会标记为不支持，而不是显示成零。</p></section>`;
  const status=box.querySelector('#mima-perf-status'),summary=box.querySelector('#mima-perf-summary'),signals=box.querySelector('#mima-perf-signals'),report=box.querySelector('#mima-perf-report');
  function display(){const data=meter?.snapshot()||{status:'unavailable'},running=!!meter?.isRunning();
   box.querySelector('#mima-perf-start').disabled=running;box.querySelector('#mima-perf-start').textContent=(!running&&data.startedAt)?'▶ 开始新一轮记录':'▶ 开始记录';box.querySelector('#mima-perf-stop').disabled=!running;
   box.querySelector('#mima-perf-idle').disabled=!running||data.stages?.current==='idle';
   const available=!!data.startedAt;box.querySelector('#mima-perf-copy').disabled=!available;box.querySelector('#mima-perf-download').disabled=!available;box.querySelector('#mima-perf-clear').disabled=!available;
   if(!available){status.textContent='尚未开始记录。要检查打开就发热，请点击「记录下次启动」，刷新后无需生成剧情；完成加载再点击「开始静置阶段」。';summary.textContent='';signals.textContent='';report.textContent='';return;}
-  status.textContent=(running?'● 正在记录（离开设置后继续）':'■ 已停止记录')+' · 前台采样 '+data.foregroundSeconds+' 秒 · '+(data.support.longTasks?'支持长任务监测':'浏览器不支持长任务监测');
+  status.textContent=(running?'● 正在记录（离开设置后继续）':'■ 已停止记录')+' · '+data.build+' · 前台采样 '+data.foregroundSeconds+' 秒 · '+(data.support.longTasks?'支持长任务监测':'浏览器不支持长任务监测');
   const rows=[['记录阶段',data.stages?.current==='idle'?'静置阶段':'启动／操作阶段'],['网络 CSS 加载',String(data.fonts?.activeCssLinks??'—')+' 条'],['字体解码进行中',String(data.fonts?.nativeLoadPending??'—')+' 个'],['CSS 实际样式写入',String((data.stages?.initialization?.events?.css_style_write?.count||0)+(data.stages?.idle?.events?.css_style_write?.count||0))+' 次'],['当前活动动画',data.cssAnimations?.supported?data.cssAnimations.running+' 个':'不支持'],['原生剧情刷新',data.operations.native_refresh.count+' 次'],['流式正文更新',data.operations.stream_dom_patch.count+' 次'],['兼容剧情刷新',data.operations.compat_render.count+' 次'],['刷新最慢耗时',(data.operations.native_refresh.duration?.maxMs??'—')+' ms'],['历史重挂',String(data.operations.history_hydrate.count)+' 条'],['历史卸载',String(data.operations.history_suspend.count)+' 条'],['抽样卡顿帧',data.frameIntervalSample.over100+' / '+data.frameIntervalSample.measured],['浏览器长任务',data.support.longTasks?data.browserLongTasks.count+' 次':'不支持']];
+  rows.push(['输入到下一帧 p95',data.inputToNextFrame?.p95UpperMs==null?'待输入':data.inputToNextFrame.p95UpperMs+' ms'],['超过 100ms 帧',String(data.frameIntervalSample?.over100??0)+' / '+String(data.frameIntervalSample?.measured??0)],['可见遮罩',String(data.composition?.mask?.count??'未记录')+' 个'],['边缘实际写入',String(data.native_polish_edge_update?.overlayWrites??'未记录')+' 次']);
   summary.replaceChildren(...rows.map(([name,num])=>{const card=document.createElement('div');card.className='stat-card';const n=document.createElement('div');n.className='stat-num';n.textContent=num;const l=document.createElement('div');l.className='stat-label';l.textContent=name;card.append(n,l);return card;}));
   signals.replaceChildren(...data.signals.map(t=>{const node=document.createElement('div');node.className='hit-item';node.textContent=t;return node;}));
   report.textContent=JSON.stringify(data,null,2);

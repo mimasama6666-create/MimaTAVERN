@@ -24,7 +24,7 @@
     },
     {
       "path": "app.js",
-      "sha256": "7f785624051ed77a844caa56e176b93b41464cf61d653d8974f65919376249dc"
+      "sha256": "1ac083da600d6530b8a8b131efcc77419eee29a91e6de5c9bc766a178f2c14c2"
     },
     {
       "path": "apple-touch-icon.png",
@@ -412,7 +412,7 @@
     },
     {
       "path": "diagnostic-journal.js",
-      "sha256": "2539d3dfe55246be137807fd0f3a90c717ce26d439094edf8d55bb86e866fd23"
+      "sha256": "2f447c26b95e446d2315408ae8ba36b51347bac5af4a736ee89625939abde3db"
     },
     {
       "path": "display-contract.js",
@@ -476,7 +476,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "9d831d339cc55c230ff95290e90cc2c89ecf1f44b06738cb071c0080b88b4be1"
+      "sha256": "bf07da95ec09a04b4c20c104dd609d07cc0a3f45e3f065043d5d4b32bd270781"
     },
     {
       "path": "license-policy.json",
@@ -516,7 +516,7 @@
     },
     {
       "path": "native-polish.js",
-      "sha256": "8e82d95767df92bf4ad74d567026cfadb4d40d5b5eab733363a37f09c7838374"
+      "sha256": "54a0357ee463e650c80bf56d6ad59f66f62e01a2bf31e8d057a9b68d768f916d"
     },
     {
       "path": "novel-engine.js",
@@ -536,7 +536,7 @@
     },
     {
       "path": "performance-diagnostics.js",
-      "sha256": "b0c79c18d085963a2f1599abadeedee24fcb6c132afbab7fc25be9ab2440bc9a"
+      "sha256": "f840e28c71f27c3dcb94543efbea22495956b3ad88e0afc9b58fbe703b3eebad"
     },
     {
       "path": "persona-macro-resolver.js",
@@ -632,7 +632,7 @@
     },
     {
       "path": "release.json",
-      "sha256": "708af604dc4085490465fcfa53e3c52395da5d0bcb59a0b3de75078e191c408e"
+      "sha256": "b93096ae5e51b69a24b3ac677e7d9e1068d1c2f7c01e3e23391edb749365c4c5"
     },
     {
       "path": "request-hash-worker.js",
@@ -664,7 +664,7 @@
     },
     {
       "path": "standalone-core.js",
-      "sha256": "c414db268a286a9ab8e87e4ee7d549374151aca289324c1daab339796ad37c35"
+      "sha256": "70c1a6138ce5d7b02d3c74a08524415c01d346edca521cd849e3182e7edefcc3"
     },
     {
       "path": "story-display.js",
@@ -692,7 +692,7 @@
     },
     {
       "path": "style.css",
-      "sha256": "f056565f888b7fdd6f7f808ab480ca4079fd9c1ad3fdf93efd626c1ded01a16b"
+      "sha256": "bf67b7dc0b02d9d0e814370eb4c40ab9fc604fa8945325bf2db23db1d3222f87"
     },
     {
       "path": "tavern-backup.js",
@@ -704,7 +704,7 @@
     },
     {
       "path": "theme-engine.js",
-      "sha256": "2cdf7b626af8372e269e0eaa27140b63bdc66ebf17d0c3633872447ad9777adf"
+      "sha256": "234a2f99c19c91c66677dd5d25bed73fe5a4958abd95490e776dab63c5e11388"
     },
     {
       "path": "theme-skin.css",

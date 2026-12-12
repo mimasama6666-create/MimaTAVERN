@@ -256,7 +256,7 @@
     if(effectiveChanged||!prior||prior.theme!==settings.theme||prior.globalCssPresetId!==settings.globalCssPresetId||
      prior.globalCssEnabled!==settings.globalCssEnabled||prior.colorMode!==settings.colorMode)
       root.MimaUiIcons?.appearanceChanged();
-    if(effectiveChanged){root.closeSessionActionMenu?.();root.MimaReadingPaper?.modeChanged();}
+    if(effectiveChanged){root.closeSessionActionMenu?.();root.MimaReadingPaper?.modeChanged();root.MimaNativePolish?.refresh();}
     const canvas=root.MimaThemeCanvas;
     if(canvas?.requestSync)canvas.requestSync();
     else canvas?.sync?.();

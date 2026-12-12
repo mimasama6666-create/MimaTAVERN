@@ -2193,34 +2193,17 @@ html.mima-composer-keyboard .app-shell > .composer-shell .composer-row textarea#
     outline-offset:2px;
   }
 
-  :where(#story-chat-box,#session-list,#settings-content,#editor-body) {
-    --mima-edge-angle:to bottom;
-    --mima-edge-length:clamp(0px,var(--mima-scroll-edge-size,calc(12px * var(--mima-component-unit))),20px);
-  }
-  :where(.quick-actions-scroll,.settings-tabs) {
-    --mima-edge-angle:to right;
-    --mima-edge-length:clamp(0px,var(--mima-scroll-edge-size,calc(10px * var(--mima-component-unit))),16px);
-  }
-  :where([data-mima-scroll-edge="start"]) {
-    --mima-edge-mask:linear-gradient(var(--mima-edge-angle),transparent,#000 var(--mima-edge-length));
-  }
-  :where([data-mima-scroll-edge="end"]) {
-    --mima-edge-mask:linear-gradient(var(--mima-edge-angle),#000 calc(100% - var(--mima-edge-length)),transparent);
-  }
-  :where([data-mima-scroll-edge="both"]) {
-    --mima-edge-mask:linear-gradient(var(--mima-edge-angle),transparent,#000 var(--mima-edge-length),#000 calc(100% - var(--mima-edge-length)),transparent);
-  }
-  :where([data-mima-scroll-edge]):not([data-mima-no-scroll-edge]) {
-    mask-image:var(--mima-edge-mask);
-  }
-  /* Keep author styles above this layer and keep native menus, focus and
-     editing outside the mask when their safe area cannot be inferred. */
-  :where(#session-list:has(.session-menu-open),#settings-content:has(.mima-css-menu-open),
-         #editor-body:focus-within,#settings-content:has(:is(input,textarea,[contenteditable]):focus),
-         #story-chat-box:focus-within,
-         .quick-actions-scroll:has(:focus-visible),.settings-tabs:has(:focus-visible)) {
-    --mima-edge-mask:none;
-  }
+  .mima-scroll-edge-overlay{position:absolute;pointer-events:none;z-index:4;overflow:hidden;contain:layout style;--mima-edge-size:clamp(10px,calc(14px * var(--mima-component-unit)),20px)}
+  .mima-scroll-edge-overlay > i{position:absolute;display:none;pointer-events:none}
+  .mima-scroll-edge-overlay[data-axis="vertical"] > i{left:0;right:0;height:var(--mima-edge-size)}
+  .mima-scroll-edge-overlay[data-axis="vertical"] > i:first-child{top:0;background:linear-gradient(to bottom,var(--mima-edge-color),transparent)}
+  .mima-scroll-edge-overlay[data-axis="vertical"] > i:last-child{bottom:0;background:linear-gradient(to top,var(--mima-edge-color),transparent)}
+  .mima-scroll-edge-overlay[data-axis="horizontal"] > i{top:0;bottom:0;width:var(--mima-edge-size)}
+  .mima-scroll-edge-overlay[data-axis="horizontal"] > i:first-child{left:0;background:linear-gradient(to right,var(--mima-edge-color),transparent)}
+  .mima-scroll-edge-overlay[data-axis="horizontal"] > i:last-child{right:0;background:linear-gradient(to left,var(--mima-edge-color),transparent)}
+  .mima-scroll-edge-overlay:is([data-edge="start"],[data-edge="both"]) > i:first-child,
+  .mima-scroll-edge-overlay:is([data-edge="end"],[data-edge="both"]) > i:last-child{display:block}
+  #session-list:has(.session-menu-open) ~ .mima-scroll-edge-overlay[data-edge-port="session-list"],#settings-content:has(.mima-css-menu-open) ~ .mima-scroll-edge-overlay[data-edge-port="settings-content"]{visibility:hidden}
 
   .mima-native-input-prefs{display:flex;flex-wrap:wrap;align-items:end;gap:calc(8px * var(--mima-component-unit))}
   .mima-native-input-prefs > label{min-inline-size:0}

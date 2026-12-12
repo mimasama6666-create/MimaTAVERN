@@ -1,11 +1,11 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R22-V12-REPAIR8",
+  "revision": "R51-R22-V12-REPAIR9",
   "date": "2026-12-13",
-  "source_base": "R51-R22-V12-REPAIR7",
-  "production_base_sha256": "bea649f89b7d872848cd578436887c80fc35a08afd4647398ddaf1cdb643c40c",
-  "repository_base_sha256": "edffb6cc4bd974715aac0d437e839cb7cdd0d5ea2f9a1a0e795ca6249e97382a",
+  "source_base": "R51-R22-V12-REPAIR8",
+  "production_base_sha256": "ba9c16e029a8757694f2b817730d43c5f2b97a7269fe7e8266ab146efd7fe2b1",
+  "repository_base_sha256": "5aaaba18b3bcd0573766772c3fb4171841cdbbe58807eb245d0d378e26a29438",
   "user_resources": "explicit import only",
-  "presentation_reference": "REPAIR7 targeted reading geometry and transparent background repair with diagnostic provenance display",
-  "validation_status": "Chrome for Testing and WebKitGTK over local HTTP with native IndexedDB and an isolated SSE fixture. Physical iOS and paid providers pending."
+  "presentation_reference": "Owner REPAIR9 performance, provider identity and source decision blueprint",
+  "validation_status": "Local HTTP/SSE with native IndexedDB in Chrome and WebKitGTK; physical iOS pending"
 }

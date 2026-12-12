@@ -2419,7 +2419,8 @@
         lineage,inputProjection:source.inputProjection||null,
         verification:verified?'verified':lineage==='frozen_history'?'unverified_frozen_source':'unverified_source'});
     });
-    const audited={version:1,basis:'final_api_body',operation:options.operation||'send',lineage,
+    const ledger=finalSourceLedger(options.sourceDecisionLedger||preparedAudit?.sourceDecisionLedger,rows,lineage);
+    const audited={sourceDecisionLedger:ledger,version:1,basis:'final_api_body',operation:options.operation||'send',lineage,
       continuation:options.continuation||null,compatibilityChanges:options.compatibilityChanges||[],
       bodySha256,messagesSha256,bodyBytes,contentBytes:rows.reduce((n,row)=>n+row.bytes,0),tokenEstimate,
       messageCount:rows.length,categories,roles,rows:Object.freeze(rows),
@@ -2431,6 +2432,63 @@
     requestAuditProofs.add(audited);
     if(options.retainSerialization===true)requestAuditSerializations.set(audited,serialized);
     return Object.freeze(audited);
+  }
+  async function sourceDecisionLedger(session,activation,budgeted,effectivePresets,sources,options){
+    const rows=[],contents=[];
+    const add=(row,content)=>{rows.push(row);contents.push(content==null?null:String(content));};
+    for(const [section,id,kind] of [['user_persona',session.loadedUserMaskId,'user'],['character_persona',session.loadedCharMaskId,'character']]){
+      const mask=id?getMask(id):null,enabled=mask?mask.enabled!==false:null;
+      const empty=!!mask&&![mask.description,mask.content,kind==='character'?mask.scenario:'',kind==='character'?mask.exampleDialogue:''].some(x=>String(x||'').trim());
+      add({category:'persona',section,sourceId:id||null,resourceId:id||null,name:mask?.name||'',enabled,mounted:!!id,empty,
+        decisionReason:!id?'not_selected':!mask?'invalid_source':!enabled?'disabled':null},mask?formatMask(mask,kind):null);
+    }
+    const presetIds=new Set(session.presetIds),effective=new Map(effectivePresets.map(p=>[p.id,p]));
+    for(const id of new Set([...presetIds,...effective.keys(),...state.presets.map(p=>p.id)])){
+      const preset=effective.get(id)||getPreset(id),selected=presetIds.has(id)||effective.has(id),placement=preset?MimaLocalStore.readPresetStoryPlacement(preset):null;
+      add({category:'preset',sourceId:id,resourceId:id,name:preset?.name||'',enabled:preset?preset.enabled!==false:null,mounted:selected,
+        placement:placement==='system'?MimaLocalStore.presetInjectionPosition(preset):placement,
+        decisionReason:!selected?'not_selected':!preset?'invalid_source':preset.enabled===false?'disabled':!placement?'invalid_source':!preset.content.trim()?'empty':null},selected&&preset?preset.content:null);
+    }
+    const active=new Map([...activation.matched,...activation.skipped,...budgeted.dropped].map(x=>[x.entry.id,x]));
+    const dropped=new Set(budgeted.dropped.map(x=>x.entry.id));
+    const mounted=new Set(session.worldbookIds);
+    for(const id of new Set([...mounted,...state.worldbooks.map(b=>b.id)])){
+      const book=getWorldbook(id),selected=mounted.has(id);
+      if(!selected||!book){add({category:'worldbook',sourceId:id,resourceId:id,name:book?.name||'',mounted:selected,enabled:book?book.enabled!==false:null,
+        candidateEntries:book?.entries?.length||0,decisionReason:selected?'invalid_source':'not_selected'},null);continue;}
+      for(const entry of book.entries){
+        const outcome=active.get(entry.id)?.activation;
+        const reason=book.enabled===false||entry.enabled===false?'disabled':!entry.content.trim()?'empty':dropped.has(entry.id)?'budget_excluded':
+          outcome?.active?null:outcome?'worldbook_keyword_miss':'invalid_source';
+        add({category:'world_info',sourceId:entry.id,resourceId:id,name:entry.name,bookName:book.name,mounted:true,enabled:book.enabled!==false&&entry.enabled!==false,
+          placement:entry.depth>0?'depth '+entry.depth:entry.position,decisionReason:reason,
+          activation:{active:outcome?.active===true,reason:outcome?.reason||reason,scanDepth:entry.scanDepth,depth:entry.depth,
+            scope:activation.scope?.range||'all',unresolvedScopeCount:activation.scope?.unresolved?.length||0,hits:outcome?.hits||[],secondaryHits:outcome?.secondaryHits||[],
+            neededChars:outcome?.neededChars??null,remainingChars:outcome?.remainingChars??null}},entry.content);
+      }
+    }
+    const hashes=await window.MimaRequestHash.digestTexts(contents.map(c=>c??''),{signal:options.signal});
+    const entries=rows.map((row,i)=>{
+      const indices=sources.flatMap((source,index)=>source.kind===row.category&&String(source.sourceId||'').split(',').includes(row.sourceId)?[index]:[]);
+      const entered=indices.length>0;
+      return {...row,chars:contents[i]?.length??null,bytes:contents[i]===null?null:hashes[i].bytes,contentSha256:contents[i]===null?null:hashes[i].sha256,
+        decision:entered?'entered':'excluded',decisionReason:entered?'entered':row.decisionReason||'empty',enteredRequest:entered,
+        finalMessageIndex:indices[0]??null,finalMessageIndices:indices};
+    });
+    return {version:1,basis:'assembly_candidates',entries,worldbooks:{candidateBooks:session.worldbookIds.length,
+      candidateEntries:entries.filter(r=>r.category==='world_info').length,enabledEntries:entries.filter(r=>r.category==='world_info'&&r.enabled).length,
+      matchedEntries:activation.matched.length,enteredEntries:entries.filter(r=>r.category==='world_info'&&r.enteredRequest).length,
+      scope:activation.scope,budgetChars:Math.max(1000,Number(session.promptSettings?.worldbookBudgetChars||16000))}};
+  }
+  function finalSourceLedger(ledger,rows,lineage){
+    if(!ledger)return null;
+    return {...ledger,basis:'final_api_body',lineage,entries:ledger.entries.map(entry=>{
+      const matched=entry.enteredRequest?rows.filter(row=>row.category===entry.category&&String(row.sourceId||'').split(',').includes(entry.sourceId)):[];
+      return {...entry,enteredRequest:matched.length>0,decision:matched.length?'entered':'excluded',
+        decisionReason:entry.enteredRequest&&!matched.length?'source_not_in_final_body':entry.decisionReason,
+        finalMessageIndex:matched[0]?.index??null,finalMessageIndices:matched.map(r=>r.index),
+        finalMessageHashes:matched.map(r=>({index:r.index,sha256:r.contentSha256,verified:r.verification==='verified'}))};
+    })};
   }
   async function assemble(sessionInput,options={}){
     const session=options.tokenEstimateOnly===true&&options.normalizedSession===true?sessionInput:normalizeSession(sessionInput),activation=await collectWorldbookEntriesAsync(session,options.signal);
@@ -2664,6 +2722,7 @@
         chars:sent?messages[index].content.length:preset?.content?.length||0};
     });
     presetTrace.sort((a,b)=>(a.sendIndex??Number.MAX_SAFE_INTEGER)-(b.sendIndex??Number.MAX_SAFE_INTEGER));
+    const ledger=await sourceDecisionLedger(session,activation,budgeted,effectivePresets,messageSources,options);
     const header=sections.map(x=>x.content).join('\n\n');
     const estimatedInputTokens=messages.reduce((sum,m)=>sum+estimateTokens(m?.content||'')+8,0)+Math.max(160,Math.ceil(header.length*.08));
     if(promptCap.verified&&estimatedInputTokens>promptCap.usable)throw new ApiError('E_CONTEXT_BUDGET','上下文检索结果超过已配置的模型预算，已中止发送但保留全部资料。',{details:JSON.stringify({estimatedInputTokens,promptCap,trace})});
@@ -2672,7 +2731,7 @@
     // Source counts are computed only after makeApiBody, against its final messages.
     const regexTrace=options.inspectRegex===true?ordinaryHistory.map((m,i)=>({messageId:m.id,originalRole:m.role,phase:'prompt',before:String(m.content??''),after:promptProjection.get(m.id),rules:projectionPackets[i].trace||[]})):[];
     const regexRules=options.inspectRegex===true?promptPacks.flatMap(pack=>arr(pack.rules).map(rule=>({packId:pack.id,packName:pack.name,ruleId:rule.id,name:rule.name,phase:rule.phase||'display',enabled:pack.enabled!==false&&rule.enabled!==false,entersRequest:pack.enabled!==false&&rule.enabled!==false&&['input','prompt'].includes(rule.phase),pattern:rule.pattern,replacement:rule.replacement}))):[];
-    return{messages,messageSources,inspector:{requestPurity:{mode:'unverified',basis:'before_final_api_body',verified:false,automaticNarrativeCount:null,automaticNarrativeBytes:null},regexInspection:options.inspectRegex===true,regexTrace,regexRules,playerInputProtocol,historyHtmlProjection,latestAssistantHtml:{...latestAssistantHtml,
+    return{messages,messageSources,sourceDecisionLedger:ledger,inspector:{sourceDecisionLedger:ledger,requestPurity:{mode:'unverified',basis:'before_final_api_body',verified:false,automaticNarrativeCount:null,automaticNarrativeBytes:null},regexInspection:options.inspectRegex===true,regexTrace,regexRules,playerInputProtocol,historyHtmlProjection,latestAssistantHtml:{...latestAssistantHtml,
       actuallySent:messageSources.some(x=>x.kind==='canonical_history'&&x.messageId===lastEligibleAssistantId)},systemChars:header.length,estimatedInputTokens,recentMessageCount:recent.length,unsummarizedGapCount:uncoveredOlder.length,recentMessageLimit:limit,fullHistoryPreferred:true,canonicalHistoryCount,temporarilyOmittedCount:projectedAway.length,allHistoryIncluded:uncoveredOlder.length===0,finalMessageCount:messages.length,
       contextTrace:trace,worldbookBudgetChars:budget,worldbookUsedChars:budgeted.used,upstreamUsage:lastUsage?clone(lastUsage):null,
       sections:sys.sections.map(({name,chars,source})=>({name,chars,transportRole:'system',source})),memoryTrace:sys.memoryTrace,
@@ -2905,7 +2964,7 @@
       payload?.usage_metadata?.cached_content_token_count
     );
     if(inputTokens===null&&outputTokens===null&&totalTokens===null&&cachedTokens===null)return null;
-    return {model:String(model||payload?.model||''),inputTokens,outputTokens,totalTokens,cachedTokens,observedAt:nowIso()};
+    return {model:typeof payload?.model==='string'?payload.model:'',inputTokens,outputTokens,totalTokens,cachedTokens,observedAt:nowIso()};
   }
   function captureUsageMetrics(payload,model='',onProgress=null){
     const usage=extractUsageMetrics(payload,model);if(!usage)return null;lastUsage=usage;
@@ -3004,6 +3063,17 @@
       details:JSON.stringify({stage:'provider_terminal_admission',finishKind:kind,finishReason:reason,receivedChars:visibleChars}),
       hint:'原始剧情与已提交的消息保持不变；保留玩家输入，可在确认模型输出后手动继续原任务。'});
   }
+  function providerIdentity(meta){
+    return {requestedModel:meta.requestedModel||null,responseDeclaredModel:meta.responseDeclaredModel||null,
+      responseDeclaredModels:meta.responseDeclaredModels||[],responseModelConflict:meta.responseModelConflict===true,
+      responseModelEvidence:meta.responseModelEvidence||'unreported',responseModelHeaderHint:meta.responseModelHeaderHint||null};
+  }
+  function observeResponseModel(meta,value,evidence){
+    if(typeof value!=='string'||!value.trim())return;
+    const model=value.trim().slice(0,240),models=meta.responseDeclaredModels||[];
+    if(!models.includes(model))models.push(model);
+    Object.assign(meta,{responseDeclaredModel:models[0],responseDeclaredModels:models,responseModelConflict:models.length>1,responseModelEvidence:evidence});
+  }
   async function readStreamingReply(res,onProgress,model='',allowIncompleteDraft=false){
     if(!res.body?.getReader)throw new ApiError('E_STREAM_PARSE','当前浏览器无法读取流式响应。',{status:res.status});
     const reader=res.body.getReader(),decoder=new TextDecoder();
@@ -3014,13 +3084,15 @@
     // Count cumulative/replayed frames without adding their already-seen prefix again.
     let thoughtSnapshotsMerged=0;
     const startedAt=performance.now();
-    const publishMeta=()=>{if(onProgress?.resultMeta)Object.assign(onProgress.resultMeta,{finishReason:finishReason||'unknown',finishKind,receivedDone,refused:refusalSeen,transportBytes,eventCount,badEvents,lastReadAt,lastDeltaAt,readCount,localCompletion,usage:streamProviderUsage});};
+    const identity={requestedModel:model,responseDeclaredModels:[]};
+    const publishMeta=()=>{if(onProgress?.resultMeta)Object.assign(onProgress.resultMeta,{finishReason:finishReason||'unknown',finishKind,receivedDone,refused:refusalSeen,transportBytes,eventCount,badEvents,lastReadAt,lastDeltaAt,readCount,localCompletion,usage:streamProviderUsage,...providerIdentity(identity),responseModelHeaderHint:onProgress.resultMeta.responseModelHeaderHint||null});};
     const emitVisible=(source,delta)=>emitProgress(onProgress,{phase:'streaming',
       percent:Math.min(90,58+Math.log10(source.length+1)*12),receivedChars:source.length,delta,streamText:source,detail:`已接收 ${source.length} 个字符`});
     let eventType='message',eventData=[];
     const consumePayload=(payloadText,eventType='message')=>{
       if(payloadText==='[DONE]'){receivedDone=true;return}if(!payloadText)return;
       let payload;try{payload=JSON.parse(payloadText)}catch(_){badEvents++;return}
+      observeResponseModel(identity,payload?.model,'sse_payload');
       if(eventType==='error'||payload?.error){throw new ApiError('E_API_UPSTREAM',String(payload?.error?.message||payload?.message||'上游通过 SSE 返回错误事件'),{status:Number(payload?.error?.status||payload?.status)||res.status,details:`stage: stream_event; events: ${eventCount}`})}
       eventCount++;finalPayload=payload;
       const reportedUsage=payload?.usage||payload?.usageMetadata||payload?.usage_metadata;
@@ -3037,7 +3109,7 @@
         }else if(!known||nextKnown){finishReason=ending.reason;finishKind=ending.kind;}
       }
       publishMeta();
-      const observed=streamProviderUsage?captureUsageMetrics({usage:streamProviderUsage},model,null):null;if(observed)streamUsage=observed;
+      const observed=streamProviderUsage?captureUsageMetrics({usage:streamProviderUsage,model:identity.responseDeclaredModel},model,null):null;if(observed)streamUsage=observed;
       const thought=extractProviderThought(payload,true),usageTokens=thinkingUsageTokens(payload);
       if(usageTokens!==null)reasoningTokens=usageTokens;
       if(thought){
@@ -3332,9 +3404,11 @@
           hint:'请检查上下文窗口与 max_tokens 配置；不会自动改变设置或删除 Persona/History。'});
     }
     const body=makeApiBody(messages,cfg,temperature,options),streamEnabled=body.stream===true,serializationStartedAt=Date.now();
+    options.resultMeta??={};
+    Object.assign(options.resultMeta,{requestedModel:body.model,responseDeclaredModel:null,responseDeclaredModels:[],responseModelConflict:false,responseModelEvidence:'unreported',responseModelHeaderHint:null});
     const requestJson=JSON.stringify(body);
     const requestAudit=options.onDiagnostic?await auditRequestBody(body,options.messageSources,{serialized:requestJson,signal,lineage:options.requestLineage,
-      operation:options.requestOperation,prepared:options.preparedRequest,preparedAudit:options.preparedRequestAudit,continuation:options.protocolContinuation,compatibilityChanges:options.requestCompatibilityChanges}):null;
+      sourceDecisionLedger:options.sourceDecisionLedger,operation:options.requestOperation,prepared:options.preparedRequest,preparedAudit:options.preparedRequestAudit,continuation:options.protocolContinuation,compatibilityChanges:options.requestCompatibilityChanges}):null;
     const requestBytes=requestAudit?.bodyBytes??new TextEncoder().encode(requestJson).byteLength;
     // Record an immutable payload fingerprint and the exact message-role/size
     // shape at the network boundary. NEVER store raw story text or credentials.
@@ -3414,6 +3488,9 @@
       if(err.code==='model_not_found'&&/No available channel for model/i.test(String(message)))problem.hint='中转报告当前模型在该分组下没有可用渠道。请中转管理员按上游 request id 核查模型映射与渠道状态；连续重试同一路由无法修复渠道配置。';
       problem.details=diagnostic({errorSource:'http',...responseTiming,providerError,responseKind,responseBodyElapsedMs:Date.now()-responseBodyStartedAt,responseShape:data&&typeof data==='object'?Object.keys(data).slice(0,20):[]});throw problem;
     }
+    const modelHints={};
+    for(const name of ['x-model','x-model-id','x-upstream-model','x-provider-model']){try{const value=res.headers?.get?.(name);if(value?.trim())modelHints[name]=value.trim().slice(0,240);}catch(_){}}
+    options.resultMeta.responseModelHeaderHint=Object.keys(modelHints).length?modelHints:null;
     timing('headers',{httpStatus:res.status});
     const contentType=String(res.headers?.get?.('content-type')||'').toLowerCase();
     const jsonResponse=/application\/json/i.test(contentType);
@@ -3447,10 +3524,10 @@
         const streamed=options.replyBoundary||options.preserveText===true?projected:text(projected);
         if(!options.replyBoundary)options.onReceivedText?.(streamed);
         if(!streamed)throw new ApiError('E_API_EMPTY_REPLY','前缀续写没有返回新的正文，原回复未改动。');
-        try{options.onDiagnostic?.({type:'provider_result',finishKind:options.resultMeta?.finishKind||'unknown',finishReason:options.resultMeta?.finishReason||'unknown',localCompletion:options.resultMeta?.localCompletion===true,usage:options.resultMeta?.usage||null,responseChars:streamed.length});}catch(e){console.error('诊断事件回调失败',e);}
+        try{options.onDiagnostic?.({type:'provider_result',...providerIdentity(options.resultMeta),finishKind:options.resultMeta?.finishKind||'unknown',finishReason:options.resultMeta?.finishReason||'unknown',localCompletion:options.resultMeta?.localCompletion===true,usage:options.resultMeta?.usage||null,responseChars:streamed.length});}catch(e){console.error('诊断事件回调失败',e);}
         return streamed;
       }catch(e){
-        if(options.resultMeta?.finishReason)try{options.onDiagnostic?.({type:'provider_result',finishKind:options.resultMeta.finishKind,finishReason:options.resultMeta.finishReason,usage:options.resultMeta?.usage||null,responseChars:e?.partialDraft?.length||0});}catch(diagErr){console.error('诊断事件回调失败',diagErr);}
+        if(options.resultMeta?.finishReason)try{options.onDiagnostic?.({type:'provider_result',...providerIdentity(options.resultMeta),finishKind:options.resultMeta.finishKind,finishReason:options.resultMeta.finishReason,usage:options.resultMeta?.usage||null,responseChars:e?.partialDraft?.length||0});}catch(diagErr){console.error('诊断事件回调失败',diagErr);}
         throw responseFailure(e,'stream',{streamDetails:String(e?.details||'').slice(0,500)});}
     }
     emitProgress(options.onProgress,{phase:'receiving',percent:68,streamRequested:streamEnabled,actualResponseMode:effectiveResponseMode,detail:streamEnabled?'接口未提供流式事件，正在读取完整 JSON 正文…':'模型已响应，正在解析非流式正文…'});
@@ -3458,11 +3535,12 @@
     let data;try{data=await parseJsonResponse(res,'API');}
     catch(e){throw responseFailure(e,'response_body_parse');}
     timing('json_receive_done');
+    observeResponseModel(options.resultMeta,data?.model,'json_payload');
     captureUsageMetrics(data,cfg.model,options.onProgress);
     const ending=finishState(data);
     observedFinish=ending;
     if(options.resultMeta){options.resultMeta.finishReason=ending.reason;options.resultMeta.finishKind=ending.kind;options.resultMeta.refused=!!data?.choices?.[0]?.message?.refusal;options.resultMeta.requestId=requestId;}
-    try{options.onDiagnostic?.({type:'provider_result',finishKind:ending.kind,finishReason:ending.reason,usage:data?.usage||data?.usageMetadata||data?.usage_metadata||null,responseChars:0});}catch(e){console.error('诊断事件回调失败',e);}
+    try{options.onDiagnostic?.({type:'provider_result',...providerIdentity(options.resultMeta),finishKind:ending.kind,finishReason:ending.reason,usage:data?.usage||data?.usageMetadata||data?.usage_metadata||null,responseChars:0});}catch(e){console.error('诊断事件回调失败',e);}
     const receivedRaw=contentPiece(data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text??'');
     options.onRawReceivedText?.(receivedRaw);
     options.onReceivedText?.(prefixResponseText(receivedRaw,body,cfg,true));
@@ -3483,7 +3561,7 @@
       kind:'provider_returned',source:returned?.source||null,text:returned?.text||'',reasoningTokens:thinkingUsageTokens(data),
       observedThinkingMs:null,firstContentWaitMs:null,totalResponseMs:Math.max(0,Date.now()-fetchStartedAt),
       timingNote:'非流式响应不可分辨思考用时，显示的是完整响应等待时间'};}
-    try{options.onDiagnostic?.({type:'provider_result',finishKind:ending.kind,finishReason:ending.reason,usage:data?.usage||data?.usageMetadata||data?.usage_metadata||null,responseChars:reply.length});}catch(e){console.error('诊断事件回调失败',e);}
+    try{options.onDiagnostic?.({type:'provider_result',...providerIdentity(options.resultMeta),finishKind:ending.kind,finishReason:ending.reason,usage:data?.usage||data?.usageMetadata||data?.usage_metadata||null,responseChars:reply.length});}catch(e){console.error('诊断事件回调失败',e);}
     if(options.resultMeta){options.resultMeta.finishReason=ending.reason;options.resultMeta.finishKind=ending.kind;options.resultMeta.refused=!!data?.choices?.[0]?.message?.refusal;options.resultMeta.usage=data?.usage||data?.usageMetadata||data?.usage_metadata||null;options.resultMeta.requestId=requestId;}
     let structurallyComplete=false;
     if(options.replyBoundary&&['complete','unknown'].includes(ending.kind)){
@@ -4893,7 +4971,7 @@
       const detail=action==='regenerate'&&target&&options.regenerationContext!=='current'?'旧记录没有请求快照，已明确使用当前挂载重建原轮。':action==='continue'?(cfg.continuationMode==='deepseek_prefix'?'按已声明的 prefix 协议请求续写。':'普通 Chat 后续 assistant 生成；接口未声明原文前缀补全，连续性由上下文和玩家预设决定。'):`Prompt（提示词）已组装 · ${requestBody.messages.length} 条消息`;
       emitProgress(progress,{phase:'prompt_ready',percent:34,detail});
     }
-    snapshot={...snapshot,replyProtocolRef:version?.id||null,protocolContinuation:continuationMode,
+    snapshot={...snapshot,sourceDecisionLedger:built?.sourceDecisionLedger||originalSnapshot?.sourceDecisionLedger||null,replyProtocolRef:version?.id||null,protocolContinuation:continuationMode,
       protocolStrict:originalSnapshot?(originalSnapshot.protocolStrict===true||(originalSnapshot.protocolStrict==null&&!!version?.contract.schema&&version.contract.version!==3)):session.promptSettings?.protocolStrict===true,
       protocolEnd:originalSnapshot?text(originalSnapshot.protocolEnd):text(session.promptSettings?.protocolEnd),
       replyBoundaryContract:replyBoundaryContract(version?.contract.schema,originalSnapshot?originalSnapshot.protocolEnd:session.promptSettings?.protocolEnd,version?.id),
@@ -4905,7 +4983,7 @@
       typeof row.content==='string'&&row.content!==requestBody.messages[index]?.content?
         [{index,kind:'legacy_compatibility',beforeChars:row.content.length,afterChars:String(requestBody.messages[index]?.content??'').length}]:[]):[];
     const preparedAudit=await auditRequestBody(requestBody,snapshot.messageSources,{signal,retainSerialization:true,lineage:snapshot.requestLineage,
-      operation:snapshot.requestOperation,continuation:continuationMode,compatibilityChanges,projectedMessages:built?.messages});
+      sourceDecisionLedger:snapshot.sourceDecisionLedger,operation:snapshot.requestOperation,continuation:continuationMode,compatibilityChanges,projectedMessages:built?.messages});
     preparedRequestAudit=preparedAudit;
     snapshot={...snapshot,requestPurity:preparedAudit.summary,requestEvidence:{bodySha256:preparedAudit.bodySha256,
       messagesSha256:preparedAudit.messagesSha256,bodyBytes:preparedAudit.bodyBytes},requestCompatibilityChanges:compatibilityChanges};
@@ -5058,7 +5136,7 @@
     if(diagnosticId)try{await journal.event(diagnosticId,{type:'dispatch_attempt',generationId:pending.id,generationAttempt:pending.attempt,model:cfg.model});}
     catch(error){console.error('付费请求的诊断事件没有保存；不能据此判定未请求模型',{sessionId:id,error});}
     const transported=await callModelWithConfig(messages,cfg,temp,signal,{onProgress:generationProgress,resultMeta:storyResultMeta,requestBody,messageSources:snapshot.messageSources,
-      requestLineage:snapshot.requestLineage,requestOperation:snapshot.requestOperation,preparedRequest:snapshot.requestEvidence,preparedRequestAudit,
+      sourceDecisionLedger:snapshot.sourceDecisionLedger,requestLineage:snapshot.requestLineage,requestOperation:snapshot.requestOperation,preparedRequest:snapshot.requestEvidence,preparedRequestAudit,
       requestCompatibilityChanges:snapshot.requestCompatibilityChanges,protocolContinuation:continuationMode,
       replyBoundary:checkReplyBoundary,onRawReceivedText:observeReceived,
       onReceivedText:value=>{const incoming=String(value??'');if(incoming.length>=admissionCandidate.length)admissionCandidate=incoming;},
@@ -5733,7 +5811,7 @@
     const apiBody=makeApiBody(built.messages,getApiConfig(),getApiConfig().temperature??0.85,{storyThinking:true});
     const inspector=built.inspector;
     inspector.apiBody=apiBody;
-    inspector.requestAudit=await auditRequestBody(apiBody,built.messageSources,{operation:'send',lineage:'current',projectedMessages:built.messages});
+    inspector.requestAudit=await auditRequestBody(apiBody,built.messageSources,{operation:'send',lineage:'current',sourceDecisionLedger:built.sourceDecisionLedger,projectedMessages:built.messages});
     inspector.requestPurity=inspector.requestAudit.summary;
     inspector.messagePreview=apiBody.messages.map((m,index)=>({index,...m,source:built.messageSources[index]||{}}));
     inspector.inputPreview={raw:draft,afterInputRegex:inputAfterRegex,mode:inputSemanticMode(c),projection:c.promptSettings.apiInputProjection,rules:inputRegexTrace};

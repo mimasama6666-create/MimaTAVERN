@@ -1,7 +1,7 @@
 /* MimaTAVERN opt-in, read-only performance sampling. No storage, network,
  * content inspection, global API monkey-patching or automatic background work. */
 (()=>{'use strict';
-  let state=null,observer=null,taskObservers=[],frameTimer=0,frameRaf=0;
+  let state=null,observer=null,taskObservers=[],frameRaf=0,inputRaf=0,inputTimes=[];
   const now=()=>performance.now();
   const finite=n=>Number.isFinite(n)?Math.round(n*10)/10:0;
   function isVisible(){return document.visibilityState==='visible';}
@@ -10,21 +10,35 @@
     if(!isVisible()&&s.foregroundAt!==null){s.foregroundMs+=now()-s.foregroundAt;s.foregroundAt=null;stopFrameSampling();}
     else if(isVisible()&&s.foregroundAt===null){s.foregroundAt=now();scheduleFrameSampling();}
   }
-  function stopFrameSampling(){if(frameTimer){clearTimeout(frameTimer);frameTimer=0;}if(frameRaf){cancelAnimationFrame(frameRaf);frameRaf=0;}}
-  function scheduleFrameSampling(){stopFrameSampling();if(!state||!isVisible())return;
-    // Sampling every 6s for 0.8s avoids a permanent requestAnimationFrame loop.
-    frameTimer=setTimeout(()=>{frameTimer=0;const s=state;if(!s||!isVisible())return;
-      const end=now()+800;let previous=0;
-      function frame(t){frameRaf=0;if(state!==s||!isVisible())return;
-        if(previous){const delta=t-previous;s.frames.measured++;s.frames.maxGapMs=Math.max(s.frames.maxGapMs,delta);
-          if(delta>50)s.frames.over50++;if(delta>100)s.frames.over100++;}
-        previous=t;if(now()<end)frameRaf=requestAnimationFrame(frame);else scheduleFrameSampling();
-      }
-      frameRaf=requestAnimationFrame(frame);
-    },4000);
+  const buckets=[16,25,33,50,75,100,150,250,500,1000,Infinity];
+  const histogram=()=>({count:0,maxMs:0,bins:buckets.map(()=>0)});
+  function sample(metric,ms){metric.count++;metric.maxMs=Math.max(metric.maxMs,ms);metric.bins[buckets.findIndex(limit=>ms<=limit)]++;}
+  function percentile(metric,ratio){let n=0;for(let i=0;i<metric.bins.length;i++){n+=metric.bins[i];if(n>=Math.ceil(metric.count*ratio))return Number.isFinite(buckets[i])?buckets[i]:metric.maxMs;}return null;}
+  function latency(metric){return {count:metric.count,maxMs:finite(metric.maxMs),p50UpperMs:metric.count?percentile(metric,.5):null,p95UpperMs:metric.count?percentile(metric,.95):null,histogram:metric.bins.slice(),bucketUpperMs:buckets.map(x=>Number.isFinite(x)?x:'above_1000')};}
+  function onInput(){
+    if(!state||state.endedISO||!isVisible())return;
+    if(inputTimes.length<256)inputTimes.push(now());else state.inputOmitted++;
+    if(!inputRaf)inputRaf=requestAnimationFrame(()=>{
+      inputRaf=0;const s=state;if(!s||s.endedISO)return;
+      const end=now();for(const at of inputTimes)sample(s.inputLatency,end-at);inputTimes=[];
+    });
+  }
+  function stopFrameSampling(){if(frameRaf)cancelAnimationFrame(frameRaf);frameRaf=0;if(inputRaf)cancelAnimationFrame(inputRaf);inputRaf=0;inputTimes=[];}
+  function scheduleFrameSampling(){stopFrameSampling();const s=state;if(!s||s.endedISO||!isVisible())return;let previous=0;
+    function frame(t){frameRaf=0;if(state!==s||s.endedISO||!isVisible())return;
+      if(previous){const delta=t-previous;sample(s.frameHistogram,delta);s.frames.measured++;s.frames.maxGapMs=Math.max(s.frames.maxGapMs,delta);
+        if(delta>33)s.frames.over33++;if(delta>50)s.frames.over50++;if(delta>100)s.frames.over100++;}
+      previous=t;frameRaf=requestAnimationFrame(frame);
+    }
+    frameRaf=requestAnimationFrame(frame);
+  }
+  function edgeUpdate({requests=0,changes=0,writes=0,duration=0}){
+    const s=state;if(!s||s.endedISO||!isVisible())return;
+    s.edges.refreshRequests+=requests;s.edges.stateChanges+=changes;s.edges.overlayWrites+=writes;
+    if(duration>=0&&!requests){s.edges.flushes++;s.edges.maxFlushMs=Math.max(s.edges.maxFlushMs,duration);}
   }
   function tally(kind,duration=0,extra={}){
-    const s=state;if(!s||!isVisible())return;
+    const s=state;if(!s||s.endedISO||!isVisible())return;
     const k=['native_refresh','history_hydrate','history_suspend','history_update','compat_render','stream_dom_patch'].includes(kind)?kind:null;
     if(!k)return;
     const entry=s.operations[k];entry.count++;
@@ -80,17 +94,19 @@
     observeMutations(document.getElementById('story-chat-box'),'native');
     observeMutations(document.getElementById('compat-messages'),'compat');
     document.addEventListener('visibilitychange',onVisibility);
+    document.getElementById('story-input')?.addEventListener('input',onInput,{passive:true});
   }
   function cleanup(){stopFrameSampling();observer?.disconnect();observer=null;
     for(const o of taskObservers)o.disconnect();taskObservers=[];
     document.removeEventListener('visibilitychange',onVisibility);
+    document.getElementById('story-input')?.removeEventListener('input',onInput);
   }
   function create(){const operations={};for(const k of ['native_refresh','history_hydrate','history_suspend','history_update','compat_render','stream_dom_patch'])operations[k]={count:0,measured:0,totalMs:0,maxMs:0,created:0,reused:0,messagesMax:0,hydrated:0,suspended:0};
     const mut=()=>({batches:0,records:0,textChanges:0,added:0,removed:0,omittedRecords:0});
     const events=()=>Object.fromEntries(detailKinds.map(k=>[k,{count:0,totalMs:0,maxMs:0,bytes:0}]));
     return {startedAt:now(),startedISO:new Date().toISOString(),foregroundAt:isVisible()?now():null,foregroundMs:0,
       phase:'initialization',phases:{initialization:{startedAtMs:0,endedAtMs:null,events:events()},idle:{startedAtMs:null,endedAtMs:null,events:events()}},
-      operations,mutations:{native:mut(),compat:mut()},frames:{measured:0,over50:0,over100:0,maxGapMs:0},
+      operations,mutations:{native:mut(),compat:mut()},frames:{measured:0,over33:0,over50:0,over100:0,maxGapMs:0},frameHistogram:histogram(),inputLatency:histogram(),inputOmitted:0,edges:{refreshRequests:0,stateChanges:0,overlayWrites:0,flushes:0,maxFlushMs:0},
       longTasks:{count:0,totalMs:0,maxMs:0},longFrames:{count:0,totalMs:0,maxMs:0},
       support:{longTasks:false,longAnimationFrames:false,heap:!!performance.memory},endedISO:null,stoppedDurationMs:null};
   }
@@ -109,23 +125,41 @@
   function statsOf(entry){const e={count:entry.count};if(entry.measured)e.duration={totalMs:finite(entry.totalMs),maxMs:finite(entry.maxMs),avgMs:finite(entry.totalMs/entry.measured)};
     if(entry.created||entry.reused)e.nodes={created:entry.created,reused:entry.reused,messagesMax:entry.messagesMax};
     if(entry.hydrated||entry.suspended)e.messages={hydrated:entry.hydrated,suspended:entry.suspended};return e;}
+  function targetLabel(el){return el.tagName.toLowerCase()+(el.id?'#'+el.id.slice(0,80):[...el.classList].slice(0,2).map(x=>'.'+x.slice(0,60)).join(''));}
+  function paintedBox(el){
+    const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
+    const width=Math.max(0,Math.min(innerWidth,rect.right)-Math.max(0,rect.left));
+    const height=Math.max(0,Math.min(innerHeight,rect.bottom)-Math.max(0,rect.top));
+    return {style,area:width*height,visible:width>0&&height>0&&style.display!=='none'&&style.visibility!=='hidden'&&Number(style.opacity)!==0};
+  }
+  function compositionSnapshot(){
+    const masks=[],backdrops=[];let maskCount=0,backdropCount=0,maskMax=0,backdropMax=0;
+    const elements=document.querySelectorAll('body,body *'),limit=Math.min(elements.length,12000);
+    for(let i=0;i<limit;i++){
+      const el=elements[i],s=getComputedStyle(el),mask=s.maskImage||s.webkitMaskImage||'none',backdrop=s.backdropFilter||s.webkitBackdropFilter||'none';
+      if(mask==='none'&&backdrop==='none')continue;
+      const box=paintedBox(el);if(!box.visible)continue;
+      const row={target:targetLabel(el),visibleAreaPx:finite(box.area)};
+      if(mask!=='none'){maskCount++;maskMax=Math.max(maskMax,box.area);masks.push(row);}
+      if(backdrop!=='none'){backdropCount++;backdropMax=Math.max(backdropMax,box.area);backdrops.push(row);}
+    }
+    const largest=rows=>rows.sort((a,b)=>b.visibleAreaPx-a.visibleAreaPx).slice(0,30);
+    return {mask:{count:maskCount,maxVisibleAreaPx:finite(maskMax),largest:largest(masks)},backdrop:{count:backdropCount,maxVisibleAreaPx:finite(backdropMax),largest:largest(backdrops)},scanned:limit,truncated:elements.length>limit};
+  }
   function animationSnapshot(){
-    // A user-triggered snapshot, not a polling loop. Never read style geometry
-    // during normal gameplay just to populate a diagnostic.
     if(typeof document.getAnimations!=='function')return {supported:false};
-    try{
-      const list=document.getAnimations({subtree:true}),sample=list.slice(0,400);
-      let running=0,visibleTargets=0;
-      for(const animation of sample){
-        if(animation.playState!=='running')continue;
-        running++;
-        const el=animation.effect?.target;if(!el||!el.isConnected)continue;
-        try{const style=getComputedStyle(el),rect=el.getBoundingClientRect();
-          if(style.display!=='none'&&style.visibility!=='hidden'&&rect.width>0&&rect.height>0&&rect.bottom>0&&rect.right>0&&rect.top<innerHeight&&rect.left<innerWidth)visibleTargets++;
-        }catch(_){}
-      }
-      return {supported:true,total:list.length,sampled:sample.length,running,visibleTargets,truncated:list.length>400};
-    }catch(_){return {supported:false};}
+    const list=document.getAnimations(),sampled=list.slice(0,400),targets=[];let running=0,visibleTargets=0;
+    for(const animation of sampled){
+      if(animation.playState!=='running')continue;running++;
+      const effect=animation.effect,el=effect?.target;if(!el?.isConnected)continue;
+      const box=paintedBox(el);if(box.visible)visibleTargets++;
+      const duration=effect.getTiming().duration;
+      targets.push({animationName:animation.animationName||animation.transitionProperty||'script',target:targetLabel(el),visible:box.visible,
+        visibleAreaPx:finite(box.area),durationMs:typeof duration==='number'?finite(duration):duration,
+        properties:[...new Set(effect.getKeyframes().flatMap(f=>Object.keys(f)).filter(k=>!['offset','computedOffset','easing','composite'].includes(k)))].slice(0,20)});
+    }
+    targets.sort((a,b)=>b.visibleAreaPx-a.visibleAreaPx);
+    return {supported:true,total:list.length,sampled:sampled.length,running,visibleTargets,targets:targets.slice(0,30),truncated:list.length>400||targets.length>30};
   }
   function snapshot(){const s=state;if(!s)return {status:'not_started'};
     const active=!s.endedISO,seconds=Math.max(.001,(active?visibleElapsed(s):s.stoppedDurationMs)/1000);
@@ -144,11 +178,12 @@
     if(s.frames.measured>=12&&s.frames.over100/s.frames.measured>.1)signals.push('采样期间检测到较多超过 100ms 的帧间隔；可能存在卡顿，但不等于 GPU 重绘次数');
     if(s.longTasks.count)signals.push('浏览器记录到主线程长任务，可能影响触控与滚动响应');
     if(!signals.length)signals.push('当前样本未达到内置提示阈值；不代表已经证明没有性能问题');
-    return {diagnostic:'MimaTAVERN-performance-readonly-v1',build:'R19-B8-20261029',active,
+    return {diagnostic:'MimaTAVERN-performance-readonly-v2',build:document.querySelector('meta[name="mima-release"]')?.content||'unknown',active,
       startedAt:s.startedISO,endedAt:s.endedISO,foregroundSeconds:finite(seconds),
       visibilityNow:document.visibilityState,screen:{width:innerWidth,height:innerHeight,devicePixelRatio:devicePixelRatio||1},
       support:{...s.support,notes:'iOS Safari 通常不支持 JS heap / Long Tasks；缺失意味着无法观测，不能写成 0 负载'},
-      operations:op,domMutations:s.mutations,frameIntervalSample:{...s.frames,method:'800ms RAF windows every ~5 seconds; not full FPS'},
+      operations:op,domMutations:s.mutations,frameIntervalSample:{...s.frames,...latency(s.frameHistogram),method:'continuous foreground RAF while explicitly recording'},
+      inputToNextFrame:{...latency(s.inputLatency),omitted:s.inputOmitted,method:'input timestamp to next RAF; no text sampled'},native_polish_edge_update:{...s.edges,maxFlushMs:finite(s.edges.maxFlushMs)},composition:compositionSnapshot(),
       browserLongTasks:{count:s.longTasks.count,totalMs:finite(s.longTasks.totalMs),maxMs:finite(s.longTasks.maxMs)},
       browserLongAnimationFrames:{count:s.longFrames.count,totalMs:finite(s.longFrames.totalMs),maxMs:finite(s.longFrames.maxMs)},
       pageSnapshot:dom,memory,signals,
@@ -157,7 +192,7 @@
       fonts:window.MimaFontManager?.runtimeMetrics?.()||null,cssAnimations:animationSnapshot(),
       limitations:['不是电量或 CPU 使用率读数，无法归因到具体 CSS GPU 合成','DOM mutation 是内容变化计数，不是实际绘制次数','只观测主页面的原生与兼容剧情容器；iframe 和小手机内部变化不在统计中','记录仅保存在当前页面内存，刷新会清空；不会上传或写入任何剧情数据']};
   }
-  window.MimaPerfDiagnostics=Object.freeze({start,stop,reset,snapshot,mark:tally,detail,markIdle,armNextReload,isRunning:()=>!!state&&!state.endedISO});
+  window.MimaPerfDiagnostics=Object.freeze({start,stop,reset,snapshot,mark:tally,detail,edgeUpdate,markIdle,armNextReload,isRunning:()=>!!state&&!state.endedISO});
   // Only enabled by pressing the explicit 'record next startup' control.
   try{if(sessionStorage.getItem('mima-perf-one-shot-start')==='1'){
     sessionStorage.removeItem('mima-perf-one-shot-start');start();
