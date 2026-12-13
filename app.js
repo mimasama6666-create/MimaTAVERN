@@ -7304,7 +7304,7 @@ function renderPerformanceTab(box){
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-perf-copy">复制诊断 JSON</button><button type="button" class="ghost-btn" id="mima-perf-download">导出 JSON</button><button type="button" class="ghost-btn" id="mima-perf-clear">清空本次记录</button></div>
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-isolation-start">一键画布复验（15 秒）</button></div>
  <p class="helper">画布复验会返回当前剧情，只读记录样式来源、目录重建与背景采样耗时；不暂停画布或视觉效果。请保持前台，完成后回此处导出 JSON。要记录更长的输入／静置过程，可用普通手动记录。</p>
- <div class="toolbar"><button type="button" class="ghost-btn" id="mima-html-layout-start">状态栏错位／加载专项诊断</button><button type="button" class="ghost-btn" id="mima-html-layout-download">导出状态栏诊断</button></div>
+ <div class="toolbar"><button type="button" class="ghost-btn" id="mima-html-layout-start">状态栏错位／加载专项诊断</button><button type="button" class="ghost-btn" id="mima-html-layout-download">导出状态栏诊断</button><button type="button" class="ghost-btn" id="mima-html-paint-download">导出绘制对照</button></div>
  <p class="helper">允许正常生成、滚动和展开状态栏。出现空白或错位时点击浮动按钮「出现异常」，恢复后可再次标记；点击「导出」结束并保存报告。90秒自动结束，不读取剧情文字或改变外观。</p>
  <p id="mima-perf-status" role="status" class="row-sub"></p>
  <div id="mima-perf-summary" class="prompt-stats"></div>
@@ -7348,18 +7348,19 @@ function renderPerformanceTab(box){
  const layoutProbe=window.MimaHtmlLayoutDiagnostics;
  box.querySelector('#mima-html-layout-start').onclick=()=>{
   if(!currentSessionId)return toast('请先打开剧情');
-  if(meter.isRunning()||layoutProbe.isRunning())return toast('请先结束当前诊断');
+  if(meter.isRunning()||layoutProbe.isRunning()||window.MimaPaintIsolation?.isRunning())return toast('请先结束当前诊断');
   closeSettings();
   const session=currentSessionId;
   requestAnimationFrame(()=>{
    if(isSettingsOpen()||session!==currentSessionId)return;
    layoutProbe.start(qs('story-chat-box'),()=>{
     const st=liveStreamState,restore=r19ReadingRestore;
-    return {sameSession:session===currentSessionId,canonicalMessages:currentSessionData?.messages?.length||0,renderMode:currentSessionData?.renderMode||null,positioned:!!r19RenderState?.positioned,renderPass:r19RefreshPass,userIntent:r19StoryUserInteractionEpoch,regexPending:r19DisplayPending.length,regexLanes:r19DisplayLanes.size,regexTasks:r19DisplayTasksById.size,readingMode:!!readingMode,readingRestore:restore?{started:!!restore.started,placed:!!restore.placed,appearanceReady:!!restore.appearanceReady,windowPending:!!restore.windowPending}:null,stream:st?{followTail:st.followTail!==false,regexProcessing:!!st.regexProcessing,regexDirty:!!st.regexDirty,visualPaused:!!st.visualPaused,targetChars:st.targetText?.length||0,displayChars:st.displayText?.length||0,paints:st.paints||0,lastPaintDurationMs:st.lastPaintDurationMs??null,nativeUnits:st.nativeUnits??null,nativeCompiledUnits:st.nativeCompiledUnits??null}:null};
+    return {sameSession:session===currentSessionId,generationActive:!!currentGenerationOwner(),settingsOpen:isSettingsOpen(),canonicalMessages:currentSessionData?.messages?.length||0,renderMode:currentSessionData?.renderMode||null,positioned:!!r19RenderState?.positioned,renderPass:r19RefreshPass,userIntent:r19StoryUserInteractionEpoch,regexPending:r19DisplayPending.length,regexLanes:r19DisplayLanes.size,regexTasks:r19DisplayTasksById.size,readingMode:!!readingMode,readingRestore:restore?{started:!!restore.started,placed:!!restore.placed,appearanceReady:!!restore.appearanceReady,windowPending:!!restore.windowPending}:null,stream:st?{followTail:st.followTail!==false,regexProcessing:!!st.regexProcessing,regexDirty:!!st.regexDirty,visualPaused:!!st.visualPaused,targetChars:st.targetText?.length||0,displayChars:st.displayText?.length||0,paints:st.paints||0,lastPaintDurationMs:st.lastPaintDurationMs??null,nativeUnits:st.nativeUnits??null,nativeCompiledUnits:st.nativeCompiledUnits??null}:null};
    },el=>{const host=el.querySelector(':scope > .msg-content'),cache=host&&r19NativeHosts.get(host),task=r19DisplayTasksById.get(el.dataset.msgId);return {displayTask:!!task,sourceChars:task?.source?.length??null,nativeRows:cache?.rows?.size??null};});
   });
  };
  box.querySelector('#mima-html-layout-download').onclick=()=>{if(!layoutProbe.download())toast('请先完成状态栏专项诊断');};
+ box.querySelector('#mima-html-paint-download').onclick=()=>{if(!window.MimaPaintIsolation?.download())toast('请先完成绘制对照');};
  display();
 }
 

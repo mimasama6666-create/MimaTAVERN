@@ -24,7 +24,7 @@
     },
     {
       "path": "app.js",
-      "sha256": "594fcf449474fecb8448f2ce0ebd45b5c21d0a1adb210d1485bcf2a8099253e7"
+      "sha256": "ae4c1ffde0f84e36066dbd05f9419d2246777d1618322ae935fad68555c23551"
     },
     {
       "path": "apple-touch-icon.png",
@@ -464,7 +464,7 @@
     },
     {
       "path": "html-layout-diagnostics.js",
-      "sha256": "f7ccc740fc2d8d4d412fcba735f01ef4ec9f27991a776fbede64702b8991b16c"
+      "sha256": "f0ef51f7b27f1b1ee6f6cede3252d7aec3dea0a73792d2694be117f2401c1210"
     },
     {
       "path": "html-structure-contract.js",
@@ -480,7 +480,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "5535d3c80c1a536ca580577f26c629f7a8d447a4e2e663304fadc4f38146cf7f"
+      "sha256": "7da09f898c99cbca69f309a20acdfbd1be9c3fc3556a84a786b054a5bfefd2e7"
     },
     {
       "path": "license-policy.json",
@@ -537,6 +537,10 @@
     {
       "path": "novel-studio.js",
       "sha256": "b3141da150642252bdb925040c0d5dff6af370d4905ae832df3bf71858593eea"
+    },
+    {
+      "path": "paint-isolation.js",
+      "sha256": "fc57411136780c2cfc3bdbbec9661a34b1e88a1b36dbeb97121f71a4d55c5e6c"
     },
     {
       "path": "performance-diagnostics.js",
@@ -636,7 +640,7 @@
     },
     {
       "path": "release.json",
-      "sha256": "28500fc046e64825be0dc74e3e18d68c6df2520917e852f14dcd5993c93d3bc4"
+      "sha256": "5297a857ceb3c8f7156b232587f5d64c5d3b6e7f8beae416e5c31273350beb19"
     },
     {
       "path": "request-hash-worker.js",

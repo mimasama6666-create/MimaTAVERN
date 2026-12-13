@@ -8,5 +8,5 @@
   "user_resources": "explicit import only",
   "presentation_reference": "Shared browser stylesheet ownership for canvas, story layout, history animation and CSSOM projection",
   "validation_status": "REPAIR11 browser stylesheet ownership leaks fixed. WebKitGTK reproduces 192 layout reads, 64 status animation checks and 8 history scans in REPAIR11, each zero in REPAIR12 with author changes and browser filtering retained. The original WebKitGTK intensive typing gate still fails. Synchronous native style and layout work confirmed before observer dispatch. Physical iPhone/Alook after repair is unverified.",
-  "diagnostic_overlay": "html-layout-probe1 (read-only; REPAIR12 production behavior preserved)"
+  "diagnostic_overlay": "html-layout-probe2 (read-only recorder + explicit reversible visual isolation; REPAIR12 behavior preserved)"
 }
