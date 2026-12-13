@@ -6980,7 +6980,8 @@ const diagnosticNumber=value=>diagnosticInteger(value)?value.toLocaleString():'�
 function requestSourcePosition(source){
  const placement=source.actualStoryPlacement||source.storyPlacement;
  const storyLabel={system:'系统提示词',story_start:'剧情开头',before_last_user:'最后一轮用户发言前',after_last_user:'最后一轮用户发言后'}[placement];
- return [presetInjectionPositionLabels[source.injectionPosition]||storyLabel,source.position,source.slot,source.depth==null?null:'深度 '+source.depth].filter(value=>value!=null&&value!=='').join(' / ');
+ const worldSection=source.kind==='world_info'?{worldbook_front:'系统前段',worldbook_middle:'系统中段',worldbook_back:'系统后段'}[source.section]:null;
+ return [presetInjectionPositionLabels[source.injectionPosition]||storyLabel||worldSection,source.position,source.slot,source.depth==null?null:'深度 '+source.depth].filter(value=>value!=null&&value!=='').join(' / ');
 }
 function presetTraceMarkup(row){
  const placement=row.injectionPosition||row.actualStoryPlacement;
@@ -7040,23 +7041,28 @@ function renderActualApiMessages(root,d,{actual=false,record=null}={}){
    if(record?.responseModelHeaderHint)section.append(line('响应头模型线索：'+Object.entries(record.responseModelHeaderHint).map(([k,v])=>k+'='+v).join(' · ')));
    if(record?.providerUsageTelemetry==='suspicious')section.append(line('Provider 报告的输入 token 与客户端估算差异很大；可能是 tokenizer/usage 口径差异、中转遥测异常或上下文处理差异，不能仅凭此项认定截断。'));
  }
- const ledger=audit?.sourceDecisionLedger||d.sourceDecisionLedger;
+ const storedLedger=audit?.sourceDecisionLedger||d.sourceDecisionLedger;
+ // Re-check only the record's frozen evidence. Never consult current mounts
+ // to manufacture source identities missing from an older archive.
+ const ledger=storedLedger&&audit?MimaStandalone.auditSourceDecisionLedger(storedLedger,audit.rows||[],audit.lineage):storedLedger;
  const decisions=disclosure('Persona、预设与世界书进入／未进入原因','request-source-ledger');
  const decisionBody=document.createElement('div');decisions.append(decisionBody);
- const reasons={entered:'已进入',disabled:'已停用',empty:'正文为空',not_selected:'未挂载',worldbook_keyword_miss:'关键词激活未命中',budget_excluded:'被世界书预算排除',invalid_source:'资源或位置无效',source_not_in_final_body:'最终消息未包含该来源'};
+ const reasons={entered:'已进入',disabled:'已停用',empty:'正文为空',not_selected:'未挂载',worldbook_keyword_miss:'关键词激活未命中',budget_excluded:'被世界书预算排除',invalid_source:'资源或位置无效',source_not_in_final_body:'最终消息未包含该来源',unverified_source_identity:'旧来源配对或投影未核实'};
  const ledgerRows=ledger?.entries||[];
  function ledgerPage(page=0){
    decisionBody.replaceChildren();
    if(!ledger){decisionBody.append(line('这条旧记录没有来源决策账本。现有消息来源凭据和完整请求仍可查看。'));return;}
    const wb=ledger.worldbooks;
-   if(wb)decisionBody.append(line(`世界书候选 ${wb.candidateBooks} 本／${wb.candidateEntries} 条 · 启用 ${wb.enabledEntries} 条 · 激活命中 ${wb.matchedEntries} 条 · 进入 ${wb.enteredEntries} 条`));
+   if(wb)decisionBody.append(line(`世界书候选 ${wb.candidateBooks} 本／${wb.candidateEntries} 条 · 启用 ${wb.enabledEntries} 条 · 激活命中 ${wb.matchedEntries} 条 · 已核实进入 ${wb.enteredEntries} 条${wb.unverifiedEntries?' · 来源未核实 '+wb.unverifiedEntries+' 条':''}`));
    for(const entry of ledgerRows.slice(page*24,(page+1)*24)){
-     const row=disclosure((entry.name||entry.section||entry.sourceId||'未选资源')+' · '+(reasons[entry.decisionReason]||entry.decisionReason),'request-ledger-row');
+     const name=(entry.bookName?entry.bookName+' / ':'')+(entry.name||entry.section||entry.sourceId||'未选资源');
+     const row=disclosure(name+' · '+(reasons[entry.decisionReason]||entry.decisionReason),'request-ledger-row');
      row.ontoggle=()=>{
        row.querySelector('pre')?.remove();if(!row.open)return;
        const pre=document.createElement('pre');pre.className='prompt-pre';pre.textContent=JSON.stringify(entry,null,2);row.append(pre);
      };
-     row.append(line([entry.category,entry.section||entry.placement,entry.enabled===true?'已启用':entry.enabled===false?'已停用':'启用状态未记录',entry.finalMessageIndices?.length?'最终消息 '+entry.finalMessageIndices.map(i=>'#'+(i+1)).join('、'):'未进入最终消息'].filter(Boolean).join(' · ')));
+     row.append(line([entry.category,entry.section||entry.placement,entry.enabled===true?'已启用':entry.enabled===false?'已停用':'启用状态未记录',entry.decision==='unverified'?'是否进入最终消息尚未核实':entry.finalMessageIndices?.length?'最终消息 '+entry.finalMessageIndices.map(i=>'#'+(i+1)).join('、'):'未进入最终消息'].filter(Boolean).join(' · ')));
+     if(entry.category==='world_info'&&entry.finalMessageHashes?.length)row.append(line('finalMessageHashes 是包含本条目的最终消息 hash；条目自身正文 hash 为 contentSha256。'));
      decisionBody.append(row);
    }
    if(ledgerRows.length>24){
@@ -7110,6 +7116,8 @@ function renderActualApiMessages(root,d,{actual=false,record=null}={}){
    const proof=row.proof;
    const info=line([
      `来源 ID ${row.sourceId||'未记录'}`, row.verified?'已核实':proof?'来源未核实':'来源凭据未记录',
+     proof?.sourceIdentityVersion===2&&proof.sourceRefs?.length?'结构化世界书来源 '+proof.sourceRefs.length+' 条（具体配对见来源账本）':null,
+     row.category==='world_info'&&proof?.sourceIdentityVersion!==2?'具体世界书条目配对未核实':null,
      proof?.enabled===true?'已启用':proof?.enabled===false?'来源标记为停用，需核对':'启用状态未核实',
      `插入位置 ${row.position||'未记录'}`, row.source.originalRole&&row.source.originalRole!==row.role?'原角色 '+row.source.originalRole:null,
      proof?.lineage==='frozen_history'?'冻结来源':null,
@@ -7182,8 +7190,11 @@ function renderActualApiMessages(root,d,{actual=false,record=null}={}){
      for(const row of rows){
        const hash=row.proof?.contentSha256;
        if(!row.verified||!row.sourceId||!row.position||!hash||row.proof?.sourceMatch!=='matched'){unverified++;continue;}
+       const refs=row.proof?.sourceRefs;
+       if(row.category==='world_info'&&(row.proof?.sourceIdentityVersion!==2||!refs?.length)){unverified++;continue;}
        if((row.proof.chars||0)<24)continue;
-       const key=JSON.stringify([row.sourceId,row.source.resourceId||null,row.source.section||null,row.role,row.prefix,row.position,hash]);
+       const identity=row.category==='world_info'?refs.map(ref=>[ref.bookId,ref.entryId,ref.occurrence]):[row.sourceId,row.source.resourceId||null,row.source.section||null];
+       const key=JSON.stringify([identity,row.role,row.prefix,row.position,hash]);
        if(!seen.has(key))seen.set(key,[]);
        seen.get(key).push(row);
      }
@@ -7291,8 +7302,8 @@ function renderPerformanceTab(box){
  <div class="toolbar"><button type="button" class="primary-btn" id="mima-perf-start">▶ 开始记录</button><button type="button" class="ghost-btn" id="mima-perf-stop">■ 停止记录</button><button type="button" class="ghost-btn" id="mima-perf-refresh">刷新结果</button></div>
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-perf-boot">↻ 记录下次启动</button><button type="button" class="ghost-btn" id="mima-perf-idle">◎ 开始静置阶段</button></div>
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-perf-copy">复制诊断 JSON</button><button type="button" class="ghost-btn" id="mima-perf-download">导出 JSON</button><button type="button" class="ghost-btn" id="mima-perf-clear">清空本次记录</button></div>
- <div class="toolbar"><button type="button" class="primary-btn" id="mima-isolation-start">一键画布定位</button><button type="button" class="ghost-btn" id="mima-isolation-download">导出定位结果</button></div>
- <p class="helper" id="mima-isolation-status">卡顿时使用；自动返回剧情，仅暂时隔离主题画布重复更新，保留当前视觉效果。请保持前台，不发送或切换剧情。完成后返回此处导出。</p>
+ <div class="toolbar"><button type="button" class="ghost-btn" id="mima-isolation-start">一键画布复验（15 秒）</button></div>
+ <p class="helper">画布复验会返回当前剧情，只读记录样式来源、目录重建与背景采样耗时；不暂停画布或视觉效果。请保持前台，完成后回此处导出 JSON。要记录更长的输入／静置过程，可用普通手动记录。</p>
  <p id="mima-perf-status" role="status" class="row-sub"></p>
  <div id="mima-perf-summary" class="prompt-stats"></div>
  <div id="mima-perf-signals" class="hit-list"></div>
@@ -7307,6 +7318,7 @@ function renderPerformanceTab(box){
   status.textContent=(running?'● 正在记录（离开设置后继续）':'■ 已停止记录')+' · '+data.build+' · 前台采样 '+data.foregroundSeconds+' 秒 · '+(data.support.longTasks?'支持长任务监测':'浏览器不支持长任务监测');
   const rows=[['记录阶段',data.stages?.current==='idle'?'静置阶段':'启动／操作阶段'],['网络 CSS 加载',String(data.fonts?.activeCssLinks??'—')+' 条'],['字体解码进行中',String(data.fonts?.nativeLoadPending??'—')+' 个'],['CSS 实际样式写入',String((data.stages?.initialization?.events?.css_style_write?.count||0)+(data.stages?.idle?.events?.css_style_write?.count||0))+' 次'],['当前活动动画',data.cssAnimations?.supported?data.cssAnimations.running+' 个':'不支持'],['原生剧情刷新',data.operations.native_refresh.count+' 次'],['流式正文更新',data.operations.stream_dom_patch.count+' 次'],['兼容剧情刷新',data.operations.compat_render.count+' 次'],['刷新最慢耗时',(data.operations.native_refresh.duration?.maxMs??'—')+' ms'],['历史重挂',String(data.operations.history_hydrate.count)+' 条'],['历史卸载',String(data.operations.history_suspend.count)+' 条'],['抽样卡顿帧',data.frameIntervalSample.over100+' / '+data.frameIntervalSample.measured],['浏览器长任务',data.support.longTasks?data.browserLongTasks.count+' 次':'不支持']];
   rows.push(['输入到下一帧 p95',data.inputToNextFrame?.p95UpperMs==null?'待输入':data.inputToNextFrame.p95UpperMs+' ms'],['超过 100ms 帧',String(data.frameIntervalSample?.over100??0)+' / '+String(data.frameIntervalSample?.measured??0)],['可见遮罩',String(data.composition?.mask?.count??'未记录')+' 个'],['边缘实际写入',String(data.native_polish_edge_update?.overlayWrites??'未记录')+' 次']);
+  const canvas=data.themeCanvas;if(canvas?.before&&canvas.after)rows.push(['画布目录重建',String(canvas.after.catalogBuilds-canvas.before.catalogBuilds)+' 次'],['背景完整采样',String(canvas.after.nativeRootSamples+canvas.after.retainedRootSamples-canvas.before.nativeRootSamples-canvas.before.retainedRootSamples)+' 次']);
   summary.replaceChildren(...rows.map(([name,num])=>{const card=document.createElement('div');card.className='stat-card';const n=document.createElement('div');n.className='stat-num';n.textContent=num;const l=document.createElement('div');l.className='stat-label';l.textContent=name;card.append(n,l);return card;}));
   signals.replaceChildren(...data.signals.map(t=>{const node=document.createElement('div');node.className='hit-item';node.textContent=t;return node;}));
   report.textContent=JSON.stringify(data,null,2);
@@ -7323,12 +7335,15 @@ function renderPerformanceTab(box){
    catch(error){report.closest('details').open=true;report.textContent=result;toast('自动复制不可用，请长按下方报告选取复制');}
  };
  box.querySelector('#mima-perf-download').onclick=()=>{const blob=new Blob([JSON.stringify(meter.snapshot(),null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='MimaTAVERN-performance-readonly.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);};
- const isolation=window.MimaIdleIsolation;
- const isolateStart=box.querySelector('#mima-isolation-start'),isolateDownload=box.querySelector('#mima-isolation-download'),isolateStatus=box.querySelector('#mima-isolation-status');
- function refreshIsolation(){isolateStart.disabled=!isolation||isolation.isRunning();isolateDownload.disabled=!isolation?.hasResult();if(isolation?.hasResult())isolateStatus.textContent=isolation.getResult().completed?'定位完成，可导出 JSON。':'采样未完成，可导出已有结果或重新定位。';}
- isolateStart.onclick=async()=>{if(!isolation||isolation.isRunning())return;if(meter?.isRunning())return toast('请先停止普通性能记录');if(!currentSessionId||currentGenerationOwner())return toast('请打开剧情并结束生成后再定位');closeSettings();if(isSettingsOpen())return;try{const result=await isolation.run();toast(result.completed?'定位完成：设置 → 性能检查 → 导出定位结果':'定位已停止，临时效果已恢复');}catch(e){toast('定位未启动：'+String(e.message||e));}finally{refreshIsolation();}};
- isolateDownload.onclick=()=>isolation?.download();
- refreshIsolation();display();
+ box.querySelector('#mima-isolation-start').onclick=()=>{
+  if(meter.isRunning())return toast('请先结束当前性能记录');
+  if(!currentSessionId||currentGenerationOwner())return toast('请先打开剧情并结束生成');
+  if(meter.recordingId()!==null&&!confirm('重新采样会覆盖本页之前的性能记录。需要保存旧结果请先复制或导出。确定开始新一轮吗？'))return;
+  closeSettings();meter.reset();meter.start();meter.markIdle();const id=meter.recordingId();
+  toast('画布复验已开始，请照常停留、输入或滚动；15 秒后自动结束');
+  setTimeout(()=>{if(meter.isRunning()&&meter.recordingId()===id){meter.stop();toast('画布复验完成：设置 → 性能检查 → 导出 JSON');}},15000);
+ };
+ display();
 }
 
 // Independent diagnostics viewer. No route into canonical History or Memory.
@@ -9383,6 +9398,7 @@ function historyStyleNeedsFullView(sheet){
  historyStyleCompatibility.set(sheet,{revision,value});return value;
 }
 window.MimaHistoryStyleChanged=sheet=>{
+ if(window.MimaStyleSheetOwnership?.isBrowserOwned(sheet))return;
  historyStyleCompatibility.delete(sheet);
  if(currentSessionId)queueMicrotask(syncHistoryPresentationCompatibility);
 };

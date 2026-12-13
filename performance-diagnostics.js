@@ -1,7 +1,7 @@
 /* MimaTAVERN opt-in, read-only performance sampling. No storage, network,
  * content inspection, global API monkey-patching or automatic background work. */
 (()=>{'use strict';
-  let state=null,observer=null,taskObservers=[],frameRaf=0,inputRaf=0,inputTimes=[];
+  let state=null,observer=null,taskObservers=[],frameRaf=0,inputRaf=0,inputTimes=[],runSequence=0;
   const now=()=>performance.now();
   const finite=n=>Number.isFinite(n)?Math.round(n*10)/10:0;
   function isVisible(){return document.visibilityState==='visible';}
@@ -104,14 +104,14 @@
   function create(){const operations={};for(const k of ['native_refresh','history_hydrate','history_suspend','history_update','compat_render','stream_dom_patch'])operations[k]={count:0,measured:0,totalMs:0,maxMs:0,created:0,reused:0,messagesMax:0,hydrated:0,suspended:0};
     const mut=()=>({batches:0,records:0,textChanges:0,added:0,removed:0,omittedRecords:0});
     const events=()=>Object.fromEntries(detailKinds.map(k=>[k,{count:0,totalMs:0,maxMs:0,bytes:0}]));
-    return {startedAt:now(),startedISO:new Date().toISOString(),foregroundAt:isVisible()?now():null,foregroundMs:0,
+    return {recordingId:++runSequence,canvasStart:window.MimaThemeCanvas?.getStats?.()||null,canvasEnd:null,canvasTrace:null,startedAt:now(),startedISO:new Date().toISOString(),foregroundAt:isVisible()?now():null,foregroundMs:0,
       phase:'initialization',phases:{initialization:{startedAtMs:0,endedAtMs:null,events:events()},idle:{startedAtMs:null,endedAtMs:null,events:events()}},
       operations,mutations:{native:mut(),compat:mut()},frames:{measured:0,over33:0,over50:0,over100:0,maxGapMs:0},frameHistogram:histogram(),inputLatency:histogram(),inputOmitted:0,edges:{refreshRequests:0,stateChanges:0,overlayWrites:0,flushes:0,maxFlushMs:0},
       longTasks:{count:0,totalMs:0,maxMs:0},longFrames:{count:0,totalMs:0,maxMs:0},
       support:{longTasks:false,longAnimationFrames:false,heap:!!performance.memory},endedISO:null,stoppedDurationMs:null};
   }
   function start(){if(state&&state.endedISO)reset();if(state)return false;
-    state=create();installObservers();state.support.longTasks=!!observer;
+    state=create();window.MimaThemeCanvas?.diagnosticTraceStart?.();installObservers();state.support.longTasks=!!observer;
     state.support.longAnimationFrames=typeof PerformanceObserver==='function'&&taskObservers.some(o=>o instanceof PerformanceObserver);
     scheduleFrameSampling();return true;
   }
@@ -119,6 +119,7 @@
     s.stoppedDurationMs=visibleElapsed(s);s.endedISO=new Date().toISOString();
     if(s.foregroundAt!==null){s.foregroundMs=s.stoppedDurationMs;s.foregroundAt=null;}
     s.phases[s.phase].endedAtMs=s.stoppedDurationMs;
+    s.canvasEnd=window.MimaThemeCanvas?.getStats?.()||null;s.canvasTrace=window.MimaThemeCanvas?.diagnosticTraceEnd?.()||null;
     cleanup();return true;
   }
   function reset(){if(state&&!state.endedISO)stop();state=null;return true;}
@@ -189,10 +190,10 @@
       pageSnapshot:dom,memory,signals,
       stages:{current:s.phase,initialization:s.phases.initialization,idle:s.phases.idle,
         note:'仅记录开启后至人工切换阶段之间的实际操作；初始化阶段不自动推定字体已完成解码'},
-      fonts:window.MimaFontManager?.runtimeMetrics?.()||null,cssAnimations:animationSnapshot(),
+      fonts:window.MimaFontManager?.runtimeMetrics?.()||null,cssAnimations:animationSnapshot(),themeCanvas:{before:s.canvasStart,after:active?window.MimaThemeCanvas?.getStats?.()||null:s.canvasEnd,trace:active?window.MimaThemeCanvas?.diagnosticTraceSnapshot?.()||null:s.canvasTrace},
       limitations:['不是电量或 CPU 使用率读数，无法归因到具体 CSS GPU 合成','DOM mutation 是内容变化计数，不是实际绘制次数','只观测主页面的原生与兼容剧情容器；iframe 和小手机内部变化不在统计中','记录仅保存在当前页面内存，刷新会清空；不会上传或写入任何剧情数据']};
   }
-  window.MimaPerfDiagnostics=Object.freeze({start,stop,reset,snapshot,mark:tally,detail,edgeUpdate,markIdle,armNextReload,isRunning:()=>!!state&&!state.endedISO});
+  window.MimaPerfDiagnostics=Object.freeze({start,stop,reset,snapshot,mark:tally,detail,edgeUpdate,markIdle,armNextReload,recordingId:()=>state?.recordingId??null,isRunning:()=>!!state&&!state.endedISO});
   // Only enabled by pressing the explicit 'record next startup' control.
   try{if(sessionStorage.getItem('mima-perf-one-shot-start')==='1'){
     sessionStorage.removeItem('mima-perf-one-shot-start');start();

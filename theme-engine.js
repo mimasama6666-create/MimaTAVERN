@@ -179,6 +179,7 @@
    return {changed,selectorsChanged};
   }
   function projectAuthorStyle(tag,{scanNew=false}={}){
+   if(root.MimaStyleSheetOwnership?.isBrowserOwned(tag))return;
    const sheet=tag.sheet;
    const local=tag.ownerDocument===root.document;
    const plan=planAuthorMedia(sheet,scanNew);

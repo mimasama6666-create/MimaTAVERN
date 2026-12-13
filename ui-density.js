@@ -8,6 +8,7 @@
  let density=DISPLAY_DEFAULT_DENSITY,lastApplied='',textFactor=1,remCorrection=1;
  const projected=new WeakMap(),projectedDeclarations=new WeakMap(),inlineFonts=new WeakMap();
  const themeTags='#mima-global-css-style,#mima-custom-css-style,#assistant-custom-css,#novel-project-custom-css,#mima-atelier-runtime-style,style[data-mima-display-sheet]';
+ const isBrowserOwned=window.MimaStyleSheetOwnership?.isBrowserOwned;
  const physicalExtent=/^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|inset(?:-[a-z-]+)?|top|left|right|bottom|background(?:-size|-position(?:-[xy])?)?)$/;
  const textProperties=/^(?:font-size|font|line-height|letter-spacing|word-spacing|text-indent|text-decoration-thickness|text-underline-offset)$/;
  const geometryProperties=/^(?:width|height|min-width|min-height|max-width|max-height|(?:min-|max-)?(?:inline|block)-size|(?:margin|padding|border|outline|inset|scroll-padding|scroll-margin|gap|row-gap|column-gap)(?:-[a-z-]+)?|(?:top|left|right|bottom)$|(?:flex-basis|box-shadow|text-shadow|background(?:-size|-position(?:-[xy])?)?|filter|backdrop-filter|-webkit-backdrop-filter|transform|transform-origin|translate|perspective|perspective-origin|grid-template-(?:columns|rows)|grid-auto-(?:columns|rows)|column-width|stroke-width|border-spacing|clip-path|object-position|offset-distance))$/;
@@ -318,7 +319,7 @@
   return changes;
  }
  function projectSheet(sheet,kind='author',inheritedVars=null,forceChanged=false,inheritedFontVars=null,knownChanges=null){
-  if(!sheet)return false;
+  if(!sheet||isBrowserOwned?.(sheet))return false;
   let rules;try{rules=sheet.cssRules;}catch(error){if(error.name==='SecurityError')return false;throw error;}
   let state=projected.get(sheet);
   if(!state){state={kind,seen:new WeakSet(),headers:new WeakMap(),revision:0,tree:null};projected.set(sheet,state);}
@@ -364,6 +365,7 @@
   return changed;
  }
  function projectTag(tag,{mediaOnly=false}={}){
+  if(isBrowserOwned?.(tag))return false;
   const sheet=tag?.sheet;if(!sheet)return false;
   const author=tag.matches(themeTags);
   const state=projected.get(sheet),changes=state?ruleChanges(sheet.cssRules,state.tree):RULES_CHANGED;
@@ -613,7 +615,30 @@
  inlineVariableObserver.observe(root,{attributes:true,attributeFilter:['style']});
  if(doc.body)inlineVariableObserver.observe(doc.body,{attributes:true,childList:true,subtree:true,attributeFilter:['style']});
  install();
- if(doc.head)new MutationObserver(records=>{let changed=false;const tags=new Set();for(const record of records){const target=record.target.nodeType===1?record.target:record.target.parentElement;if(target?.matches(themeTags)){tags.add(target);if(!target.matches('style[data-mima-display-sheet]'))changed=true;}for(const node of [...record.addedNodes||[],...record.removedNodes||[]])if(node.nodeType===1){if(node.matches(themeTags)){if(node.isConnected)tags.add(node);if(!node.matches('style[data-mima-display-sheet]'))changed=true;}else if(node.matches('link[rel=stylesheet]')&&node.isConnected){projectTag(node);node.addEventListener('load',()=>{projectTag(node);schedule();},{once:true});}else if(node.matches('style:not(#mima-theme-canvas-source,[data-mima-display-guard])'))changed=true;}}for(const tag of tags)projectTag(tag);if(changed)schedule();}).observe(doc.head,{childList:true,characterData:true,attributes:true,attributeFilter:['disabled','media'],subtree:true});
+ if(doc.head)new MutationObserver(records=>{
+  let changed=false;
+  const tags=new Set();
+  for(const record of records){
+   const target=record.target.nodeType===1?record.target:record.target.parentElement;
+   if(isBrowserOwned?.(target))continue;
+   if(target?.matches(themeTags)){
+    tags.add(target);
+    if(!target.matches('style[data-mima-display-sheet]'))changed=true;
+   }
+   for(const node of [...record.addedNodes,...record.removedNodes]){
+    if(node.nodeType!==1||isBrowserOwned?.(node))continue;
+    if(node.matches(themeTags)){
+     if(node.isConnected)tags.add(node);
+     if(!node.matches('style[data-mima-display-sheet]'))changed=true;
+    }else if(node.matches('link[rel=stylesheet]')&&node.isConnected){
+     projectTag(node);
+     node.addEventListener('load',()=>{projectTag(node);schedule();},{once:true});
+    }else if(node.matches('style:not(#mima-theme-canvas-source,[data-mima-display-guard])'))changed=true;
+   }
+  }
+  for(const tag of tags)projectTag(tag);
+  if(changed)schedule();
+ }).observe(doc.head,{childList:true,characterData:true,attributes:true,attributeFilter:['disabled','media'],subtree:true});
  // A keyboard/viewport commit changes root geometry variables repeatedly.
  // Do not remove/reapply the root font or remeasure on those unrelated writes.
  function rootTextSignature(){

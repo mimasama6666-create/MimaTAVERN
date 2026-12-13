@@ -81,7 +81,7 @@
    }
   });
  }
- const animationSource=node=>node?.matches?.('style,link[rel="stylesheet"]')&&
+ const animationSource=node=>node?.matches?.('style,link[rel="stylesheet"]')&&!window.MimaStyleSheetOwnership?.isBrowserOwned(node)&&
   !node.matches('[data-mima-display-guard],[data-mima-display-boundary-layer],#mima-theme-canvas-source,#'+motionSheetId);
  const controlSelector='details,input,textarea,select,[contenteditable]:not([contenteditable="false"])';
  function controlSignature(node){return [node.localName,node.id,node.getAttribute('name'),node.getAttribute('type'),node.getAttribute('placeholder'),node.getAttribute('data-mima-control-id')].join('|');}

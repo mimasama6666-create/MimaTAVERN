@@ -1,12 +1,11 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R22-V12-REPAIR9",
+  "revision": "R51-R22-V12-REPAIR12",
   "date": "2026-12-13",
-  "source_base": "R51-R22-V12-REPAIR8",
-  "production_base_sha256": "ba9c16e029a8757694f2b817730d43c5f2b97a7269fe7e8266ab146efd7fe2b1",
-  "repository_base_sha256": "5aaaba18b3bcd0573766772c3fb4171841cdbbe58807eb245d0d378e26a29438",
+  "source_base": "R51-R22-V12-REPAIR11",
+  "production_base_sha256": "9886af703abc8b4672241bf9069cf3459afd134ae08ccdd7a55c3132a338ee9b",
+  "repository_base_sha256": "8eb2ab04b679599a04d33c78c69dbd98f12756399d2a16eaa141b757bbd85a69",
   "user_resources": "explicit import only",
-  "presentation_reference": "Owner REPAIR9 performance, provider identity and source decision blueprint",
-  "validation_status": "Local HTTP/SSE with native IndexedDB in Chrome and WebKitGTK; physical iOS pending",
-  "diagnostic_overlay": "canvas-isolation-probe2 (not a performance fix)"
+  "presentation_reference": "Shared browser stylesheet ownership for canvas, story layout, history animation and CSSOM projection",
+  "validation_status": "REPAIR11 browser stylesheet ownership leaks fixed. WebKitGTK reproduces 192 layout reads, 64 status animation checks and 8 history scans in REPAIR11, each zero in REPAIR12 with author changes and browser filtering retained. The original WebKitGTK intensive typing gate still fails. Synchronous native style and layout work confirmed before observer dispatch. Physical iPhone/Alook after repair is unverified."
 }

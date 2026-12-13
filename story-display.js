@@ -3,6 +3,7 @@
  'use strict';
  const document=window.document,{CSSStyleSheet,DOMParser,MutationObserver,ResizeObserver,DOMMatrix,DOMPoint,Element,URL}=window;
  const getComputedStyle=window.getComputedStyle.bind(window),requestAnimationFrame=window.requestAnimationFrame.bind(window);
+ const styleOwnership=window.MimaStyleSheetOwnership;
  const instances=new WeakMap();
  if(!window.MimaSHA256&&window.parent!==window)window.MimaSHA256=window.parent.MimaSHA256;
  const sourceCache=new Map(), cascadeCache=new Map(), verified=new Map(), packInspections=new WeakMap();
@@ -798,7 +799,7 @@
  // Compiler sheets and the guard's own pseudo writes already have explicit
  // plan lifecycles and must not schedule a feedback loop.
  const ownSheet=node=>node?.nodeType===1&&node.matches?.('[data-mima-display-sheet],[data-mima-display-guard],[data-mima-display-boundary-layer],#mima-theme-canvas-source');
- const styleNode=node=>node?.nodeType===1&&node.matches?.('style,link[rel="stylesheet"]');
+ const styleNode=node=>node?.nodeType===1&&node.matches?.('style,link[rel="stylesheet"]')&&!styleOwnership?.isBrowserOwned(node);
  if(document.head)new MutationObserver(records=>{if(records.some(r=>{const tag=r.target.nodeType===1?r.target:r.target.parentElement;if(ownSheet(tag))return false;return r.type==='childList'&&tag===document.head?[...r.addedNodes,...r.removedNodes].some(node=>styleNode(node)&&!ownSheet(node)):styleNode(tag);}))invalidateLayouts();}).observe(document.head,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['disabled','media']});
  function appearanceStyle(value){const probe=document.createElement('span').style;probe.cssText=value||'';return [...probe].filter(name=>!/^--mima-(?:viewport|composer|keyboard|input|editor)-/.test(name)).map(name=>name+':'+probe.getPropertyValue(name)+'!'+probe.getPropertyPriority(name)).join(';');}
  const appearanceAttributes=['style','class','data-theme','data-color-mode','data-mima-theme','data-mima-effective-mode','data-mima-selected-theme'];
@@ -906,7 +907,7 @@
   pendingDeclarations,capturePendingSources,pendingRevision:style=>pendingRevisions.get(style)||0,
   invalidatePaintRule(style){paintSources.delete(style);},
   indexPaintSources(raw,rules){auditSource(raw,rules,null);},
-  forWindow(target){if(target===window)return window.MimaStoryDisplay;if(!instances.has(target)){target.MimaUiDensity=window.MimaUiDensity;createStoryDisplay(target);instances.set(target,target.MimaStoryDisplay);}return instances.get(target);},
+  forWindow(target){if(target===window)return window.MimaStoryDisplay;if(!instances.has(target)){target.MimaUiDensity=window.MimaUiDensity;target.MimaStyleSheetOwnership=styleOwnership;createStoryDisplay(target);instances.set(target,target.MimaStoryDisplay);}return instances.get(target);},
   layoutStats:()=>({hosts:layoutGuards.size,targets:[...layoutGuards.values()].reduce((n,g)=>n+g.targets.size,0),animated:[...layoutGuards.values()].reduce((n,g)=>n+g.animated.size,0)}),
   refreshInlineNames(host,context){
    for(const el of host.querySelectorAll('[style]')){

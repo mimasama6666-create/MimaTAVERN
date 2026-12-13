@@ -2043,10 +2043,23 @@
       ...before,history[lastUser],...after,...history.slice(lastUser+1)];
   }
   function collectWorldbookEntries(session){const matched=[],skipped=[];for(const book of mountedWorldbooks(session)){for(const entry of arr(book.entries)){const activation=entryActivation(entry,session),item={book,entry,activation};(activation.active?matched:skipped).push(item);}}matched.sort((a,b)=>Number(a.entry.depth||0)-Number(b.entry.depth||0)||Number(a.entry.priority??50)-Number(b.entry.priority??50));return {matched,skipped};}
+  // Diagnostic identity follows the original book order, including repeated
+  // entry IDs. It never renames resources or participates in activation.
+  function worldbookSourceItems(book){
+    const occurrences=new Map();
+    return arr(book.entries).map(entry=>{const occurrence=occurrences.get(entry.id)||0;occurrences.set(entry.id,occurrence+1);
+      return {book,entry,sourceRef:{bookId:book.id,entryId:entry.id,occurrence}};});
+  }
+  function worldbookSourceKey(ref){
+    return ref&&typeof ref.bookId==='string'&&typeof ref.entryId==='string'&&Number.isSafeInteger(ref.occurrence)&&ref.occurrence>=0
+      ?JSON.stringify([ref.bookId,ref.entryId,ref.occurrence]):null;
+  }
+  const worldbookPromptSource=items=>({sourceId:items.map(x=>x.entry.id).join(','),resourceId:items.map(x=>x.book.id).join(','),
+    sourceIdentityVersion:2,sourceRefs:items.map(x=>({...x.sourceRef}))});
   async function collectWorldbookEntriesAsync(session,signal=null){
     const books=mountedWorldbooks(session).map(clone);
     const booksSignature=JSON.stringify(books);
-    const items=books.flatMap(book=>arr(book.entries).map(entry=>({book,entry})));
+    const items=books.flatMap(worldbookSourceItems);
     // Pass exactly the union of each entry's configured scanDepth, not the
     // entire long canonical History. The source History is never modified.
     const depth=items.reduce((n,x)=>Math.max(n,Math.max(1,Number(x.entry.scanDepth)||12)),0);
@@ -2170,11 +2183,11 @@
     addPresetGroup('legacy_front');
     // Continuation sends the real assistant tail. It does not inject an extra
     // narrative/director instruction; the owner controls prose in her presets.
-    add('worldbook_front',joinWb(front,'System Front'),{sourceId:front.map(x=>x.entry.id).join(','),resourceId:front.map(x=>x.book.id).join(',')});
+    add('worldbook_front',joinWb(front,'System Front'),worldbookPromptSource(front));
     if(session.loadedUserMaskId)add('user_persona',formatMask(enabledMask(session.loadedUserMaskId),'user'),{sourceId:session.loadedUserMaskId,resourceId:session.loadedUserMaskId});
     if(session.loadedCharMaskId)add('character_persona',formatMask(enabledMask(session.loadedCharMaskId),'character'),{sourceId:session.loadedCharMaskId,resourceId:session.loadedCharMaskId});
     addPresetGroup('after_persona');
-    add('worldbook_middle',joinWb(middle,'System Middle'),{sourceId:middle.map(x=>x.entry.id).join(','),resourceId:middle.map(x=>x.book.id).join(',')});
+    add('worldbook_middle',joinWb(middle,'System Middle'),worldbookPromptSource(middle));
     if(session.promptSettings?.pinnedFactsEnabled!==false&&session.pinnedFacts?.length)add('pinned_facts',`【Pinned Facts】\n${session.pinnedFacts.map(x=>`- ${x}`).join('\n')}`);
     // Canonical, forward-moving chat must inject the memories that the owner
     // saved and enabled. Source fingerprints are diagnostics for revision drift,
@@ -2221,7 +2234,7 @@
     if(!session.legacyMemoryQuarantined&&!session.promptLineageProjection&&session.unresolvedHooks?.length)add('unresolved_hooks',`【未解决伏笔】\n${session.unresolvedHooks.map(x=>`- ${x}`).join('\n')}`);
     if(session.userNotes)add('user_notes',`【玩家备注】\n${session.userNotes}`);
     if(session.aiNotes)add('ai_notes',`【补充备注】\n${session.aiNotes}`);
-    add('worldbook_back',joinWb(back,'System Back'),{sourceId:back.map(x=>x.entry.id).join(','),resourceId:back.map(x=>x.book.id).join(',')});
+    add('worldbook_back',joinWb(back,'System Back'),worldbookPromptSource(back));
     addPresetGroup('after_context');
     const htmlContract=session.promptSettings?.outputContract;
     const compact=Object.hasOwn(options,'replyProtocol')?options.replyProtocol:activeDisplayContract(session);
@@ -2271,14 +2284,14 @@
   function applyDepth(history,items,session){
     const result=history.slice(),debug=[];
     const sorted=items.slice().sort((a,b)=>Number(b.entry.depth||0)-Number(a.entry.depth||0)||Number(a.entry.priority??50)-Number(b.entry.priority??50));
-    for(const {book,entry} of sorted){
+    for(const {book,entry,sourceRef} of sorted){
       const depth=Math.max(1,Number(entry.depth||1)),anchor=Math.max(0,result.length-depth);
       let index=entry.position==='front'?Math.max(0,anchor-1):entry.position==='back'?Math.min(result.length,anchor+1):anchor;
       // Reference data never impersonates a player turn or displaces the latest real input.
       let lastUser=-1;for(let i=result.length-1;i>=0;i--)if(result[i].source?.kind==='canonical_history'&&result[i].role==='user'){lastUser=i;break;}
       if(lastUser>=0)index=Math.min(index,lastUser);
       const content=resolveMacrosForSession(session,clip(entry.content,entry.maxChars));
-      result.splice(index,0,{role:'system',content,source:{kind:'world_info',sourceId:entry.id,resourceId:book.id,name:entry.name,depth,position:entry.position,authorityVersion:1,enabled:true}});
+      result.splice(index,0,{role:'system',content,source:{kind:'world_info',...worldbookPromptSource([{book,entry,sourceRef}]),name:entry.name,depth,position:entry.position,authorityVersion:1,enabled:true}});
       debug.push({bookId:book.id,bookName:book.name,entryId:entry.id,entryName:entry.name,depth,position:entry.position,insertedAt:index,transportRole:'system',chars:content.length});
     }
     return {messages:result,debug};
@@ -2413,7 +2426,8 @@
       if(category==='optional_format'&&verified){explicitFormatCount++;explicitFormatBytes+=bytes;}
       return Object.freeze({index,role,prefix:message.prefix===true,category,declaredKind,sourceId:id||null,
         resourceId:source.resourceId||null,section:source.section||null,name:source.name||null,
-        ...(category==='preset'&&source.injectionPosition?{injectionPosition:source.injectionPosition}:{}),
+        ...(category==='world_info'&&source.sourceIdentityVersion===2?{sourceIdentityVersion:2,sourceRefs:clone(source.sourceRefs)}:{}),
+        ...(category==='preset'?{injectionPosition:source.injectionPosition||null,storyPlacement:source.storyPlacement||null}:{}),
         enabled:verified?true:source.enabled===false?false:null,entersRequest:true,bytes,chars:content.length,estimatedTokens:tokenEstimate.messageTokens[index],
         contentSha256,expectedSourceSha256:source.contentSha256||null,sourceMatch:sourceMatches?'matched':source.contentSha256?'different':'unverified',
         lineage,inputProjection:source.inputProjection||null,
@@ -2449,18 +2463,18 @@
         placement:placement==='system'?MimaLocalStore.presetInjectionPosition(preset):placement,
         decisionReason:!selected?'not_selected':!preset?'invalid_source':preset.enabled===false?'disabled':!placement?'invalid_source':!preset.content.trim()?'empty':null},selected&&preset?preset.content:null);
     }
-    const active=new Map([...activation.matched,...activation.skipped,...budgeted.dropped].map(x=>[x.entry.id,x]));
-    const dropped=new Set(budgeted.dropped.map(x=>x.entry.id));
+    const active=new Map([...activation.matched,...activation.skipped,...budgeted.dropped].map(x=>[worldbookSourceKey(x.sourceRef),x]));
+    const dropped=new Set(budgeted.dropped.map(x=>worldbookSourceKey(x.sourceRef)));
     const mounted=new Set(session.worldbookIds);
     for(const id of new Set([...mounted,...state.worldbooks.map(b=>b.id)])){
       const book=getWorldbook(id),selected=mounted.has(id);
       if(!selected||!book){add({category:'worldbook',sourceId:id,resourceId:id,name:book?.name||'',mounted:selected,enabled:book?book.enabled!==false:null,
         candidateEntries:book?.entries?.length||0,decisionReason:selected?'invalid_source':'not_selected'},null);continue;}
-      for(const entry of book.entries){
-        const outcome=active.get(entry.id)?.activation;
-        const reason=book.enabled===false||entry.enabled===false?'disabled':!entry.content.trim()?'empty':dropped.has(entry.id)?'budget_excluded':
+      for(const {entry,sourceRef} of worldbookSourceItems(book)){
+        const key=worldbookSourceKey(sourceRef),outcome=active.get(key)?.activation;
+        const reason=book.enabled===false||entry.enabled===false?'disabled':!entry.content.trim()?'empty':dropped.has(key)?'budget_excluded':
           outcome?.active?null:outcome?'worldbook_keyword_miss':'invalid_source';
-        add({category:'world_info',sourceId:entry.id,resourceId:id,name:entry.name,bookName:book.name,mounted:true,enabled:book.enabled!==false&&entry.enabled!==false,
+        add({category:'world_info',sourceId:entry.id,resourceId:id,sourceRef,name:entry.name,bookName:book.name,mounted:true,enabled:book.enabled!==false&&entry.enabled!==false,
           placement:entry.depth>0?'depth '+entry.depth:entry.position,decisionReason:reason,
           activation:{active:outcome?.active===true,reason:outcome?.reason||reason,scanDepth:entry.scanDepth,depth:entry.depth,
             scope:activation.scope?.range||'all',unresolvedScopeCount:activation.scope?.unresolved?.length||0,hits:outcome?.hits||[],secondaryHits:outcome?.secondaryHits||[],
@@ -2469,26 +2483,44 @@
     }
     const hashes=await window.MimaRequestHash.digestTexts(contents.map(c=>c??''),{signal:options.signal});
     const entries=rows.map((row,i)=>{
-      const indices=sources.flatMap((source,index)=>source.kind===row.category&&String(source.sourceId||'').split(',').includes(row.sourceId)?[index]:[]);
+      const indices=sources.flatMap((source,index)=>ledgerSourceMatches(row,source)?[index]:[]);
       const entered=indices.length>0;
       return {...row,chars:contents[i]?.length??null,bytes:contents[i]===null?null:hashes[i].bytes,contentSha256:contents[i]===null?null:hashes[i].sha256,
         decision:entered?'entered':'excluded',decisionReason:entered?'entered':row.decisionReason||'empty',enteredRequest:entered,
         finalMessageIndex:indices[0]??null,finalMessageIndices:indices};
     });
-    return {version:1,basis:'assembly_candidates',entries,worldbooks:{candidateBooks:session.worldbookIds.length,
+    return {version:2,basis:'assembly_candidates',entries,worldbooks:{candidateBooks:session.worldbookIds.length,
       candidateEntries:entries.filter(r=>r.category==='world_info').length,enabledEntries:entries.filter(r=>r.category==='world_info'&&r.enabled).length,
       matchedEntries:activation.matched.length,enteredEntries:entries.filter(r=>r.category==='world_info'&&r.enteredRequest).length,
       scope:activation.scope,budgetChars:Math.max(1000,Number(session.promptSettings?.worldbookBudgetChars||16000))}};
   }
+  function ledgerSourceMatches(entry,source){
+    if((source.category||source.kind)!==entry.category)return false;
+    if(entry.category==='world_info'){
+      const key=worldbookSourceKey(entry.sourceRef);
+      return !!key&&source.sourceIdentityVersion===2&&arr(source.sourceRefs).some(ref=>worldbookSourceKey(ref)===key);
+    }
+    if(!entry.sourceId||source.sourceId!==entry.sourceId||source.resourceId!==entry.resourceId)return false;
+    if(entry.category==='persona')return source.section===entry.section;
+    if(entry.category==='preset')return (source.injectionPosition||source.storyPlacement)===entry.placement;
+    return false;
+  }
   function finalSourceLedger(ledger,rows,lineage){
     if(!ledger)return null;
-    return {...ledger,basis:'final_api_body',lineage,entries:ledger.entries.map(entry=>{
-      const matched=entry.enteredRequest?rows.filter(row=>row.category===entry.category&&String(row.sourceId||'').split(',').includes(entry.sourceId)):[];
-      return {...entry,enteredRequest:matched.length>0,decision:matched.length?'entered':'excluded',
-        decisionReason:entry.enteredRequest&&!matched.length?'source_not_in_final_body':entry.decisionReason,
+    const entries=ledger.entries.map(entry=>{
+      const legacyIdentity=entry.category==='world_info'&&!worldbookSourceKey(entry.sourceRef);
+      const candidates=rows.filter(row=>ledgerSourceMatches(entry,row));
+      const matched=candidates.filter(row=>row.verification==='verified'&&row.sourceMatch==='matched');
+      const unverified=legacyIdentity||candidates.length!==matched.length||entry.enteredRequest&&!matched.length&&ledger.version<2||entry.decision==='unverified';
+      return {...entry,enteredRequest:unverified?null:matched.length>0,decision:unverified?'unverified':matched.length?'entered':'excluded',
+        decisionReason:unverified?'unverified_source_identity':entry.enteredRequest&&!matched.length?'source_not_in_final_body':entry.decisionReason,
+        ...(unverified?{identityVerification:'unverified',recordedDecisionReason:entry.recordedDecisionReason||entry.decisionReason}:{}),
         finalMessageIndex:matched[0]?.index??null,finalMessageIndices:matched.map(r=>r.index),
-        finalMessageHashes:matched.map(r=>({index:r.index,sha256:r.contentSha256,verified:r.verification==='verified'}))};
-    })};
+        finalMessageHashes:matched.map(r=>({index:r.index,sha256:r.contentSha256,scope:'containing_message',verified:true}))};
+    });
+    return {...ledger,basis:'final_api_body',lineage,entries,worldbooks:ledger.worldbooks?{...ledger.worldbooks,
+      enteredEntries:entries.filter(entry=>entry.category==='world_info'&&entry.enteredRequest===true).length,
+      unverifiedEntries:entries.filter(entry=>entry.category==='world_info'&&entry.decision==='unverified').length}:null};
   }
   async function assemble(sessionInput,options={}){
     const session=options.tokenEstimateOnly===true&&options.normalizedSession===true?sessionInput:normalizeSession(sessionInput),activation=await collectWorldbookEntriesAsync(session,options.signal);
@@ -6380,5 +6412,5 @@
 
   window.MimaMemoryContracts=Object.freeze({normalizeManualMemory});
   // Normalized CSS presets contain scalar fields; copy their records without serializing History or immutable CSS strings.
-  window.MimaStandalone={getPlayTools:()=>({theaterCards:state.theaterCards.map(p=>({...p})),quickCommands:state.quickCommands.map(p=>({...p}))}),init,handle,previewMemoryPlan,memorySourceParts,memoryWorkPlan,runRecordedMemory,memorySourceFingerprint,memoryFactSignature,manualReplyFingerprint,isManuallyRecoveredReply,getApiConfig,saveApiConfig,validateApiConfigSnapshot,replaceApiConfigSnapshot,captureApiConfigBytes,restoreApiConfigBytes,apiCapacityIdentity,effectiveRequestConfig,buildEndpoints,listModels,listModelsWithConfig,testApi,callModel,callModelWithConfig,makeApiBody,auditRequestBody,estimateRequestTokens,extractUsageMetrics,validateStoryReply,classifyStoryReply,applyRegexForSession,applyRegexForSessionAsync,applyRegexBatchForSessionAsync,applyDisplayBatchForSessionAsync,nativeDisplayProjection,activeDisplayContract,protocolDisplayResources,continuationSource,validateSessionReply,hasActiveRegexForSession,resolveMacrosForSession,compileUserInputForPrompt,exportLibrary,importLibrary,previewLibraryImport,validateLibrary,assemble,getLastUsage,getPhoneResources:()=>({masks:clone(state.masks),presets:clone(state.presets),worldbooks:clone(state.worldbooks),themeSettings:clone(state.themeSettings),storeRevision:state.storeRevision}),getThemeSettings:()=>({...clone(state.themeSettings),selectionRevision:state.__cssSelectionRevision}),cssSelectionIdentity,getResourceCategoryList:kind=>categorySpec[kind]?categoryView(state,kind):[],getPromptInputRevision:id=>({recordRevision:getSession(id)?.recordRevision??null,resourceSignature:promptResourceSignature(state.__resourceSignature),unverifiedResourceRevision:state.__resourceSignature==null?[state.storeRevision,state.__cssSelectionRevision]:null}),getStoreRevision:()=>state.storeRevision,getAppearanceRevision:()=>state.__appearanceRevision,getCssAppearance:()=>({themeSettings:clone(state.themeSettings),cssPresets:state.cssPresets.map(p=>({...p}))}),getState:()=>clone(state)};
+  window.MimaStandalone={getPlayTools:()=>({theaterCards:state.theaterCards.map(p=>({...p})),quickCommands:state.quickCommands.map(p=>({...p}))}),init,handle,previewMemoryPlan,memorySourceParts,memoryWorkPlan,runRecordedMemory,memorySourceFingerprint,memoryFactSignature,manualReplyFingerprint,isManuallyRecoveredReply,getApiConfig,saveApiConfig,validateApiConfigSnapshot,replaceApiConfigSnapshot,captureApiConfigBytes,restoreApiConfigBytes,apiCapacityIdentity,effectiveRequestConfig,buildEndpoints,listModels,listModelsWithConfig,testApi,callModel,callModelWithConfig,makeApiBody,auditRequestBody,auditSourceDecisionLedger:finalSourceLedger,estimateRequestTokens,extractUsageMetrics,validateStoryReply,classifyStoryReply,applyRegexForSession,applyRegexForSessionAsync,applyRegexBatchForSessionAsync,applyDisplayBatchForSessionAsync,nativeDisplayProjection,activeDisplayContract,protocolDisplayResources,continuationSource,validateSessionReply,hasActiveRegexForSession,resolveMacrosForSession,compileUserInputForPrompt,exportLibrary,importLibrary,previewLibraryImport,validateLibrary,assemble,getLastUsage,getPhoneResources:()=>({masks:clone(state.masks),presets:clone(state.presets),worldbooks:clone(state.worldbooks),themeSettings:clone(state.themeSettings),storeRevision:state.storeRevision}),getThemeSettings:()=>({...clone(state.themeSettings),selectionRevision:state.__cssSelectionRevision}),cssSelectionIdentity,getResourceCategoryList:kind=>categorySpec[kind]?categoryView(state,kind):[],getPromptInputRevision:id=>({recordRevision:getSession(id)?.recordRevision??null,resourceSignature:promptResourceSignature(state.__resourceSignature),unverifiedResourceRevision:state.__resourceSignature==null?[state.storeRevision,state.__cssSelectionRevision]:null}),getStoreRevision:()=>state.storeRevision,getAppearanceRevision:()=>state.__appearanceRevision,getCssAppearance:()=>({themeSettings:clone(state.themeSettings),cssPresets:state.cssPresets.map(p=>({...p}))}),getState:()=>clone(state)};
 })();
