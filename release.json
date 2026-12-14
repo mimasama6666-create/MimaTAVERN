@@ -1,13 +1,13 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R22-V12-REPAIR17",
+  "revision": "R51-R22-V12-REPAIR18",
   "date": "2026-12-14",
-  "source_base": "R51-R22-V12-REPAIR16 Production",
-  "production_base_sha256": "fa4391febaadda69fe698927bfeb40b87140d226a7b1e7619cab12fc6f943f0f",
+  "source_base": "R51-R22-V12-REPAIR17 Production",
+  "production_base_sha256": "f99bec6bd736d98fb1b5d81c30433ba17560d0b8a901628f2ae835675647cb8f",
   "verified_repair12_production_sha256": "5864f34332356b56f493c70659e1a44db4d7a9bb6325148fccb65fef3fa0b762",
   "repository_tooling_base_sha256": "d82e285b59fa298d8a94e32cbec230eb50081eb3a92ea319fc03eb5863f40b74",
   "user_resources": "explicit import only",
-  "presentation_reference": "REPAIR16 background ownership and physical scaling preserved; shared scroll observation and dependency-aware density projection",
-  "validation_status": "Targeted Chromium production modules: duplicate scroll, real movement, range/font/async/fold, 55-row V40 real six-panel regex fixture, simulated viewport, 15s recheck. Actual iOS heat initiator, native keyboard offset and intermittent status paint remain open.",
+  "presentation_reference": "REPAIR17 scroll, density projection, background ownership and scaling preserved; viewport geometry and presentation sampling settle together",
+  "validation_status": "Targeted Chromium production modules: same V40 55-row fixture A/B at two history sizes, diagnostic off and on, dynamic author CSS, editor/composer, expanded input and zoom. Actual iOS heat, intermittent paint, native keyboard offset and accessory remain open.",
   "diagnostic_overlay": "Existing opt-in diagnostic; source-class counters only, no continuous sampling when off"
 }

@@ -842,6 +842,16 @@
  }
  window.MimaUiDensity.syncRootText=syncRootText;
  window.MimaUiDensity.hasRootTextWork=()=>presentationTextPending;
+ // Transfer the observer's pending records to the existing presentation
+ // lease. Do not read computed styles or change font state here: the canvas
+ // transaction samples the completed cascade via syncRootText exactly as
+ // for a combined palette/density commit. Unrelated records use the same
+ // dependency predicate as the normal observer.
+ window.MimaUiDensity.collectRootTextWork=()=>{
+  const records=rootObserver?.takeRecords()||[];
+  if(rootTextChanged(records))presentationTextPending=true;
+  return presentationTextPending;
+ };
  function settingsGuardOnly(records){
   const changes=records.filter(r=>r.attributeName!=='style');
   if(!changes.length||changes.some(r=>r.attributeName!=='class'))return false;

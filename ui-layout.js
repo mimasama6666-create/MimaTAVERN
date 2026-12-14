@@ -53,31 +53,37 @@ function viewport(){
  const height=Math.max(1,v?.height||innerHeight),width=Math.max(1,v?.width||innerWidth);
  const top=v?.offsetTop||0,left=v?.offsetLeft||0;
  const scale=v?.scale||1,zoomed=Math.abs(scale-1)>.001;
+ // Read the layout viewport before mutating the inherited CSS variables.
+ // clientHeight on the standards-mode root is the layout viewport, not the
+ // visual shell. Reading it between geometry and keyboard writes forces an
+ // otherwise unobservable intermediate cascade/layout.
+ const layoutHeight=root.clientHeight||0,windowHeight=window.innerHeight||0;
+ let committed=false;
  // Compare keyboard occlusion in one scale basis. A magnified visual viewport
  // is shorter even without an IME, and its offset can be ordinary panning.
  // The raw CSS-pixel bounds below still belong exclusively to physical hosts.
  const unzoomedHeight=height*scale,unzoomedWidth=width*scale;
  // Page magnification and the IME are separate states. Width and height of
  // the app must share one visual viewport whenever the page is magnified.
- root.classList.toggle('mima-viewport-zoomed',zoomed);
+ if(root.classList.contains('mima-viewport-zoomed')!==zoomed){root.classList.toggle('mima-viewport-zoomed',zoomed);committed=true;}
  // Only a numerical viewport transition can demonstrate a keyboard geometry
  // transition. A duplicate/stale resize/scroll event is never close evidence.
  const viewportMoved=lastViewport.height!==undefined &&
   (Math.abs(lastViewport.height-height)>1||Math.abs(lastViewport.top-top)>1||Math.abs((lastViewport.scale||1)-scale)>.001);
  for(const [name,value] of [['height',height],['width',width],['top',top],['left',left]]){
-  if(lastViewport[name]!==value){lastViewport[name]=value;r.setProperty('--mima-viewport-'+name,value+'px');}
+  if(lastViewport[name]!==value){lastViewport[name]=value;r.setProperty('--mima-viewport-'+name,value+'px');committed=true;}
  }
  lastViewport.scale=scale;
  const focused=isComposerControl(doc.activeElement);
  const editableFocused=isEditableControl(doc.activeElement);
  // Store a baseline only while the viewport is known to be unobscured.
  if(!restingViewportHeight || Math.abs(unzoomedWidth-restingViewportWidth)>40){
-  restingViewportHeight=Math.max(unzoomedHeight,window.innerHeight||0,root.clientHeight||0);
+  restingViewportHeight=Math.max(unzoomedHeight,windowHeight,layoutHeight);
   restingViewportWidth=unzoomedWidth;
  }else if(!editableFocused && !keyboardSessionActive()){
   restingViewportHeight=Math.max(restingViewportHeight,unzoomedHeight);
  }
- const referenceHeight=Math.max(restingViewportHeight,window.innerHeight||0,root.clientHeight||0);
+ const referenceHeight=Math.max(restingViewportHeight,windowHeight,layoutHeight);
  const obscured=!!(v && (referenceHeight-unzoomedHeight>100 || !zoomed&&Math.abs(top)>30));
  if(keyboardSessionActive()){
   if(obscured){
@@ -97,12 +103,12 @@ function viewport(){
  const paintActive=!!(obscured&&(focused||messageEditorFocused||keyboardDismissPending||keyboardPaintActive));
  if(paintActive!==keyboardPaintActive){
   keyboardPaintActive=paintActive;
-  root.toggleAttribute('data-mima-keyboard-paint-occluded',paintActive);
+  root.toggleAttribute('data-mima-keyboard-paint-occluded',paintActive);committed=true;
  }
  const geometry=!!(keyboardSessionActive() && obscured && (focused||keyboardDismissPending));
  if(geometry!==keyboardGeometryActive){
   keyboardGeometryActive=geometry;
-  root.classList.toggle('mima-composer-keyboard',geometry);
+  root.classList.toggle('mima-composer-keyboard',geometry);committed=true;
  }
  if(keyboardSessionActive() && !focused && keyboardDismissPending){
   const viewportClosed=referenceHeight-unzoomedHeight<=55 && (zoomed||Math.abs(top)<=20);
@@ -115,9 +121,12 @@ function viewport(){
     doc.activeElement===doc.body || doc.activeElement===root);
   const noImeExit=!keyboardViewportWasObscured && explicitlyExited;
   if(viewportClosed && (keyboardViewportRecovered || noImeExit)){
+   const hadGeometry=keyboardGeometryActive;
    finishKeyboardSession(keyboardSession);
+   committed ||= hadGeometry!==keyboardGeometryActive;
   }
  }
+ return committed;
 }
 
 function focusedControlVisible(){
@@ -148,7 +157,7 @@ function focusedControlVisible(){
 }
 function scheduled(){
  if(doc.hidden||raf)return;
- raf=requestAnimationFrame(()=>{raf=0;if(doc.hidden)return;viewport();focusedControlVisible();});
+ raf=requestAnimationFrame(()=>{raf=0;if(doc.hidden)return;if(viewport())window.MimaThemeCanvas?.settleViewportCommit?.();focusedControlVisible();});
 }
 function viewportChanged(event){
  const v=window.visualViewport;

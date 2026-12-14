@@ -1059,6 +1059,16 @@
   if(document.hidden&&!syncing)sync();else if(needsPaint()||!paintReceiptFrame)schedule();
   return promise;
  }
+ // The viewport callback has committed all geometry and keyboard flags.
+ // Consume that final cascade in the same rendering opportunity, before
+ // root observers force a separate typography sample or the browser lays
+ // out the unsampled shell. Preserve pending presentation/receipt ordering.
+ function settleViewportCommit(){
+  if(syncing)return;
+  consume(observer.takeRecords());
+  window.MimaUiDensity?.collectRootTextWork?.();
+  if(needsPaint())sync();
+ }
  function settleIfDirty(){
   consume(observer.takeRecords());
   return needsPaint()||pendingPaint?settle():undefined;
@@ -1080,7 +1090,7 @@
   authorSheetChanged(sheet);
  }
  function authorMediaChanged(sheet){if(sheet&&ignoredSource(sheet)){stats.ignoredBrowserSheets++;traceEvent('ignored-media',sheet.ownerNode);return;}mediaDirty=true;if(sheet){plainSheetCache.delete(sheet);invalidSheets.add(sheet);stylesDirty=true;}else dirty=true;schedule();}
- window.MimaThemeCanvas={diagnosticTraceStart:traceStart,diagnosticTraceSnapshot:traceSnapshot,diagnosticTraceEnd:traceEnd,sync,requestSync:schedule,queuePresentation,joinPendingColorDensity,settle,settleIfDirty,settleCssPaint,serializeRule,authorSheetChanged,authorMediaChanged,authorCssomChanged,invalidate(){for(const sheet of [...document.styleSheets,...(document.adoptedStyleSheets||[])])if(!ignoredSource(sheet))invalidSheets.add(sheet);stylesDirty=true;dirty=true;sync();},getStats:()=>({...stats,paintSourceRevision,liveMediaBindings:mediaTargets.filter(Boolean).length,rootOwner:rootPaintOwner,source:root.getAttribute('data-mima-canvas-source'),backings:backing?.isConnected?1:0,overlays:proxies.size}),getPaintState:()=>({owner:rootPaintOwner,background:Object.fromEntries(fields.map(name=>[name,styleOf(root).getPropertyValue('background-'+name)])),bodyColor:styleOf(body).backgroundColor,themeColor:document.querySelector('meta[name="theme-color"]')?.getAttribute('content')||'',rootCommits:stats.rootCommits})};
+ window.MimaThemeCanvas={diagnosticTraceStart:traceStart,diagnosticTraceSnapshot:traceSnapshot,diagnosticTraceEnd:traceEnd,sync,requestSync:schedule,queuePresentation,joinPendingColorDensity,settle,settleIfDirty,settleViewportCommit,settleCssPaint,serializeRule,authorSheetChanged,authorMediaChanged,authorCssomChanged,invalidate(){for(const sheet of [...document.styleSheets,...(document.adoptedStyleSheets||[])])if(!ignoredSource(sheet))invalidSheets.add(sheet);stylesDirty=true;dirty=true;sync();},getStats:()=>({...stats,paintSourceRevision,liveMediaBindings:mediaTargets.filter(Boolean).length,rootOwner:rootPaintOwner,source:root.getAttribute('data-mima-canvas-source'),backings:backing?.isConnected?1:0,overlays:proxies.size}),getPaintState:()=>({owner:rootPaintOwner,background:Object.fromEntries(fields.map(name=>[name,styleOf(root).getPropertyValue('background-'+name)])),bodyColor:styleOf(body).backgroundColor,themeColor:document.querySelector('meta[name="theme-color"]')?.getAttribute('content')||'',rootCommits:stats.rootCommits})};
  window.addEventListener('pageshow',()=>{dirty=true;sync();scheduleGeometry();});
  document.addEventListener('visibilitychange',()=>{if(pendingPaint||cssPaintWaiters.size||cssPresentedWaiters.size||!document.hidden)sync();});
  window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change',()=>{dirty=true;schedule();});
