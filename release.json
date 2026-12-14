@@ -1,12 +1,13 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R22-V12-REPAIR12",
-  "date": "2026-12-13",
-  "source_base": "R51-R22-V12-REPAIR11",
-  "production_base_sha256": "9886af703abc8b4672241bf9069cf3459afd134ae08ccdd7a55c3132a338ee9b",
-  "repository_base_sha256": "8eb2ab04b679599a04d33c78c69dbd98f12756399d2a16eaa141b757bbd85a69",
+  "revision": "R51-R22-V12-REPAIR16",
+  "date": "2026-12-14",
+  "source_base": "R51-R22-V12-REPAIR15 Production",
+  "production_base_sha256": "80c5e5984c3e6b74bc880d17e7b7cc22e5285673bb8596fe248cb9ca1780757b",
+  "verified_repair12_production_sha256": "5864f34332356b56f493c70659e1a44db4d7a9bb6325148fccb65fef3fa0b762",
+  "repository_tooling_base_sha256": "d82e285b59fa298d8a94e32cbec230eb50081eb3a92ea319fc03eb5863f40b74",
   "user_resources": "explicit import only",
-  "presentation_reference": "Shared browser stylesheet ownership for canvas, story layout, history animation and CSSOM projection",
-  "validation_status": "REPAIR11 browser stylesheet ownership leaks fixed. WebKitGTK reproduces 192 layout reads, 64 status animation checks and 8 history scans in REPAIR11, each zero in REPAIR12 with author changes and browser filtering retained. The original WebKitGTK intensive typing gate still fails. Synchronous native style and layout work confirmed before observer dispatch. Physical iPhone/Alook after repair is unverified.",
-  "diagnostic_overlay": "html-layout-probe2 (read-only recorder + explicit reversible visual isolation; REPAIR12 behavior preserved)"
+  "presentation_reference": "REPAIR15 preserved; unified shell wallpaper eligibility, live author paint invalidation and native restoration",
+  "validation_status": "Targeted real Chromium modules and simulated viewport: dynamic eligibility, author paint pixel reference, V40 day/night 80/100, native edge regressions passed. Actual iOS native accessory chrome, sustained heat, intermittent HTML paint and full-site data interaction remain open.",
+  "diagnostic_overlay": "html-layout-probe2; explicit reversible paint comparison and opt-in performance source counters"
 }

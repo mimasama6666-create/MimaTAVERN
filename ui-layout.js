@@ -1,7 +1,7 @@
 /* Shared keyboard-safe viewport for production dialogs; never scales the fixed layer. */
 (function(){'use strict';
 const doc=document,stack=[],previous=new WeakMap();let raf=0,composing=false,restingViewportHeight=0,restingViewportWidth=0,lastViewport={};
-let keyboardGeometryActive=false,keyboardSession=0;
+let keyboardGeometryActive=false,keyboardPaintActive=false,keyboardSession=0;
 let keyboardPhase='idle'; // idle | focused-unconfirmed | keyboard-obscured | closing
 let keyboardDismissPending=false,keyboardViewportWasObscured=false;
 let keyboardViewportPreviouslyObscured=false,keyboardViewportRecovered=false;
@@ -89,6 +89,15 @@ function viewport(){
   }
   keyboardViewportPreviouslyObscured=obscured;
  }
+ // Paint continuity is shared with message editing, independent of the
+ // composer-only geometry session. A retained focus can reopen the IME
+ // without another focusin; recovery is based on measured occlusion.
+ const messageEditorFocused=!!doc.activeElement?.matches?.('#message-edit-content')&&!!doc.activeElement.closest('#editor-modal:not(.hidden):not([hidden])');
+ const paintActive=!!(obscured&&(focused||messageEditorFocused||keyboardDismissPending||keyboardPaintActive));
+ if(paintActive!==keyboardPaintActive){
+  keyboardPaintActive=paintActive;
+  root.toggleAttribute('data-mima-keyboard-paint-occluded',paintActive);
+ }
  const geometry=!!(keyboardSessionActive() && obscured && (focused||keyboardDismissPending));
  if(geometry!==keyboardGeometryActive){
   keyboardGeometryActive=geometry;
@@ -166,8 +175,9 @@ window.addEventListener('pagehide',()=>{
  keyboardSession++;keyboardPhase='idle';keyboardDismissPending=false;
  keyboardViewportWasObscured=false;keyboardViewportPreviouslyObscured=false;
  keyboardViewportRecovered=false;keyboardExitIntentSession=0;
- keyboardGeometryActive=false;
+ keyboardGeometryActive=false;keyboardPaintActive=false;
  doc.documentElement.classList.remove('mima-composer-keyboard');
+ doc.documentElement.removeAttribute('data-mima-keyboard-paint-occluded');
 
 });
 // Restore geometry independently; theme-canvas owns unconditional appearance recovery.

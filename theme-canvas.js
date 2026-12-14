@@ -25,7 +25,7 @@
  const dependencies={root:new Set(),body:new Set(),shell:new Set()},attributeDependencies=new Set(),variableDependencies=new Set();let broadClassDependency=false,paintSelectors=[],lastMatches='',colorDependency=false,probeHost=null,probeSelectors=[];
  const probeObserver=new ResizeObserver(()=>{if(matchesKey()!==lastMatches){dirty=true;schedule();}});
  const geometryOf=new WeakMap(),sheetCache=new WeakMap(),invalidSheets=new WeakSet();let cachedCss='';
- const ignoredSheets=new WeakSet(),watchedLinks=new WeakSet();let sheetAppearance=null,sheetDefinitions=null,dependencyMedia=new Set();
+ const ignoredSheets=new WeakSet(),watchedLinks=new WeakSet(),subjectRules=new WeakSet();let sheetAppearance=null,sheetDefinitions=null,dependencyMedia=new Set();
  let shellViewportActive=root.clientWidth<=1024;
  const proxies=new Map();
  const ignoredClass=/^mima-(?:keyboard-|composer-keyboard$|viewport-zoomed$|settings-paint-guard$|editor-open$|atl-editing$)/;
@@ -77,7 +77,81 @@
   return !!ignored;
  }
  const ignoredSource=sheet=>ignoredSheets.has(sheet)||window.MimaStyleSheetOwnership?.isBrowserOwned(sheet)||ignoredSheet(sheet?.ownerNode);
- const samplingProperty=/^(?:font(?:-|$)|animation(?:-|$)|transition(?:-|$)|opacity$|filter$|backdrop-filter$|-webkit-backdrop-filter$|transform(?:-|$)|translate$|rotate$|scale$|perspective(?:-|$)|offset(?:-|$)|mix-blend-mode$|isolation$|contain$|zoom$|z-index$|will-change$|position$|inset(?:-|$)|top$|bottom$|left$|right$|width$|height$|min-|max-|margin(?:-|$)|padding(?:-|$)|border(?:-|$)|box-sizing$)/;
+ const samplingProperty=/^(?:all$|display$|visibility$|content-visibility$|clip(?:-|$)|(?:-webkit-)?mask(?:-|$)|(?:-webkit-)?backdrop-filter$|overflow(?:-|$)|box-shadow$|border-image(?:-|$)|float$|clear$|aspect-ratio$|container(?:-|$)|font(?:-|$)|animation(?:-|$)|transition(?:-|$)|opacity$|filter$|backdrop-filter$|-webkit-backdrop-filter$|transform(?:-|$)|translate$|rotate$|scale$|perspective(?:-|$)|offset(?:-|$)|mix-blend-mode$|isolation$|contain$|zoom$|z-index$|will-change$|position$|inset(?:-|$)|top$|bottom$|left$|right$|width$|height$|min-|max-|margin(?:-|$)|padding(?:-|$)|border(?:-|$)|box-sizing$)/;
+ // This is the single dependency vocabulary for subject paint and geometry.
+ // A match is an invalidation, not permission to move a drawing. Permission
+ // comes from the computed neutral/composition and geometry proof below.
+ const paintDependency=name=>/^background(?:-|$)|^--mima-keyboard-root-/.test(name)||samplingProperty.test(name);
+ const animationProperty=name=>!['offset','easing','composite','computedOffset'].includes(name)&&(paintDependency(name.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()).replace(/^(webkit|moz|ms|o)-/,'-$1-'))||name==='color'&&colorDependency||name.startsWith('--')&&variableDependencies.has(name));
+ const ownPaintVariable=name=>/^--mima-(?:root-(?:paint|canvas)-|kb-canvas-)/.test(name);
+ const ownedOutputAttribute=name=>/^data-mima-(?:canvas(?:-|$)|root-canvas$|root-paint-|body-paint-sample$|body-fallback$|shell-(?:wallpaper|crop-paint)$)/.test(name);
+ const subjects=[root,body,shell].filter(Boolean);
+ const neutralComposition={opacity:'1',transform:'none',translate:'none',rotate:'none',scale:'none',filter:'none','backdrop-filter':'none','-webkit-backdrop-filter':'none',perspective:'none','offset-path':'none','clip-path':'none',clip:'auto','mask-image':'none','-webkit-mask-image':'none','mask-border-source':'none','-webkit-mask-box-image-source':'none','mix-blend-mode':'normal',contain:'none','content-visibility':'visible','will-change':'auto'};
+ function neutralPaint(css){
+  if(!css||css.display==='none'||css.visibility!=='visible')return false;
+  // An unavailable longhand is harmless only where the engine does not
+  // implement it. Every supported composition value must be neutral.
+  for(const [name,expected]of Object.entries(neutralComposition)){
+   const actual=css.getPropertyValue(name);if(actual&&actual!==expected)return false;
+  }
+  return ['top','right','bottom','left'].every(side=>!parseFloat(css.getPropertyValue('border-'+side+'-width'))&&!parseFloat(css.getPropertyValue('padding-'+side)))&&
+   ['top-left','top-right','bottom-left','bottom-right'].every(corner=>css.getPropertyValue('border-'+corner+'-radius').split(/\s+/).every(v=>parseFloat(v)===0))&&
+   ['border-image-source','box-shadow'].every(name=>{const value=css.getPropertyValue(name);return !value||value==='none';});
+ }
+ function wallpaperUsesColor(boxes){
+  if(!colorDependency)return false;
+  const uses=(text,css,seen=new Set())=>/\bcurrentColor\b/i.test(text)||refs(text).some(name=>{if(seen.has(name))return false;seen.add(name);return uses(css.getPropertyValue(name),css,seen);});
+  return subjects.some((node,i)=>uses(inlinePaint(node),boxes[i])||paintSelectors.some(row=>row.background&&!row.pseudo&&(!row.media?.mediaText||matchMedia(row.media.mediaText).matches)&&row.conditions.every(test=>test())&&node.matches(row.selector)&&uses(row.paint,boxes[i])));
+ }
+ function neutralTracks(node,css,tracks,colorRelevant){
+  const relevant=name=>name==='color'?colorRelevant:animationProperty(name);
+  if(!node.getAnimations)return css.animationName==='none';
+  const times=layers(css.transitionDuration||'0s'),properties=layers(css.transitionProperty||'none');
+  if(properties.some((name,i)=>parseFloat(times[i%times.length])>0&&(name==='all'||relevant(name))))return false;
+  return !tracks.some(track=>{
+   const effect=track.effect;if(effect?.target!==node||effect.pseudoElement||track.playState==='idle'||track.playState==='finished')return false;
+   if(!effect.getKeyframes)return true;
+   return effect.getKeyframes().some(frame=>Object.keys(frame).some(relevant));
+  });
+ }
+ function shellFrameFits(){
+  if(!shell||!shellViewportActive)return false;
+  const rect=shell.getBoundingClientRect(),width=root.clientWidth||innerWidth,height=root.clientHeight||innerHeight;
+  const occluded=root.hasAttribute('data-mima-keyboard-paint-occluded'),composer=root.classList.contains('mima-composer-keyboard');
+  const near=(a,b)=>Math.abs(a-b)<1.5;
+  // Geometry eligibility must use the same committed viewport transaction as
+  // the shell CSS. A newer visualViewport event can arrive before ui-layout
+  // applies its dimensions; mixing those two generations revokes a valid
+  // lease and repaints the root twice during rapid IME transitions.
+  const applied=(name,fallback)=>{const value=parseFloat(root.style.getPropertyValue('--mima-viewport-'+name));return Number.isFinite(value)?value:fallback;};
+  const top=occluded&&composer?applied('top',0):0;
+  const extent=occluded?applied('height',height):height;
+  return near(rect.left,0)&&near(rect.top,top)&&near(rect.width,width)&&rect.height>0&&(near(rect.height,height)||occluded&&near(rect.height,extent));
+ }
+ function shellPaintContract(html,bs,rootCss,bodyCss,shellCss,shellStyle,tracks){
+  const candidate=selectShellWallpaper(html,bs,shellStyle);
+  if(!candidate)return {candidate:false,projection:false,crop:false,native:false};
+  const boxes=[rootCss,bodyCss,shellCss],colorRelevant=wallpaperUsesColor(boxes);
+  const valid=colorAlpha(shellCss.backgroundColor)===1&&layers(shellCss.backgroundImage).every(value=>/^(?:none$|url\(|(?:-webkit-)?image-set\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(value))&&boxes.every(neutralPaint)&&subjects.every((node,i)=>neutralTracks(node,boxes[i],tracks[i],colorRelevant))&&
+   boxes.every(css=>['auto','isolate'].includes(css.isolation))&&rootCss.isolation!=='isolate'&&bodyCss.isolation!=='isolate'&&[rootCss,bodyCss].every(css=>css.zIndex==='auto'&&!['fixed','sticky'].includes(css.position))&&
+   Number(shellStyle.zoom)===1&&Number(zoomOf(body))===1&&Number(zoomOf(root))===1&&
+   layers(shellCss.backgroundOrigin).every(value=>['padding-box','border-box','content-box'].includes(value))&&
+   layers(shellCss.backgroundClip).every(value=>['padding-box','border-box','content-box'].includes(value))&&
+   layers(shellCss.backgroundAttachment).every(value=>value==='scroll')&&
+   layers(shellCss.backgroundBlendMode).every(value=>value==='normal');
+  const fits=shellFrameFits();
+  // A root projection is an extension of one opaque full-viewport paint,
+  // not a second copy beneath a translated, clipped or composited author.
+  // The stricter suppression lease also needs the compositor's committed
+  // surface and root owner; those are checked atomically in commit().
+  const projection=valid&&fits&&!nativeStructure;
+  return {candidate,projection,crop:projection&&html.backgroundImage==='none',native:!projection,fits};
+ }
+ let lastShellFrame=null;
+ function checkShellFrame(){
+  if(lastShellFrame===null)return;
+  const fits=shellFrameFits();if(fits!==lastShellFrame){lastShellFrame=fits;dirty=true;schedule();}
+ }
  function appearanceSignature(entries,active=true){
   const values=active?[nativeStructure,authoredBackground(root),authoredBackground(body),shell&&authoredBackground(shell)]:[nativeStructure],names=new Set();let variableAnimation=false;
   for(const row of paintSelectors){
@@ -119,7 +193,7 @@
   }
   function capture(selector,text,pseudoText,pseudo,style,conditions){
    if(text&&!pseudo)entry.backgrounds.push({selector,conditions});
-   const names=[...style],context=names.some(name=>/^(?:font|font-size|animation(?:-[\w-]+)?|opacity|isolation|filter|backdrop-filter|transform|translate|rotate|scale|perspective|contain|position|z-index|zoom|will-change)$/.test(name));
+   const names=[...style],context=names.some(paintDependency);
    const values=layers(style.cssText,';').map(part=>{const colon=part.indexOf(':');return [part.slice(0,colon).trim(),part.slice(colon+1)];}).filter(([name])=>name==='color'||name.startsWith('--'));
    const sampling=layers(style.cssText,';').filter(part=>samplingProperty.test(part.slice(0,part.indexOf(':')).trim())).join(';');
    for(const name of refs(text+(pseudo?pseudoText:context?sampling:'')))entry.variables.add(name);
@@ -128,6 +202,9 @@
    if(/\bcurrentColor\b/i.test(text+(pseudo?pseudoText:'')))entry.currentColor=true;
    const bodyAt=selector.lastIndexOf('body'),rootAt=Math.max(selector.lastIndexOf('html'),selector.lastIndexOf(':root'));
    const add=(target,text)=>{for(const m of text.matchAll(/\.([\w-]+)/g))entry[target].add(m[1]);};
+   // A class on any of the three owners can affect a selector through :is,
+   // :not, ancestor predicates or a future subject class.
+   add('shell',selector);add('body',selector);add('root',selector);
    const shellAt=selector.lastIndexOf('.app-shell');if(shellAt>=0)add('shell',selector.slice(shellAt));
    if(bodyAt>=0){add('root',selector.slice(0,bodyAt));add('body',selector.slice(bodyAt));}
    else if(rootAt>=0)add('root',selector);else{add('root',selector);add('body',selector);}
@@ -147,7 +224,11 @@
   function potential(selector){let out='';for(let i=0;i<selector.length;i++){if(selector[i]!==':'){out+=selector[i];continue;}const m=/^:([\w-]+)/.exec(selector.slice(i));if(!m){out+=selector[i];continue;}if(['root','scope'].includes(m[1])){out+=m[0];i+=m[0].length-1;continue;}i+=m[0].length-1;if(selector[i+1]==='('){let depth=1,quote='';i+=2;for(;i<selector.length&&depth;i++){const c=selector[i];if(c==='\\'){i++;continue;}if(quote){if(c===quote)quote='';}else if(c==='"'||c==="'")quote=c;else if(c==='(')depth++;else if(c===')')depth--;}i--;}}return out.trim()||'*';}
   function trackMedia(media){const marker=mediaMarker+entry.mediaBindings.length+'__';entry.mediaBindings.push({marker,media});return marker;}
   function walk(rules,parent='',conditions=[]){let out='';for(const rule of rules){
-   if(rule.type===7){entry.keyframes.push({name:rule.name,text:rule.cssText,conditions});continue;}
+   // Existing managed CSSOM writes notify this catalog. A grouping rule can
+   // add/remove a relevant selector, and a keyframe can change a live track.
+   if(rule.cssRules&&!rule.style||rule.type===7){window.MimaStoryDisplay?.trackCanvasRule?.(rule);}
+
+   if(rule.type===7){entry.keyframes.push({name:rule.name,text:rule.cssText,conditions});for(const frame of rule.cssRules||[])window.MimaStoryDisplay?.trackCanvasRule?.(frame);continue;}
    if(rule.constructor.name==='CSSPropertyRule'){entry.properties.push({name:rule.name,text:rule.cssText});continue;}
    if(rule.constructor.name==='CSSLayerStatementRule'){entry.cascade.push(rule.cssText);continue;}
    if(rule.type===3&&rule.styleSheet){
@@ -173,6 +254,7 @@
     continue;
    }
    if(!rule.style||!rule.selectorText)continue;
+   window.MimaStoryDisplay?.trackCanvasSelector?.(rule);
    const settingsPause=programStyle&&rule.parentStyleSheet===programStyle.sheet&&
     rule.parentRule?.name==='mima_display_boundaries'&&rule.style.length===1&&
     rule.style.getPropertyValue('animation-play-state')==='paused';
@@ -180,11 +262,12 @@
    let paint;
    for(const selector of selectors){
     const pseudo=/::?(before|after)\s*$/.exec(selector),base=pseudo?selector.slice(0,pseudo.index):selector;
-    try{if(!possible(base)&&!body.matches(base)&&!body.matches(potential(base)))continue;}catch(_){continue;}
+    try{if(!possible(base)&&!subjects.some(node=>node.matches(base)||node.matches(potential(base))))continue;}catch(_){continue;}
     // A rule outside the paint subjects does not need its large declarations
     // serialized. Keep the same selector test for active and future states.
+    subjectRules.add(rule);window.MimaStoryDisplay?.trackCanvasRule?.(rule);
     const {text,pseudoText}=paint??=declarations(rule);
-    if(!text&&!pseudoText&&!(pseudo&&[...rule.style].some(name=>['display','visibility','content'].includes(name))))continue;
+    if(!text&&!pseudoText&&![...rule.style].some(paintDependency)&&!(pseudo&&[...rule.style].some(name=>['display','visibility','content'].includes(name))))continue;
     // The program guard only pauses live tracks; syncMotion() mirrors their
     // phase. Keep its CSS projection, without treating pause as a new paint
     // source. Author rules on the same class still enter the paint catalog.
@@ -195,10 +278,11 @@
    if(rule.cssRules?.length)out+=walk(rule.cssRules,selectors.join(','),conditions);
   }return out;}
   const derived=media=>{const index=nextMedia.length;nextMedia.push(media);return '('+derivedMediaPrefix+index+')';};
-  const selected=[],entries=[];let css='';backgroundRules=[];dependencyMedia=new Set();for(const sheet of [...document.styleSheets,...(document.adoptedStyleSheets||[])]){if(sheet.disabled||ignoredSource(sheet)||themeIds.has(sheet.ownerNode?.id)&&sheet.media?.mediaText&&!matchMedia(sheet.media.mediaText).matches)continue;
+  const selected=[],entries=[];let css='';backgroundRules=[];dependencyMedia=new Set();for(const sheet of [...document.styleSheets,...(document.adoptedStyleSheets||[])]){if(ignoredSource(sheet))continue;window.MimaStoryDisplay?.trackCanvasSheet?.(sheet);if(sheet.media?.mediaText)dependencyMedia.add(sheet.media.mediaText);if(sheet.disabled)continue;
    entry=sheetCache.get(sheet);
    if(!entry||invalidSheets.has(sheet)){traceEvent(entry?'catalog-invalidated':'catalog-new',sheet.ownerNode);stats.catalogBuilds++;entry={root:new Set(),body:new Set(),shell:new Set(),attributes:new Set(),variables:new Set(),media:new Set(),mediaBindings:[],backgrounds:[],broad:false,currentColor:false,text:'',selectors:[],keyframes:[],properties:[],cascade:[]};try{entry.text=walk(sheet.cssRules);}catch(error){if(error.name!=='SecurityError')throw error;entry.opaque=true;}if(entry.opaque){entry.opaqueRevision=++stats.opaqueSheetInvalidations;traceEvent('opaque-author',sheet.ownerNode);}sheetCache.set(sheet,entry);invalidSheets.delete(sheet);}
    if(themeIds.has(sheet.ownerNode?.id))for(const row of entry.backgrounds)backgroundRules.push({...row,media:sheet.media});
+   if(sheet.media?.mediaText)dependencyMedia.add(sheet.media.mediaText);
    entries.push(entry);for(const query of entry.media)dependencyMedia.add(query);
    selected.push(...entry.selectors.map(row=>({...row,media:sheet.media})));for(const name of entry.root)dependencies.root.add(name);for(const name of entry.body)dependencies.body.add(name);for(const name of entry.shell)dependencies.shell.add(name);for(const name of entry.attributes)attributeDependencies.add(name);for(const name of entry.variables)variableDependencies.add(name);broadClassDependency ||= entry.broad;colorDependency ||= entry.currentColor;
    const paint=entry.mediaBindings.length?entry.text.replace(new RegExp(mediaMarker+'(\\d+)__','g'),(_,index)=>derived(entry.mediaBindings[Number(index)].media)):entry.text;
@@ -223,7 +307,7 @@
   const inline=[root,body,shell].filter(Boolean).flatMap(el=>[...el.style].map(name=>[name,el.style.getPropertyValue(name)]));
   const values=[...catalogSelectors.flatMap(row=>row.values),...inline.filter(([name])=>name==='color'||name.startsWith('--'))];
   function add(value){for(const name of refs(value))variableDependencies.add(name);if(/\bcurrentColor\b/i.test(value))colorDependency=true;}
-  for(const [name,value]of inline)if(/^background(?:-|$)|^--mima-keyboard-root-/.test(name))add(value);
+  for(const [name,value]of inline)if(paintDependency(name)&&!ownPaintVariable(name))add(value);
   for(const el of [root,body,shell].filter(Boolean)){add(el.style.getPropertyValue('background'));add(inlinePaint(el));}
   for(const row of catalogSelectors)for(const [name,value]of row.values)if(name.startsWith('--mima-keyboard-root-'))add(value);
   let previous;do{previous=variableDependencies.size+Number(colorDependency);for(const [name,value]of values)if(variableDependencies.has(name)||colorDependency&&name==='color')add(value);}while(previous!==variableDependencies.size+Number(colorDependency));
@@ -231,31 +315,41 @@
   // An injected body child cannot preserve structural selector truth. In
   // that narrow case let the native document keep painting, as for native
   // composited decorations; neither a probe nor a backing changes its tree.
-  nativeStructure=paintSelectors.some(row=>/:(?:first|last|only|nth|nth-last)-(?:child|of-type)\b|:empty\b|:has\([^)]*[+~]/i.test(row.selector));
+  nativeStructure=structuralPaint();
   lastMatches=matchesKey();
   updateProbes();
  }
  // Native selector invalidation, including descendant changes, drives tiny
  // layout probes. No observer or scan of the story subtree is installed.
+ function structuralPaint(){return paintSelectors.some(row=>/:(?:first|last|only|nth|nth-last)-(?:child|of-type)\b|:empty\b|:has\([^)]*[+~]/i.test(row.selector)&&subjects.some(node=>{try{return node.matches(row.selector)||possibleSubject(row.selector,node);}catch(_){return false;}}));}
+ function possibleSubject(selector,node){const relaxed=potentialSubject(selector);return relaxed&&node.matches(relaxed);}
+ // Preserve actual subject compounds when removing state/structure pseudo
+ // classes; do not turn a descendant :is(.unrelated) into a universal owner.
+ function potentialSubject(selector){return selector.replace(/:(?:first|last|only|nth|nth-last)-(?:child|of-type)(?:\([^)]*\))?|:empty\b|:has\([^)]*\)|:hover\b|:focus(?:-within|-visible)?\b|:active\b/g,'');}
  function updateProbes(){
-  const selectors=nativeStructure?[]:[...new Set(paintSelectors.map(row=>row.selector).filter(selector=>/:has\(/i.test(selector)))];
+  const selectors=nativeStructure?[]:[...new Set(paintSelectors.map(row=>row.selector).filter(selector=>/:(?:has\(|hover\b|focus(?:-within|-visible)?\b|active\b|target\b)/i.test(selector)))];
   if(selectors.length===probeSelectors.length&&selectors.every((v,i)=>v===probeSelectors[i]))return;
   probeSelectors=selectors;probeObserver.disconnect();probeHost?.remove();probeHost=null;probeCss='';
   if(!selectors.length)return;
   probeHost=document.createElement('mima-canvas-dependency-probes');probeHost.setAttribute('aria-hidden','true');
   probeHost.style.cssText='all:initial!important;display:block!important;position:fixed!important;inset:0 auto auto 0!important;width:0!important;height:0!important;contain:strict!important;overflow:hidden!important;visibility:hidden!important;pointer-events:none!important';
-  // Keep observation inside the existing canvas backing. Shadow children
-  // cannot become additional matches of the author's document selectors.
+  // Reuse the existing density measurement host, already a hidden body
+  // sibling after the shell. A general sibling selector can mirror a shell
+  // :has() directly (nesting :has inside another :has is invalid CSS).
+  // Do not insert a new body/shell child or observe the story subtree.
+  const measurementHost=window.MimaUiDensity?.paintProbeHost?.();
   const shadow=probeHost.attachShadow({mode:'closed'});
   selectors.forEach((selector,i)=>{
    const probe=document.createElement('mima-canvas-dependency-probe');probe.dataset.mimaCanvasProbe=String(i);
-   probe.style.cssText='all:initial!important;display:block!important;position:absolute!important;box-sizing:content-box!important;width:var(--mima-canvas-probe-w-'+i+',1px)!important;height:var(--mima-canvas-probe-h-'+i+',1px)!important';
+   probe.style.cssText='all:initial!important;display:block!important;position:absolute!important;box-sizing:content-box!important;width:calc(var(--mima-canvas-probe-w-'+i+',1px) + var(--mima-canvas-probe-s-'+i+',0px))!important;height:var(--mima-canvas-probe-h-'+i+',1px)!important';
    shadow.append(probe);
-   const tail='>:where(#mima-keyboard-theme-underlay)>:where(mima-canvas-dependency-probes)';
+   const host=measurementHost?':where([data-mima-density-probe])':':where(#mima-keyboard-theme-underlay)';
+   const tail='>'+host+'>:where(mima-canvas-dependency-probes)';
    probeCss+=':is('+selector+')'+tail+'{--mima-canvas-probe-w-'+i+':2px!important}'+':is('+selector+')>body'+tail+'{--mima-canvas-probe-h-'+i+':2px!important}';
+   if(measurementHost)probeCss+=':is('+selector+')~'+host+'>:where(mima-canvas-dependency-probes){--mima-canvas-probe-s-'+i+':2px!important}';
    probeObserver.observe(probe);
   });
-  ensureBacking().append(probeHost);
+  (measurementHost||ensureBacking()).append(probeHost);
  }
  let installedPaintTemplate='';
  function updatePaintMedia(){
@@ -326,8 +420,8 @@
  // Only an authored appearance change releases the cached root declaration.
  function rootAppearanceValues(css){
   const classes=node=>[...node.classList].filter(name=>!ignoredClass.test(name)).sort().join(' ');
-  const attributes=[...attributeDependencies].filter(name=>!/^data-mima-(?:canvas|root-canvas|body-fallback)/.test(name)&&!['class','style'].includes(name));
-  const variables=[...variableDependencies].filter(name=>!/^--mima-(?:viewport-|kb-canvas-|root-canvas-)/.test(name));
+  const attributes=[...attributeDependencies].filter(name=>!ownedOutputAttribute(name)&&!['class','style'].includes(name));
+  const variables=[...variableDependencies].filter(name=>!ownPaintVariable(name)&&!/^--mima-viewport-/.test(name));
   return [paintSourceRevision,mediaQueries.size,...[...mediaQueries.values()].map(({q})=>q.matches),attributes.length,...[root,body,shell].filter(Boolean).flatMap(node=>[classes(node),inlinePaint(node),...attributes.map(name=>node.getAttribute(name))]),
    ...['data-mima-theme','data-mima-selected-theme','data-mima-effective-mode'].map(name=>root.getAttribute(name)),css.fontSize,
    ...variables.map(name=>css.getPropertyValue(name)),...['contract',...fields].map(name=>css.getPropertyValue('--mima-keyboard-root-'+name)),matchesKey()];
@@ -342,14 +436,14 @@
  const contractPaint=()=>Object.fromEntries(fields.map(name=>[name,'var(--mima-keyboard-root-'+name+','+({image:'none',color:'var(--bg-deep)',size:'cover',position:'center',repeat:'no-repeat',attachment:'scroll',origin:'padding-box',clip:'border-box','blend-mode':'normal'}[name])+')']));
  const backgroundValues=css=>Object.fromEntries(fields.map(name=>[name,css.getPropertyValue('background-'+name)]));
  const backgroundStyle=(values,rest={})=>({...rest,backgroundImage:values.image,backgroundColor:values.color,getPropertyValue:name=>values[name.slice(11)]});
- function commitRootCanvas(html,bs,source,shellPaint,contract,sameAppearance){
+ function commitRootCanvas(html,bs,source,shellPaint,contract,sameAppearance,nativeShell=false){
   if(contract)paintRoot('contract',contractPaint());
-  // An explicitly transparent root does not obscure the selected opaque
-  // shell wallpaper. Preserve actual root images and opaque authored colors.
-  else if(html.backgroundImage!=='none'||source==='root'&&(!shellPaint||!transparent(html.backgroundColor)))paintRoot('root');
+  // Actual root images remain authoritative. A plain root tint must not
+  // override the selected opaque shell wallpaper (including explicit colors).
+  else if(nativeShell||html.backgroundImage!=='none'||source==='root'&&!shellPaint)paintRoot('root');
   else if(shellPaint)paintRoot('shell',Object.fromEntries(fields.map(name=>[name,root.style.getPropertyValue('--mima-kb-canvas-'+name)])));
   else if(source==='body-root')paintRoot('body',Object.fromEntries(fields.map(name=>[name,name==='color'&&transparent(bs.backgroundColor)?html.backgroundColor:bs.getPropertyValue('background-'+name)])));
-  else if(!(sameAppearance&&['body','shell'].includes(rootPaintOwner))){
+  else if(!(sameAppearance&&rootPaintOwner==='body')){
    const color=colorAlpha(bs.backgroundColor)===1?bs.backgroundColor:transparent(html.backgroundColor)?'var(--bg-deep)':html.backgroundColor;
    paintRoot('fallback',{...authoredRootPaint,color});
   }
@@ -376,7 +470,7 @@
    geometryOf.set(proxy,position);proxy.style.setProperty('position','absolute','important');
    proxy.dataset.mimaCanvasKind=eligible;proxy.dataset.mimaCanvasZ=z;root.setAttribute('data-mima-canvas-'+side,'');
   }
-  if(!proxies.size&&!grouped&&!probeHost){backing?.remove();backing=null;surface=null;root.removeAttribute('data-mima-canvas-overlay');}else root.setAttribute('data-mima-canvas-overlay','');
+  if(!proxies.size&&!grouped&&probeHost?.parentElement!==backing){backing?.remove();backing=null;surface=null;root.removeAttribute('data-mima-canvas-overlay');}else root.setAttribute('data-mima-canvas-overlay','');
   return native;
  }
  const reconciledPaint=new WeakMap();
@@ -414,11 +508,11 @@
  function changedClasses(oldValue,node){const old=new Set(String(oldValue||'').split(/\s+/)),now=new Set(node.classList);return [...new Set([...old,...now])].filter(name=>name&&old.has(name)!==now.has(name)&&(!ignoredClass.test(name)||broadClassDependency||dependencies[dependencyTarget(node)].has(name)));}
  function styleChanged(record){const before=document.createElement('span').style;before.cssText=record.oldValue||'';const now=record.target.style;
   if(before.getPropertyValue('background')!==now.getPropertyValue('background')||before.getPropertyPriority('background')!==now.getPropertyPriority('background')||backgroundText(record.oldValue)!==inlinePaint(record.target))return true;
-  return [...new Set([...before,...now])].some(name=>!/^--mima-root-(?:paint|canvas)-/.test(name)&&(/^background(?:-|$)|^--mima-keyboard-root-/.test(name)||record.target===body&&/^(?:opacity|isolation|filter|backdrop-filter|transform|perspective|contain|position|z-index|zoom)$/.test(name)||variableDependencies.has(name)||colorDependency&&name==='color')&&(before.getPropertyValue(name)!==now.getPropertyValue(name)||before.getPropertyPriority(name)!==now.getPropertyPriority(name)));}
+  return [...new Set([...before,...now])].some(name=>!ownPaintVariable(name)&&!/^--mima-viewport-/.test(name)&&(paintDependency(name)||variableDependencies.has(name)||colorDependency&&name==='color')&&(before.getPropertyValue(name)!==now.getPropertyValue(name)||before.getPropertyPriority(name)!==now.getPropertyPriority(name)));}
  function matchesKey(){return paintSelectors.map(row=>{try{return (root.matches(row.selector)?'r':'')+(body.matches(row.selector)?'b':'')+(shell?.matches(row.selector)?'s':'');}catch(_){return '';}}).join('|');}
  function relevant(record){
   if(record.type==='attributes'){
-   if(record.target===root&&record.attributeName==='data-mima-root-paint-frame')return false;
+   if(record.target===root&&(record.attributeName==='data-mima-root-paint-frame'||ownedOutputAttribute(record.attributeName)))return false;
    if(record.target===root||record.target===body||record.target===shell){if(record.attributeName==='class'){const names=changedClasses(record.oldValue,record.target);return names.length&&(broadClassDependency||names.some(name=>dependencies[dependencyTarget(record.target)].has(name)))&&matchesKey()!==lastMatches;}if(record.attributeName==='style')return styleChanged(record);return record.oldValue!==record.target.getAttribute(record.attributeName);}
    return styleNode(record.target)||record.target.localName==='link'&&record.attributeName==='rel'&&/\bstylesheet\b/i.test(record.oldValue||'')&&!ignoredSheet(record.target);
   }
@@ -449,8 +543,35 @@
  }
  const observer=new MutationObserver(records=>{consume(records);if(dirty||stylesDirty)schedule();});
  observer.observe(document.head,{subtree:true,childList:true,characterData:true,attributes:true,attributeOldValue:true,attributeFilter:['media','disabled','href','rel']});
- function observeAppearance(){observer.observe(root,{attributes:true,attributeOldValue:true,attributeFilter:[...new Set(['data-mima-theme','data-mima-selected-theme','data-mima-effective-mode','class','style',...attributeDependencies])]});for(const el of [body,shell].filter(Boolean))observer.observe(el,{attributes:true,attributeOldValue:true,attributeFilter:[...new Set(['class','style',...attributeDependencies])]});}
+ function observeAppearance(){observer.observe(root,{attributes:true,attributeOldValue:true,attributeFilter:[...new Set(['data-mima-theme','data-mima-selected-theme','data-mima-effective-mode','class','style',...attributeDependencies].filter(name=>!ownedOutputAttribute(name)))]});for(const el of [body,shell].filter(Boolean))observer.observe(el,{attributes:true,attributeOldValue:true,attributeFilter:[...new Set(['class','style',...attributeDependencies].filter(name=>!ownedOutputAttribute(name)))]});}
  observeAppearance();
+ // CSS motion can change computed values without a new declaration or class
+ // mutation. Only listen on the paint subjects, never on the story subtree.
+ for(const subject of subjects)for(const type of ['animationstart','animationend','animationcancel','transitionrun','transitionend','transitioncancel'])subject.addEventListener(type,event=>{
+  if(event.target!==subject||event.pseudoElement||event.propertyName&&!animationProperty(event.propertyName))return;
+  dirty=true;schedule();
+ });
+ // WAAPI calls on these three subjects do not emit CSS animationstart.
+ // Their own animation handles notify the same bounded transaction; no
+ // polling or animation hooks on chat messages, proxies or other elements.
+ const observedTracks=new WeakSet();
+ function trackMotion(animation){
+  if(!animation||observedTracks.has(animation))return animation;
+  observedTracks.add(animation);
+  const changed=()=>{dirty=true;schedule();};
+  for(const event of ['finish','cancel','remove'])animation.addEventListener?.(event,changed);
+  for(const name of ['play','reverse','cancel','finish','pause','updatePlaybackRate']){
+   const native=animation[name];if(typeof native!=='function')continue;
+   Object.defineProperty(animation,name,{configurable:true,writable:true,value:function(...args){const result=native.apply(this,args);if(this===animation)changed();return result;}});
+  }
+  const effect=animation.effect;
+  if(effect?.setKeyframes){const native=effect.setKeyframes;Object.defineProperty(effect,'setKeyframes',{configurable:true,writable:true,value:function(...args){const result=native.apply(this,args);if(this===effect)changed();return result;}});}
+  return animation;
+ }
+ for(const subject of subjects)if(typeof subject.animate==='function'){
+  const animate=subject.animate;
+  Object.defineProperty(subject,'animate',{configurable:true,writable:true,value:function(...args){const animation=animate.apply(this,args);if(this===subject){trackMotion(animation);dirty=true;schedule();}return animation;}});
+ }
  function boxSize(css,node){const number=name=>parseFloat(css[name])||0;let width=parseFloat(css.width),height=parseFloat(css.height);if(css.boxSizing!=='border-box'){width+=number('paddingLeft')+number('paddingRight')+number('borderLeftWidth')+number('borderRightWidth');height+=number('paddingTop')+number('paddingBottom')+number('borderTopWidth')+number('borderBottomWidth');}return {width:Number.isFinite(width)?width:node.offsetWidth,height:Number.isFinite(height)?height:node.offsetHeight};}
  function zoomOf(node){if(Number(node.currentCSSZoom)>0)return Number(node.currentCSSZoom);let zoom=1;for(let p=node;p;p=p.parentElement)zoom*=parseFloat(getComputedStyle(p).zoom)||1;return zoom;}
  function frameFor(rect,size,linear){const corners=[[0,0],[size.width,0],[size.width,size.height],[0,size.height]].map(([x,y])=>new DOMPoint(x,y).matrixTransform(linear)),left=Math.min(...corners.map(p=>p.x)),top=Math.min(...corners.map(p=>p.y));return new DOMMatrix([linear.a,linear.b,linear.c,linear.d,rect.left-left,rect.top-top]);}
@@ -499,7 +620,10 @@
   }
  }
  function scheduleGeometry(){if(!geometryFrame)geometryFrame=requestAnimationFrame(updateGeometry);}
- const sizeObserver=new ResizeObserver(scheduleGeometry);sizeObserver.observe(body);if(shell)sizeObserver.observe(shell);window.addEventListener('resize',()=>{if([surface,...proxies.values()].some(node=>reconciledPaint.get(node)?.size)){dirty=true;schedule();}scheduleGeometry();},{passive:true});window.addEventListener('scroll',scheduleGeometry,{passive:true});
+ const sizeObserver=new ResizeObserver(entries=>{
+  window.MimaPerfDiagnostics?.trace('observer.canvasResize',0,entries.length);
+  checkShellFrame();scheduleGeometry();
+ });sizeObserver.observe(root);sizeObserver.observe(body);if(shell)sizeObserver.observe(shell);window.addEventListener('resize',()=>{checkShellFrame();if([surface,...proxies.values()].some(node=>reconciledPaint.get(node)?.size)){dirty=true;schedule();}scheduleGeometry();},{passive:true});window.addEventListener('scroll',scheduleGeometry,{passive:true});
  // Layout/orientation changes can move a backing without reselecting CSS.
  // visualViewport changes only crop the independent app host and are ignored.
  // Some global themes put the actual wallpaper on the story shell; the
@@ -516,7 +640,7 @@
  function selectShellWallpaper(html,bs,css){
   // Artwork ownership is independent of the body's decoration/compositing path.
   // An explicit root/body image or root contract still owns its original paint.
-  return !!(shellViewportActive&&!html.contract&&css&&colorAlpha(css.backgroundColor)===1&&/url\(|image-set\(/i.test(css.backgroundImage)&&css.display!=='none'&&authoredBackground(shell)&&!/url\(|image-set\(/i.test(html.backgroundImage+bs.backgroundImage));
+  return !!(shellViewportActive&&!html.contract&&css&&/url\(|image-set\(/i.test(css.backgroundImage)&&css.display!=='none'&&authoredBackground(shell)&&!/url\(|image-set\(/i.test(html.backgroundImage+bs.backgroundImage));
  }
  // A simple native base colour can be sampled without revoking a leased
  // wallpaper. Only prove the narrow exact subset; all other CSS remains native.
@@ -529,7 +653,7 @@
  function shellValues(css){return Object.fromEntries(fields.map(name=>{let v=css.getPropertyValue('background-'+name);if(name==='size'||name==='position')v=v.replace(/(-?(?:\d*\.)?\d+)px\b/g,(_,n)=>(Number(n)*css.zoom)+'px');return [name,v];}));}
  function writeShellValues(values){for(const name of fields){const property='--mima-kb-canvas-'+name;if(root.style.getPropertyValue(property)!==values[name])root.style.setProperty(property,values[name]);}}
  function rememberShellPaint(sample){
-  if(!sample.shellPaint||rootPaintOwner!=='shell'||sample.contract||Object.entries(plainRootDefaults).some(([k,v])=>sample.html.getPropertyValue('background-'+k)!==v)||sample.ownerAnimations.some(a=>a.effect?.getKeyframes().some(f=>Object.keys(f).some(k=>/^background/.test(k)))))return;
+  if(!sample.ownership.projection||!sample.shellPaint||rootPaintOwner!=='shell'||sample.contract||Object.entries(plainRootDefaults).some(([k,v])=>sample.html.getPropertyValue('background-'+k)!==v)||sample.ownerAnimations.some(a=>a.effect?.getKeyframes().some(f=>Object.keys(f).some(k=>/^background/.test(k)))))return;
   const key=shellPaintKey(),values=shellValues(sample.shellStyle);
   shellPaintSnapshots.delete(key);shellPaintSnapshots.set(key,{values,base:Object.fromEntries(fields.map(n=>[n,sample.html.getPropertyValue('background-'+n)]))});if(shellPaintSnapshots.size>8)shellPaintSnapshots.delete(shellPaintSnapshots.keys().next().value);
  }
@@ -671,16 +795,19 @@
    // data-URL wallpapers (including aliases pointing at the same image).
    const values=rootAppearanceValues(rootCss),sameAppearance=sameValues(rootAppearance,values);
    const appearance=sameAppearance?rootAppearance:values;
-   if(sampled)authoredRootPaint=sampled;else if(!sameAppearance||!authoredRootPaint||hit)authoredRootPaint=backgroundValues(rootCss);
+   authoredRootPaint=sampled||backgroundValues(rootCss);
    const html=backgroundStyle(authoredRootPaint,{contract}),bodyCss=styleOf(body),shellCss=shell&&styleOf(shell);
    const contextKeys=['isolation','opacity','transform','perspective','filter','position','zIndex','contain','zoom'];
    const sides=['Top','Right','Bottom','Left'],boxKeys=sides.flatMap(side=>['padding'+side,'border'+side+'Width']);
    const bs=backgroundStyle(backgroundValues(bodyCss),Object.fromEntries([...contextKeys,...boxKeys].map(name=>[name,bodyCss[name]])));
    const shellStyle=shellCss&&backgroundStyle(backgroundValues(shellCss),{display:shellCss.display,zoom:zoomOf(shell)});
-   const shellPaint=selectShellWallpaper(html,bs,shellStyle);
+   const animations=retainedBodyAnimations||body.getAnimations(),shellAnimations=retainedShellAnimations||shell?.getAnimations()||[];
+   const ownership=shellPaintContract(html,bs,rootCss,bodyCss,shellCss,shellStyle,[root.getAnimations(),animations,shellAnimations]);
+   const shellPaint=ownership.projection,shellCropEligible=ownership.crop;
+   lastShellFrame=ownership.candidate?ownership.fits:null;
    if(predicted){const actual=shellPaint&&shellValues(shellStyle);if(!actual||fields.some(n=>actual[n]!==predicted[n]))undoPrediction();}
    const rootColor=sampled?sampled.color:rootCss.backgroundColor;
-   const paintOwner=shellPaint?shell:body,animations=retainedBodyAnimations||body.getAnimations(),ownerAnimations=paintOwner===body?animations:retainedShellAnimations||paintOwner.getAnimations();
+   const ownerAnimations=shellPaint?shellAnimations:animations;
    const rect=body.getBoundingClientRect(),z=zoomOf(body),width=root.clientWidth,height=root.clientHeight;
    const bodyContext=bs.isolation==='isolate'||Number(bs.opacity)<1||bs.transform!=='none'||bs.filter!=='none'||bs.position!=='static'&&bs.zIndex!=='auto'||/layout|paint|strict|content/.test(bs.contain);
    let nativePaint=false;
@@ -698,7 +825,7 @@
    const animatedBody=animations.some(a=>a.effect?.target===body&&a.effect.getKeyframes().some(f=>Object.keys(f).some(k=>/^background/.test(k))));
    const contractBacking=contract&&colorAlpha(rootColor)===1&&Number(bs.opacity)===1&&bs.filter==='none'&&bs.transform==='none'&&Math.abs(z-1)<.001;
    const source=contract?'contract':authoredBackground(root)&&(!authoredBackground(body)||bs.backgroundImage==='none'&&transparent(bs.backgroundColor))?'root':'body';
-   const paint=[appearance,nativeStructure,shellViewportActive,shellPaint,contractBacking,fullBody,plainBox,animatedBody,source,
+   const paint=[appearance,nativeStructure,shellViewportActive,ownership.candidate,ownership.native,shellPaint,shellCropEligible,contractBacking,fullBody,plainBox,animatedBody,source,
     ...[html,bs,shellStyle].flatMap(css=>fields.map(name=>css?.getPropertyValue('background-'+name))),
     ...contextKeys.map(name=>bs[name]),...pseudos.flatMap(row=>row.signature)];
    const samePaint=sameValues(lastPaint,paint);
@@ -715,7 +842,7 @@
     ...[...contextKeys,...boxKeys].map(name=>bs[name]),...['translate','scale','rotate','willChange','boxSizing'].map(name=>bodyCss[name]),
     ...pseudos.map(row=>row.position),contract,shellPaint,backing?.getBoundingClientRect().toJSON()]);
    for(const read of reads)read();
-   return {appearance,sameAppearance,paint,samePaint,rootColor,html,bs,shellStyle,shellPaint,retained:!!sampled,animations,ownerAnimations,nativePaint,source,bodyContext,pseudos,fullBody,plainBox,animatedBody,contract,contractBacking,derived,geometry};
+   return {appearance,sameAppearance,paint,samePaint,rootColor,html,bs,shellStyle,ownership,shellPaint,shellCropEligible,retained:!!sampled,animations,ownerAnimations,nativePaint,source,bodyContext,pseudos,fullBody,plainBox,animatedBody,contract,contractBacking,derived,geometry};
   }catch(error){undoPrediction();throw error;}finally{body.removeAttribute('data-mima-body-paint-sample');root.removeAttribute('data-mima-canvas-sample');root.removeAttribute('data-mima-root-paint-retained');}
  }
  function finishControls(fits){
@@ -734,6 +861,7 @@
   if(catalogDirty||dirty)observeAppearance();
   if(!dirty){finishControls(fits);for(const read of reads)read();return;}
   dirty=false;
+  const structure=structuralPaint();if(structure!==nativeStructure){nativeStructure=structure;updateProbes();updateInline();}
   if(nativeStructure){
    // Structural selectors must see the real body children during sampling.
    for(const row of backgroundAnimations)row.animation.cancel();backgroundAnimations=[];
@@ -741,17 +869,28 @@
    root.removeAttribute('data-mima-canvas-overlay');
   }
   const sample=traceTime('sampleAppearance',()=>sampleAppearance(reads,fits));
-  const {appearance,sameAppearance,paint,samePaint,html,bs,shellStyle,shellPaint,animations,ownerAnimations,nativePaint,bodyContext,pseudos,fullBody,plainBox,animatedBody,contract,contractBacking,derived,geometry}=sample;
+  const {appearance,sameAppearance,paint,samePaint,html,bs,shellStyle,ownership,shellPaint,shellCropEligible,animations,ownerAnimations,nativePaint,bodyContext,pseudos,fullBody,plainBox,animatedBody,contract,contractBacking,derived,geometry}=sample;
   rootAppearance=appearance;lastMatches=matchesKey();
-  if(samePaint){rememberShellPaint(sample);if(geometry!==appliedGeometry)scheduleGeometry();return;}
-  lastPaint=paint;stats.syncs++;
+  if(samePaint){window.MimaPerfDiagnostics?.trace('canvas.unchangedPaint');rememberShellPaint(sample);if(geometry!==appliedGeometry)scheduleGeometry();return;}
+  lastPaint=paint;stats.syncs++;window.MimaPerfDiagnostics?.trace('canvas.commitChangedPaint');
   root.toggleAttribute('data-mima-shell-wallpaper',shellPaint);
+  root.removeAttribute('data-mima-shell-crop-paint');
   if(shellPaint)copyShellPaint(shellStyle);
   if(nativeStructure){
    if(!shellPaint)for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
-   commitRootCanvas(html,bs,'body-native',shellPaint,contract,sameAppearance);
+   commitRootCanvas(html,bs,'body-native',shellPaint,contract,sameAppearance,ownership.native);
    for(const name of ['data-mima-body-fallback','data-mima-canvas-before','data-mima-canvas-after'])root.removeAttribute(name);
    root.setAttribute('data-mima-canvas-source',contract?'contract':'body-native');
+   root.setAttribute('data-mima-canvas-ready','');committedThemeColor(sample);scheduleGeometry();return;
+  }
+  if(ownership.native){
+   // Revoke the projection and the suppression lease together. Restore the
+   // exact author cascade, including root/body gradients and pseudo-elements.
+   commitRootCanvas(html,bs,'body-native',false,contract,sameAppearance,true);
+   for(const row of backgroundAnimations)row.animation.cancel();backgroundAnimations=[];
+   grouped=false;surface?.remove();surface=null;syncPseudos(pseudos.map(row=>({...row,eligible:null})),animations);
+   for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
+   root.removeAttribute('data-mima-body-fallback');root.setAttribute('data-mima-canvas-source','body-native');
    root.setAttribute('data-mima-canvas-ready','');committedThemeColor(sample);scheduleGeometry();return;
   }
   let {source}=sample;
@@ -785,10 +924,14 @@
    surface.toggleAttribute('data-mima-canvas-contract',contract);
    surface.toggleAttribute('data-mima-canvas-shell',shellPaint);
    if(source==='body')source+='-layered';root.setAttribute('data-mima-canvas-overlay','');
-  }else{surface?.remove();surface=null;if(backing)backing.style.zIndex=backingZ;if(!proxies.size&&!probeHost){backing?.remove();backing=null;root.removeAttribute('data-mima-canvas-overlay');}}
+  }else{surface?.remove();surface=null;if(backing)backing.style.zIndex=backingZ;if(!proxies.size&&probeHost?.parentElement!==backing){backing?.remove();backing=null;root.removeAttribute('data-mima-canvas-overlay');}}
   if(!shellPaint&&!['body-root','shell-root'].includes(source))for(const name of fields)root.style.removeProperty('--mima-kb-canvas-'+name);
   root.setAttribute('data-mima-canvas-source',source);
   root.setAttribute('data-mima-canvas-ready','');
+  // Only hand off an opaque, static, mobile shell whose full-size wallpaper
+  // has already been committed to the root and backing. Leave complex native
+  // compositing and animated wallpaper untouched; sampling always sees author CSS.
+  root.toggleAttribute('data-mima-shell-crop-paint',rootPaintOwner==='shell'&&source==='shell-root'&&!!surface&&shellCropEligible);
   syncBackgroundAnimations(ownerAnimations);
   reconcilePaint(native,surface&&!contract&&!shellPaint?bs:null,derived);
   committedThemeColor(sample);rememberShellPaint(sample);
@@ -824,7 +967,12 @@
  function settleCssPaint(signal){
   if(signal?.aborted)return Promise.reject(new DOMException('CSS paint superseded','AbortError'));
   return new Promise((resolve,reject)=>{
-   const receipt={finish(error){
+   const perf=window.MimaPerfDiagnostics,started=perf?.isTracing()?performance.now():null;
+   const receipt={didCommit(){
+    if(started===null)return;
+    this.committedAt=performance.now();perf.trace('canvas.cssWaitToCommit',this.committedAt-started);
+   },finish(error){
+    if(this.committedAt!==undefined)perf.trace('canvas.cssWaitToPresent',performance.now()-this.committedAt);
     cssPaintWaiters.delete(receipt);cssPresentedWaiters.delete(receipt);
     signal?.removeEventListener('abort',abort);
     error?reject(error):resolve();
@@ -867,7 +1015,7 @@
    // measurement. Finish controls before the temporary wallpaper sample.
    const fits=work.map(({fit})=>fit?.()).filter(Boolean);
    commit(work.flatMap(({read})=>read?[read]:[]),fits);consume(observer.takeRecords());
-   for(const waiter of cssBatch)if(cssPaintWaiters.delete(waiter))cssPresentedWaiters.add(waiter);
+   for(const waiter of cssBatch)if(cssPaintWaiters.delete(waiter)){waiter.didCommit();cssPresentedWaiters.add(waiter);}
    finishCssPaintWaiters();
    if(receipt)finishPaintReceipt(receipt);
   }
@@ -885,7 +1033,11 @@
   }
  }
  const needsPaint=()=>dirty||stylesDirty||presentation.size>0||window.MimaUiIcons?.hasAppearanceWork?.()||window.MimaUiDensity?.hasRootTextWork?.()||window.MimaSettingsMotion?.pending?.();
- function schedule(){if(!frame&&!syncing)frame=requestAnimationFrame(sync);}
+ function schedule(){
+  if(frame||syncing){window.MimaPerfDiagnostics?.trace('canvas.invalidationCoalesced');return;}
+  window.MimaPerfDiagnostics?.trace('raf.canvas');
+  frame=requestAnimationFrame(sync);
+ }
  function queuePresentation(key,write,read,fit){if(key==='density')presentation.delete('density-core');presentation.set(key,{write,read,fit});schedule();}
  // An immediate density application can arrive while a committed colour
  // choice is waiting for its paint. Join that very presentation instead of
@@ -916,8 +1068,19 @@
   traceEvent('author-cssom',sheet.ownerNode);
   plainSheetCache.delete(sheet);invalidSheets.add(sheet);stylesDirty=true;schedule();
  }
+ function authorCssomChanged(owner,name){
+  if(!owner)return;
+  let sheet=owner.parentStyleSheet||owner;
+  while(sheet.ownerRule?.parentStyleSheet)sheet=sheet.ownerRule.parentStyleSheet;
+  if(ignoredSource(sheet)||invalidSheets.has(sheet)||!sheet.ownerNode?.isConnected&&!(document.adoptedStyleSheets||[]).includes(sheet))return;
+  if(name!==null){
+   if(!paintDependency(name)&&name!=='color'&&!name.startsWith('--'))return;
+   if(!subjectRules.has(owner)&&owner.parentRule?.type!==7)return;
+  }
+  authorSheetChanged(sheet);
+ }
  function authorMediaChanged(sheet){if(sheet&&ignoredSource(sheet)){stats.ignoredBrowserSheets++;traceEvent('ignored-media',sheet.ownerNode);return;}mediaDirty=true;if(sheet){plainSheetCache.delete(sheet);invalidSheets.add(sheet);stylesDirty=true;}else dirty=true;schedule();}
- window.MimaThemeCanvas={diagnosticTraceStart:traceStart,diagnosticTraceSnapshot:traceSnapshot,diagnosticTraceEnd:traceEnd,sync,requestSync:schedule,queuePresentation,joinPendingColorDensity,settle,settleIfDirty,settleCssPaint,serializeRule,authorSheetChanged,authorMediaChanged,invalidate(){for(const sheet of [...document.styleSheets,...(document.adoptedStyleSheets||[])])if(!ignoredSource(sheet))invalidSheets.add(sheet);stylesDirty=true;dirty=true;sync();},getStats:()=>({...stats,paintSourceRevision,liveMediaBindings:mediaTargets.filter(Boolean).length,rootOwner:rootPaintOwner,source:root.getAttribute('data-mima-canvas-source'),backings:backing?.isConnected?1:0,overlays:proxies.size}),getPaintState:()=>({owner:rootPaintOwner,background:Object.fromEntries(fields.map(name=>[name,styleOf(root).getPropertyValue('background-'+name)])),bodyColor:styleOf(body).backgroundColor,themeColor:document.querySelector('meta[name="theme-color"]')?.getAttribute('content')||'',rootCommits:stats.rootCommits})};
+ window.MimaThemeCanvas={diagnosticTraceStart:traceStart,diagnosticTraceSnapshot:traceSnapshot,diagnosticTraceEnd:traceEnd,sync,requestSync:schedule,queuePresentation,joinPendingColorDensity,settle,settleIfDirty,settleCssPaint,serializeRule,authorSheetChanged,authorMediaChanged,authorCssomChanged,invalidate(){for(const sheet of [...document.styleSheets,...(document.adoptedStyleSheets||[])])if(!ignoredSource(sheet))invalidSheets.add(sheet);stylesDirty=true;dirty=true;sync();},getStats:()=>({...stats,paintSourceRevision,liveMediaBindings:mediaTargets.filter(Boolean).length,rootOwner:rootPaintOwner,source:root.getAttribute('data-mima-canvas-source'),backings:backing?.isConnected?1:0,overlays:proxies.size}),getPaintState:()=>({owner:rootPaintOwner,background:Object.fromEntries(fields.map(name=>[name,styleOf(root).getPropertyValue('background-'+name)])),bodyColor:styleOf(body).backgroundColor,themeColor:document.querySelector('meta[name="theme-color"]')?.getAttribute('content')||'',rootCommits:stats.rootCommits})};
  window.addEventListener('pageshow',()=>{dirty=true;sync();scheduleGeometry();});
  document.addEventListener('visibilitychange',()=>{if(pendingPaint||cssPaintWaiters.size||cssPresentedWaiters.size||!document.hidden)sync();});
  window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change',()=>{dirty=true;schedule();});

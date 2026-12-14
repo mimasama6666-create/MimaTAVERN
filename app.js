@@ -795,7 +795,7 @@ function showEditorModal(){
  }
  document.documentElement.classList.add('mima-editor-open');
  const modal=qs('editor-modal');modal.dataset.editorType=editorState?.type||'';modal.classList.remove('hidden');
- window.MimaNativePolish?.refresh(qs('editor-body'));
+ window.MimaNativePolish?.layout(qs('editor-body'));
 }
 function closeEditor(){
  const modal=qs('editor-modal');modal.querySelector('.editor-discard-confirm')?.remove();modal.classList.add('hidden');delete modal.dataset.editorType;
@@ -1747,7 +1747,7 @@ function renderSessions(){
     }
     updateSelectionUI();
     if(!visible.length){const empty=document.createElement('p');empty.className='session-empty';empty.textContent=query?'没有匹配的剧情，可清除搜索重试':sessionListMode==='archived'?'还没有归档剧情。进行中列表里可将旧剧情归档。':'还没有进行中的剧情，可新建或到已归档查看。';box.prepend(empty);}
-    window.MimaNativePolish?.refresh(box);
+    window.MimaNativePolish?.content(box);
 }
 async function createSession(){
     if(sessionCreationBusy)return;
@@ -2236,11 +2236,12 @@ function bindSettingsDraft(tab,owner){
  }
  if(!box.dataset.mimaDraftBound){box.dataset.mimaDraftBound='1';box.addEventListener('input',()=>captureSettingsDraft());box.addEventListener('change',()=>captureSettingsDraft());}
 }
-function renderSettings(){captureSettingsDraft();const tab=settingsTab,owner=currentSessionId,pending=renderSettingsContent(),epoch=settingsRenderEpoch;return pending.then(result=>{if(tab===settingsTab&&owner===currentSessionId&&epoch===settingsRenderEpoch&&isSettingsOpen()){MimaSettingsLayout.enhance(tab);bindSettingsDraft(tab,owner);scheduleSettingsChrome();}return result;}).catch(error=>{r19Lifecycle('settings_render_error',{tab:settingsTab,message:String(error?.message||error).slice(0,250)});console.error('设置渲染失败',error);toast('设置显示失败：'+error.message);return false;});}
+function renderSettings(){captureSettingsDraft();const tab=settingsTab,owner=currentSessionId,pending=renderSettingsContent(),epoch=settingsRenderEpoch;return pending.then(result=>{if(tab===settingsTab&&owner===currentSessionId&&epoch===settingsRenderEpoch&&isSettingsOpen()){MimaSettingsLayout.enhance(tab);bindSettingsDraft(tab,owner);scheduleSettingsChrome();window.MimaNativePolish?.layout(qs('settings-content'));window.MimaNativePolish?.layout(qs('settings-modal')?.querySelector('.settings-tabs'));}return result;}).catch(error=>{r19Lifecycle('settings_render_error',{tab:settingsTab,message:String(error?.message||error).slice(0,250)});console.error('设置渲染失败',error);toast('设置显示失败：'+error.message);return false;});}
 
 let settingsChromeFrame=0;
 function scheduleSettingsChrome(){
  if(settingsChromeFrame)return;
+ window.MimaPerfDiagnostics?.trace('raf.settingsChrome');
  settingsChromeFrame=requestAnimationFrame(()=>{
   settingsChromeFrame=0;if(!isSettingsOpen())return;
   const strip=qs('settings-modal')?.querySelector('.settings-tabs');
@@ -2264,13 +2265,12 @@ async function renderSettingsContent(){
     qsa('.settings-tabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab===settingsTab));
     syncAppearancePreviewMode(settingsTab==='appearance');
     const box=qs('settings-content');
-    window.MimaNativePolish?.refresh();
-    if(settingsTab==='png-resources'){Promise.resolve(renderPngResourcesTab(box)).finally(()=>window.MimaNativePolish?.refresh(box));return;}
+    if(settingsTab==='png-resources'){Promise.resolve(renderPngResourcesTab(box)).finally(()=>window.MimaNativePolish?.content(box));return;}
     if(settingsTab==='templates'){
       // Session / background updates may call renderSettings while a template
       // is being edited. Preserve the live draft rather than reloading it.
       if((templateEditorDirty||templateSaveBusy||templateMutationBusy)&&box.querySelector('.mima-template-editor'))return;
-      void renderSettingTemplatesTab(box).finally(()=>window.MimaNativePolish?.refresh(box));return;
+      void renderSettingTemplatesTab(box).finally(()=>window.MimaNativePolish?.content(box));return;
     }
     if(!currentSessionData&&!['appearance','api','data','diagnostics','performance','templates','updates','regex'].includes(settingsTab)){box.innerHTML='<div class="empty-state"><p>选择一种方式开始。</p><div class="toolbar"><button class="primary-btn" onclick="openNewSessionModal()">开始新剧情</button><button class="ghost-btn" onclick="MimaCompatUI.open()">🎴 尝试解析 SillyTavern 角色卡</button></div></div>';return}
     if(settingsTab==='roles')renderRolesTab(box);
@@ -2314,7 +2314,7 @@ function renderPersonaLibraryCards(type){
     const text=v.search.trim().toLocaleLowerCase();
     const filtered=items.filter(x=>(v.remark===null||String(x.remark||'').trim()===v.remark)&&(!text||[x.name,x.remark].some(t=>String(t||'').toLocaleLowerCase().includes(text))));
     const root=qs(type==='user'?'user-card-grid':'char-card-grid');
-    if(root){renderMaskCards(root,filtered,type,items.length>0);window.MimaNativePolish?.refresh(root);}
+    if(root){renderMaskCards(root,filtered,type,items.length>0);window.MimaNativePolish?.content(root);}
 }
 function renderRolesTab(box){
     const chars=masks.filter(m=>m.type!=='user'), users=masks.filter(m=>m.type==='user');
@@ -3050,9 +3050,9 @@ function fillPresets(root){if(!root)return;const mountOwner=currentSessionId;roo
  const locationRanks=new Map(presetLocationOrder.map((position,index)=>[position,index]));
  const ordered=mimaVisibleResources('presets',presets).sort((a,b)=>(locationRanks.get(presetLocation(a))??presetLocationOrder.length)-(locationRanks.get(presetLocation(b))??presetLocationOrder.length)||
   Number(a.priority??50)-Number(b.priority??50)||(mountIndex.get(a.id)??Number.MAX_SAFE_INTEGER)-(mountIndex.get(b.id)??Number.MAX_SAFE_INTEGER));
- if(!ordered.length){root.innerHTML='<div class="row-sub">当前分类没有预设，可以点击上方「新建预设」。</div>';window.MimaNativePolish?.refresh(root);return;}
+ if(!ordered.length){root.innerHTML='<div class="row-sub">当前分类没有预设，可以点击上方「新建预设」。</div>';window.MimaNativePolish?.content(root);return;}
  ordered.forEach(p=>{const r=document.createElement('div');r.className='preset-row';r.innerHTML=`<label class="mima-resource-select"><input type="checkbox" ${mimaCategorySelected.presets.has(p.id)?'checked':''} data-mima-action="select"> 选择</label><input type="checkbox" aria-label="挂载剧情预设" ${active.has(p.id)?'checked':''} data-mima-action="mount"><div class="row-main"><div class="row-title">${escapeHtml(p.name)}</div><div class="row-sub">${escapeHtml(p.category||'未分类')} · ${escapeHtml(presetTypeLabel(p.type||'style'))} · ${escapeHtml(presetLocationLabel(presetLocation(p)))} · 顺序 ${Number.isFinite(Number(p.priority))?Number(p.priority):50}${p.enabled===false?(active.has(p.id)?' · ⚠ 已挂载但未生效（预设停用）':' · 已停用'):''}</div></div><button class="ghost-btn" title="收藏预设" data-mima-action="favorite">${p.favorite?'★':'☆'}</button><button class="ghost-btn" data-mima-action="edit">编辑</button>`;mimaBindResourceActions(r,{select:el=>mimaCategorySelect('presets',p.id,el.checked),mount:el=>togglePreset(p.id,el.checked,mountOwner),favorite:()=>mimaToggleFavorite('presets',p.id),edit:()=>openPresetEditor(p.id)});root.appendChild(r);});
- window.MimaNativePolish?.refresh(root);
+ window.MimaNativePolish?.content(root);
 }
 function togglePreset(id,on,owner=currentSessionId){return settleResourceMount('presets',id,on,owner);}
 let presetEditorOpenSequence=0;
@@ -3097,7 +3097,7 @@ function openPresetEditor(id=null,{repairPlacementOnly=false,repairToken=null,so
   injectionField.disabled=repairPlacementOnly||placementField.value!=='system';
   qs('pre-injection-help').textContent=repairPlacementOnly?'本次只修正剧情放置位置。':injectionField.disabled?
    '此预设使用纯提示词位置。切换为系统指令后可选系统注入点。':presetInjectionHelp[injectionField.value];
-  window.MimaNativePolish?.refresh(injectionField);
+  window.MimaNativePolish?.content(injectionField);
  };
  placementField.addEventListener('change',syncInjection);injectionField.addEventListener('change',syncInjection);syncInjection();
  if(repairPlacementOnly){
@@ -3255,7 +3255,7 @@ function renderRegexTab(box){
     const mountOwner=currentSessionId;
     const active=new Set(currentSessionData?.regexPackIds||[]);
     box.innerHTML=`<section class="settings-section"><h3><img src="./assets/mima-gothic-regex.png" class="mima-gothic-ui-icon" alt="" aria-hidden="true" draggable="false"> Regex（正则）</h3><p class="helper">正则包是独立 DLC：不会替换旧预设/世界书。最推荐使用 <strong>显示渲染</strong> 阶段——模型只输出短标签，咪嘛馆在前端把它展开成完整 HTML，从而减少上下文里的长 div 代码。显示规则会重算旧 Assistant 消息，保留原始 History；Assistant 保存前只处理之后的新回复。保存规则后，还需在此勾选挂载。这里管理原生剧情；外部角色卡剧情请在其“正则工具”中配置。</p><div class="toolbar"><button class="primary-btn" onclick="openRegexPackEditor()">＋ 新建正则包</button><button class="ghost-btn" onclick="chooseRegexImport()">⇧ 导入正则或语义标签整包</button><button class="ghost-btn" onclick="openCustomProtocolEditor()">＋ 创建自定义标签</button><button class="ghost-btn" onclick="importExampleTagFormat()">导入通用标签示例</button><button class="ghost-btn" onclick="MimaAssistantStudio.open('regex')">✦ 打开正则助手</button></div><div id="regex-pack-list"></div></section>`;
-    renderRegexContractControl(box);const root=qs('regex-pack-list');if(!regexPacks.length){root.innerHTML='<div class="row-sub">还没有正则包。可以手工新建，也可以让正则助手从 HTML 输出规范一键生成。</div>';window.MimaNativePolish?.refresh(root);return}
+    renderRegexContractControl(box);const root=qs('regex-pack-list');if(!regexPacks.length){root.innerHTML='<div class="row-sub">还没有正则包。可以手工新建，也可以让正则助手从 HTML 输出规范一键生成。</div>';window.MimaNativePolish?.content(root);return}
     const main=regexPacks.find(p=>p.id===currentSessionData?.promptSettings?.displayContract?.packId&&active.has(p.id)&&p.enabled!==false&&!p.protocolResource?.schema.local),claimed=new Set(Object.values(main?.protocolResource?.schema.definitions||{}).flatMap(d=>[d.tag,...(d.fields||[]),...Object.keys(d.aliases||{}),...(d.replyCountField?[d.replyCountField]:[])])),localNotes=new Map();
     const localMounts=arr(currentSessionData?.regexPackIds).map(id=>regexPacks.find(p=>p.id===id)).filter(p=>p?.enabled!==false&&p?.protocolResource?.schema.local).sort((a,b)=>Number(a.priority??50)-Number(b.priority??50));
     for(const p of localMounts){const schema=p.protocolResource.schema,conflicts=[];for(const tag of schema.rootOrder){if(claimed.has(tag)){conflicts.push(tag);continue;}for(const [k,d]of Object.entries(schema.definitions))if(k==='/'+tag||k.startsWith('/'+tag+'/'))for(const name of [d.tag,...(d.fields||[]),...Object.keys(d.aliases||{}),...(d.replyCountField?[d.replyCountField]:[])])claimed.add(name);}if(conflicts.length)localNotes.set(p.id,'同名标签 '+conflicts.join('、')+' 由完整格式或优先级更高的局部资源处理');}
@@ -3279,7 +3279,7 @@ function renderRegexTab(box){
       }
       root.appendChild(row);
     })
-    window.MimaNativePolish?.refresh(root);
+    window.MimaNativePolish?.content(root);
 }
 // The pack determines its decoder. Presets are optional prompt instructions,
 // not the authority for native semantic schemas.
@@ -3302,7 +3302,7 @@ function renderRegexContractControl(box){
   if(changed){presetField.value='';check.checked=false;}
   status.textContent=native?'原生标签 · '+Object.keys(pack.protocolResource.schema.definitions||{}).length+' 项定义 · 自动解析与美化 · 根级结束 '+pack.protocolResource.schema.terminal+'（无需开启严格检查）':pack?'普通正则转换；编号检查不是必需步骤。':'普通正则无需专用格式。';
   if(sample.parentElement.open)sample.textContent=pack?.protocolResource?.sample||pack?.compactContract?.sample||presets.find(p=>p.id===presetField.value)?.content||'';
-  window.MimaNativePolish?.refresh(section);
+  window.MimaNativePolish?.content(section);
  };
  packField.onchange=()=>update(true);presetField.onchange=()=>update();sample.parentElement.addEventListener('toggle',()=>update());update();
  section.querySelector('#regex-contract-detach').onclick=()=>{if(current.packId)void toggleRegexPack(current.packId,false,mountOwner);else toast('当前没有挂载标签格式');};
@@ -3354,12 +3354,12 @@ function bindNativeTagFields(){
  const formChanged=()=>baseline!==formValues();
  const field=(label,value,{area=false,check=false,id}={})=>{const wrap=document.createElement('label');wrap.className=check?'check-row':'form-label';const input=document.createElement(area?'textarea':'input');input.id=id;input.className=check?'':'field'+(area?' textarea':'');if(check){input.type='checkbox';input.checked=!!value;wrap.append(input,document.createTextNode(label));}else{input.value=String(value??'');if(area)input.rows=5;wrap.append(document.createTextNode(label),input);}host.append(wrap);return input;};
  function options(schema){const q=qs('native-tag-search').value.trim().toLowerCase();select.replaceChildren(...Object.values(schema.definitions||{}).filter(d=>d.path===path||!q||d.path.toLowerCase().includes(q)).map(d=>new Option(d.path.replaceAll('/',' › ').trim(),d.path)));select.value=path;}
- function load(schema,selected){const defs=schema.definitions||{};path=defs[selected]?selected:Object.keys(defs)[0]||'';options(schema);host.replaceChildren();loadedJson=json.value;const d=defs[path];if(!d){window.MimaNativePolish?.refresh(host);return;}
+ function load(schema,selected){const defs=schema.definitions||{};path=defs[selected]?selected:Object.keys(defs)[0]||'';options(schema);host.replaceChildren();loadedJson=json.value;const d=defs[path];if(!d){window.MimaNativePolish?.content(host);return;}
   field('标签名称',d.tag,{id:'native-tag-name'});const type=document.createElement('p');type.className='row-sub';type.textContent={record:'内容 / 字段',container:'栏目容器',prose:'剧情正文'}[d.kind];host.append(type);
   if(d.kind==='record'){d.fields.forEach((f,i)=>{field('字段 '+(i+1)+' 名称',f,{id:'native-field-'+i});field('必填（开启严格检查时使用）',d.fieldRules?.[f]?.required,{check:true,id:'native-required-'+i});});d.templates.forEach((t,i)=>field('美化模板 '+(i+1)+'（'+(t.fields.length?t.fields.join('、'):'正文')+'）',t.html,{area:true,id:'native-html-'+i}));}
   if(d.kind==='container'){field('栏目开头 HTML',d.openHtml||'',{area:true,id:'native-open-html'});field('栏目结尾 HTML',d.closeHtml||'',{area:true,id:'native-close-html'});}
   baseline=formValues();addStructureControls(schema,d);const note=document.createElement('p');note.className='row-sub';note.textContent='别名、字段类型、数量及特殊结构仍可在高级 JSON 中编辑。';host.append(note);
-  window.MimaNativePolish?.refresh(host);
+  window.MimaNativePolish?.content(host);
  }
  function commit(){const schema=read();if(json.value!==loadedJson){MimaStoryProtocol.verify(schema);load(schema,path);return schema;}const d=schema.definitions[path];if(!d||!formChanged())return schema;
   const oldTag=d.tag,newTag=qs('native-tag-name').value.trim();if(!validName.test(newTag))throw Error('标签名称无效');const original=JSON.parse(json.value),fields=d.fields||[],nextFields=fields.map((f,i)=>qs('native-field-'+i).value.trim());if(nextFields.some(f=>!validName.test(f))||new Set(nextFields).size!==nextFields.length)throw Error('字段名称无效或重复');const rename=new Map(fields.map((f,i)=>[f,nextFields[i]]));
@@ -3440,7 +3440,7 @@ function addRegexRule(){if(MimaRegexEditor.isLoading(editorState))return;capture
 function removeRegexRule(i){if(MimaRegexEditor.isLoading(editorState))return;captureRegexDraft();editorDraftStructureChanged=true;editorState.draft.rules.splice(i,1);MimaRegexEditor.removed(editorState,i);}
 function captureRegexTester(){if(!editorState||editorState.type!=='regex-pack')return;editorState.tester={input:qs('regex-test-input')?.value||'',phase:qs('regex-test-phase')?.value||'display',mode:qs('regex-test-mode')?.value||'session',output:qs('regex-test-output')?.textContent||''};}
 function restoreRegexTester(){const t=editorState?.tester;if(!t)return;qs('regex-test-input').value=t.input;qs('regex-test-phase').value=t.phase;qs('regex-test-mode').value=t.mode;commitRegexPreviewText(qs('regex-test-output'),t.output);}
-function commitRegexPreviewText(node,text){node.textContent=text;window.MimaNativePolish?.refresh(node);}
+function commitRegexPreviewText(node,text){node.textContent=text;window.MimaNativePolish?.content(node);}
 async function regexPreview(value,resources,edit,signal){
  const previous=qs('regex-test-preview');if(!previous||signal.aborted)return null;
  const oldContainer=previous.closest('.mima-regex-preview-wrap')||previous;
@@ -3478,7 +3478,7 @@ async function regexPreview(value,resources,edit,signal){
   const oldHost=previous.contentDocument?.querySelector('[data-mima-display-boundary]');
   if(oldHost)previous.contentWindow?.MimaStoryDisplay?.clearHost(oldHost);
   oldContainer.remove();frame.id='regex-test-preview';wrap.style.cssText='position:relative;overflow:auto;width:100%;height:360px;min-width:0';
-  window.MimaNativePolish?.refresh(wrap);return context.diagnostics;
+  window.MimaNativePolish?.content(wrap);return context.diagnostics;
  }finally{signal.removeEventListener('abort',abort);if(frame.id!=='regex-test-preview')wrap.remove();}
 }
 async function testRegexDraft(){
@@ -3929,13 +3929,13 @@ async function refreshDurableMemoryJobs(){
     for(const kind of ['core','facts','rolling']){
         try{const job=await MimaLocalStore.getMemoryJob(sessionId,kind);
             if(job)rows.push(job);
-        }catch(e){host.textContent='记忆任务记录读取失败，禁止当作空任务：'+e.message;window.MimaNativePolish?.refresh(host);return;}
+        }catch(e){host.textContent='记忆任务记录读取失败，禁止当作空任务：'+e.message;window.MimaNativePolish?.content(host);return;}
     }
     if(currentSessionId!==sessionId||settingsTab!=='memory')return;
     host.replaceChildren();
     const title=document.createElement('h4');title.textContent='记忆任务诊断与安全恢复';host.appendChild(title);
     const intro=document.createElement('p');intro.className='helper';intro.textContent='已成功保存的任务优先展示正式结算，旧 attempt 的拒绝/拦截仅在历史记录中保留。新任务同时记录原文范围、语义投影及实际选择的参考资料；历史旧记录缺少这些字段时不伪称已完整证明。';host.appendChild(intro);
-    if(!rows.length){const empty=document.createElement('p');empty.className='helper';empty.textContent='当前会话没有持久化的记忆任务记录。';host.appendChild(empty);window.MimaNativePolish?.refresh(host);return;}
+    if(!rows.length){const empty=document.createElement('p');empty.className='helper';empty.textContent='当前会话没有持久化的记忆任务记录。';host.appendChild(empty);window.MimaNativePolish?.content(host);return;}
     for(const job of rows){
         const line=document.createElement('div');line.className='entry-card';
         const label=document.createElement('div');label.textContent=job.status==='committed'
@@ -3958,7 +3958,7 @@ async function refreshDurableMemoryJobs(){
         }
         line.append(actions,pane);host.appendChild(line);
     }
-    window.MimaNativePolish?.refresh(host);
+    window.MimaNativePolish?.content(host);
     // Display verified persisted stage bodies, NOT just bounded diagnostic checkpoints.
     try{
       const parts=[];
@@ -3983,7 +3983,7 @@ async function refreshDurableMemoryJobs(){
         host.appendChild(section);
       }
     }catch(e){const n=document.createElement('p');n.className='helper';n.textContent='耐久记忆候选读取失败，未当作空数据：'+e.message;host.appendChild(n);}
-    window.MimaNativePolish?.refresh(host);
+    window.MimaNativePolish?.content(host);
     // Raw rejected/truncated output archive. These drafts are never silently
     // promoted into canonical facts, but the owner can inspect/export them.
     try{
@@ -4047,7 +4047,7 @@ async function refreshDurableMemoryJobs(){
         host.appendChild(section);
       }
     }catch(e){const msg=document.createElement('p');msg.className='helper';msg.textContent='已保存事实分片读取失败（不视作空记录）：'+e.message;host.appendChild(msg);}
-    window.MimaNativePolish?.refresh(host);
+    window.MimaNativePolish?.content(host);
 }
 async function discardMemoryCandidate(job){
     if(!confirm('废弃本次失败/待审核的记忆候选？不会删除原始剧情，也不会删除已经提交的记忆。任务日志仍保留用于排障。'))return;
@@ -4751,9 +4751,9 @@ async function renderDataTab(box,renderEpoch=++settingsRenderEpoch){
     <div id="data-backup-status" class="api-status">${snap?'✅ 当前浏览器已有本机快照。':'建议先保存一次本机快照，再导出一份文件备份。'}</div>${backupRestoreResult}</section>
     <section class="settings-section"><h3><span class="mima-oss-icon mima-oss-icon--broom" aria-hidden="true"></span> Cache（缓存）说明</h3><p class="helper"><strong>只想让 GitHub Pages 加载新代码时，不需要先清除网站数据。</strong>本版已经给 CSS / JS 资源加入版本号 <code>?v=1.1.0</code>，部署后浏览器会把它们当成新资源重新拉取。若仍显示旧页面，先关闭该标签页再重新打开，或做一次强制刷新；不要直接使用会删除网站数据的清理方式，除非你已经导出了完整设置备份。</p></section>`;
     renderPresetRecovery();
-    window.MimaNativePolish?.refresh(box);
-    if(window.MimaTavernBackup)void MimaTavernBackup.mount().catch(error=>console.error('迁移收据读取失败',error)).finally(()=>window.MimaNativePolish?.refresh(box));
-    if(window.MimaCloudBackupUI)void MimaCloudBackupUI.mount().catch(()=>{const n=document.getElementById('mima-cloud-status');if(n)n.textContent='云端设置加载失败。当前本地备份不受影响。';}).finally(()=>window.MimaNativePolish?.refresh(box));
+    window.MimaNativePolish?.content(box);
+    if(window.MimaTavernBackup)void MimaTavernBackup.mount().catch(error=>console.error('迁移收据读取失败',error)).finally(()=>window.MimaNativePolish?.content(box));
+    if(window.MimaCloudBackupUI)void MimaCloudBackupUI.mount().catch(()=>{const n=document.getElementById('mima-cloud-status');if(n)n.textContent='云端设置加载失败。当前本地备份不受影响。';}).finally(()=>window.MimaNativePolish?.content(box));
 }
 
 function appearancePersonalSoundRows(){
@@ -4975,7 +4975,7 @@ async function mimaEnsureAppearanceFontInventory(){
   }catch(error){
     console.error('外观字体库读取失败，原字体数据与设置均未更改',error);
     const list=qs('font-list');if(list)list.textContent='字体库读取失败，原文件未改变：'+(error?.message||error);
-  }finally{if(qs('settings-content')===box){delete box.dataset.fontInventoryLoading;window.MimaNativePolish?.refresh(box);}}
+  }finally{if(qs('settings-content')===box){delete box.dataset.fontInventoryLoading;window.MimaNativePolish?.content(box);}}
 }
 function mimaCompactAppearance(box){
   const nav=box.querySelector('.mima-appearance-jumps');if(!nav)return;
@@ -5008,7 +5008,7 @@ function mimaCompactAppearance(box){
 }
 function mimaOpenAppearanceSection(name){
   mimaShowAppearancePanel(name);
-  window.MimaNativePolish?.refresh(qs('settings-content'));
+  window.MimaNativePolish?.content(qs('settings-content'));
   if(name==='theme'){qs('settings-content').scrollTop=0;return;}
   // Only mount the heavyweight resource widgets when their panel is visible.
   if(name==='css-presets'){
@@ -5193,7 +5193,7 @@ if(needsFontInventory)box.dataset.fontInventoryLoaded='1';
 if(mimaAppearanceActivePanel==='css-presets'){
   const cssList=qs('css-preset-list');if(cssList){renderCssPresetLibrary(cssList);cssList.dataset.loaded='1';}
 }
-syncStoryTypographyControls(typo);window.MimaFontBackup?.refresh?.();window.MimaNativePolish?.refresh(box);}
+syncStoryTypographyControls(typo);window.MimaFontBackup?.refresh?.();window.MimaNativePolish?.content(box);}
 
 // Legacy font indexing can finish after the settings sheet is opened. Refresh
 // ONLY the font-picker rows and choices; never discard in-progress CSS edits.
@@ -5532,23 +5532,33 @@ function applyCustomCss(options={}){
   if(appPreset?.atelierReleaseKey)cssRecoveryPhase(generation,'painting');
   const accepted=await engine?.syncGlobalAppearance?.(appPreset,{allowLegacy:false,preparedProject:next.result?.project??(appPreset?.atelierReleaseKey?engine?.getApplied?.():null)});cssAbort(signal);if(accepted===false)throw new DOMException('外观请求已过时','AbortError');
   let rollbackTask,rolledBack=false;
-  cssPaintRollback=()=>{if(rolledBack)return rollbackTask;rolledBack=true;for(const x of old){const css=x.tag===tag&&currentSessionId!==paintSessionId?'':x.css;if(x.tag.textContent!==css){x.tag.textContent=css;MimaUiDensity.projectTag(x.tag);}}MimaThemeEngine?.apply?.(cssAppearanceForCurrentMode(lastCssThemeSettings||{...setting,globalCssEnabled:false}));MimaFontManager?.refreshUrlFontUsage?.();restoreLegacyFont({syncSelection:false});syncReadingPaperAppearance();return rollbackTask=engine?.syncGlobalAppearance?.(old[0].mounted?.p||null,{allowLegacy:false,preparedProject:priorProject});};
+  cssPaintRollback=()=>{if(rolledBack)return rollbackTask;rolledBack=true;for(const x of old){const css=x.tag===tag&&currentSessionId!==paintSessionId?'':x.css;if(x.tag.textContent!==css)MimaUiDensity.mountAuthorCss(x.tag,css===x.css?(x.mounted?.unprojectedCss??css):css);}MimaThemeEngine?.apply?.(cssAppearanceForCurrentMode(lastCssThemeSettings||{...setting,globalCssEnabled:false}));MimaFontManager?.refreshUrlFontUsage?.();restoreLegacyFont({syncSelection:false});syncReadingPaperAppearance();return rollbackTask=engine?.syncGlobalAppearance?.(old[0].mounted?.p||null,{allowLegacy:false,preparedProject:priorProject});};
   if(!appPreset?.atelierReleaseKey)cssRecoveryPhase(generation,'painting');
-  if(pending.some(x=>x.tag.textContent!==x.css)){
+  const writes=pending.filter(x=>x.tag.textContent!==x.css);
+  if(writes.length){
    closeSessionActionMenu();window.MimaReadingPaper?.suspend();
   }
-  const writeAt=perfCssStart===null?null:performance.now();
-  mounted=true;for(const x of pending)if(x.tag.textContent!==x.css){x.tag.textContent=x.css;MimaUiDensity.projectTag(x.tag);perfCss?.detail('css_style_write');}
-  const nextTheme=cssAppearanceForCurrentMode({...setting,globalCssPresetId:appPreset?.id||null,globalCssEnabled:!!appPreset});MimaThemeEngine?.apply?.(nextTheme);
+  const at=()=>perfCssStart===null?null:performance.now();
+  const elapsed=(kind,start)=>{if(start!==null)perfCss.detail(kind,performance.now()-start);};
+  const writeAt=at();
+  mounted=true;
+  for(const x of writes){
+   const step=at();MimaUiDensity.mountAuthorCss(x.tag,x.css);elapsed('css_density_projection',step);
+   perfCss?.detail('css_style_write');
+  }
+  if(writes.length)window.MimaNativePolish?.appearance();
+  const nextTheme=cssAppearanceForCurrentMode({...setting,globalCssPresetId:appPreset?.id||null,globalCssEnabled:!!appPreset});
+  const themeAt=at();MimaThemeEngine?.apply?.(nextTheme);elapsed('css_theme_apply',themeAt);
   // Old CSS font imports are demand-driven by *mounted* authored CSS, so
   // revisit those references after a successful theme switch, not at startup
   // on the basis of every saved URL alone.
-  MimaFontManager?.refreshUrlFontUsage?.();
+  const fontAt=at();MimaFontManager?.refreshUrlFontUsage?.();elapsed('css_font_usage',fontAt);
   const settleAt=writeAt===null?null:performance.now();
   if(settleAt!==null)perfCss.detail('css_style_mount',settleAt-writeAt);
-  await cssAwait(window.MimaThemeCanvas?.settleCssPaint?.(signal)||cssPaintFrame(),signal);cssAbort(signal);if(!safe)assertCssVisible();cssRecoveryPhase(generation,'visual_ready');
+  await cssAwait(window.MimaThemeCanvas?.settleCssPaint?.(signal)||cssPaintFrame(),signal);cssAbort(signal);
+  const visibleAt=at();if(!safe)assertCssVisible();cssRecoveryPhase(generation,'visual_ready');elapsed('css_visible_check',visibleAt);
   if(settleAt!==null)perfCss.detail('css_canvas_settled',performance.now()-settleAt);
-  for(const x of pending){if(!x.unchanged){const before=cssMounted.get(x.tag.id);x.result?.accept?.();before?.result?.release?.();if(!x.p?.atelierReleaseKey)engine?.releaseAssets?.(x.owner);cssMounted.set(x.tag.id,{signature:x.signature,source:x.source,hash:x.hash,css:x.css,p:x.p,result:x.result,paper:x.paper,sessionId:x.owner==='library-session'?paintSessionId:null});}else if(x.owner==='library-session')cssMounted.get(x.tag.id).sessionId=paintSessionId;}
+  for(const x of pending){if(!x.unchanged){const before=cssMounted.get(x.tag.id);x.result?.accept?.();before?.result?.release?.();if(!x.p?.atelierReleaseKey)engine?.releaseAssets?.(x.owner);cssMounted.set(x.tag.id,{signature:x.signature,source:x.source,hash:x.hash,css:x.tag.textContent,unprojectedCss:x.css,p:x.p,result:x.result,paper:x.paper,sessionId:x.owner==='library-session'?paintSessionId:null});}else if(x.owner==='library-session')cssMounted.get(x.tag.id).sessionId=paintSessionId;}
   syncReadingPaperAppearance();
   cssPaintRollback=null;trimIdleCssBodies();lastCssThemeSettings=nextTheme;lastCssVisualProblem='';engine?.reaffirm?.();window.MimaInteraction?.apply?.(appPreset?.atelierReleaseKey?(next.result?.project?.interactions||engine?.getApplied?.()?.interactions):null);
   if(isSettingsOpen())scheduleSettingsChrome();
@@ -5776,7 +5786,7 @@ function renderCssPresetLibrary(root){
  const globalId=theme?.globalCssEnabled===false?null:theme?.globalCssPresetId;
  const list=mimaVisibleResources('css',cssPresets);
  root.replaceChildren();
- if(!list.length){root.innerHTML='<div class="mima-category-empty"><p class="row-sub">当前没有符合条件的 CSS。可以取消筛选、新建分类或导入样式。</p><div class="toolbar"><button type="button" class="primary-btn" onclick="openCssPresetEditor()">＋ 新建 CSS</button><button type="button" class="ghost-btn" onclick="chooseCssImport()">⇧ 批量导入 CSS</button></div></div>';window.MimaNativePolish?.refresh(root);return;}
+ if(!list.length){root.innerHTML='<div class="mima-category-empty"><p class="row-sub">当前没有符合条件的 CSS。可以取消筛选、新建分类或导入样式。</p><div class="toolbar"><button type="button" class="primary-btn" onclick="openCssPresetEditor()">＋ 新建 CSS</button><button type="button" class="ghost-btn" onclick="chooseCssImport()">⇧ 批量导入 CSS</button></div></div>';window.MimaNativePolish?.content(root);return;}
  list.sort((a,b)=>Number(!!b.favorite)-Number(!!a.favorite)||String(a.name).localeCompare(String(b.name),'zh'));
  const groups=new Map();for(const p of list){const name=String(p.category||'未分类');if(!groups.has(name))groups.set(name,[]);groups.get(name).push(p);}
  const searching=!!mimaLibraryView.css.search.trim();
@@ -5843,7 +5853,7 @@ function renderCssPresetLibrary(root){
    });
    root.appendChild(detail);
  }
- window.MimaNativePolish?.refresh(root);
+ window.MimaNativePolish?.content(root);
 }
 async function openCssPresetEditor(id=null){if(id){const meta=cssPresets.find(p=>p.id===id);if(meta&&(meta.contentChars??0)<=200000&&typeof meta.css!=='string')try{await ensureCssBody(id)}catch(e){return toast('CSS 正文未载入：'+e.message)}}const p=id?cssPresets.find(x=>x.id===id):{name:'',css:'',scope:'story'};const giant=(p?.contentChars??String(p?.css||'').length)>200000;editorState={type:'css-preset',id,giant,loaded:!giant};qs('editor-title').textContent=id?`编辑 CSS · ${p?.name||''}`:'新建 CSS Preset（CSS 预设）';qs('editor-eyebrow').textContent='CSS PRESET（CSS 预设）';qs('editor-body').innerHTML=`<div class="form-grid"><div class="form-full"><label class="form-label">名称</label><input id="css-pre-name" class="field" value="${escapeHtml(p?.name||'')}"></div><div class="form-full"><label class="form-label">分类</label><input id="css-pre-category" class="field" list="mima-css-category-choices" value="${escapeHtml(p?.category||'未分类')}"><datalist id="mima-css-category-choices">${mimaCategoryEntries('css').map(c=>`<option value="${escapeHtml(c.name)}"></option>`).join('')}</datalist></div><div class="form-full"><label class="form-label">Scope（作用域）</label><select id="css-pre-scope" class="field"><option value="story" ${p?.scope==='story'||!p?.scope?'selected':''}>自定义 HTML / 剧情内容（最安全）</option><option value="global" ${p?.scope==='global'?'selected':''}>剧情聊天区域</option><option value="app" ${p?.scope==='app'?'selected':''}>咪嘛馆全局 UI + HTML（全局二改）</option><option value="novel" ${p?.scope==='novel'?'selected':''}>Novel Studio（小说）</option><option value="assistant" ${p?.scope==='assistant'?'selected':''}>Assistant Studio（助手）</option></select><div class="row-sub">“咪嘛馆全局”会按原样应用 CSS，可修改顶栏、设置中心、输入框和剧情 HTML；若样式把 UI 隐藏，请重新打开页面后在外观里点“🚑 临时禁用”；极端情况下可在网址末尾加 <code>?noCss=1</code> 进入 CSS 安全模式。</div></div><div class="form-full">${giant?`<div class="row-sub" style="padding:12px;border:1px solid currentColor">这个 CSS 有 ${(p.contentChars??String(p.css||'').length).toLocaleString()} 字符，默认不加载正文以保护手机。可以直接修改名称、分类或作用域并保存，CSS 原文保持不变。<button type="button" class="ghost-btn" onclick="mimaLoadLargeCssForEdit()">确认后加载巨型 CSS</button></div>`:''}<label class="form-label">CSS（样式）</label><textarea id="css-pre-code" class="field textarea tall css-code-editor" spellcheck="false" ${giant?'disabled':''} placeholder="/* 直接写 CSS，不用 <style> */&#10;system, .status-card { padding: 12px; border-radius: 16px; }">${giant?'':escapeHtml(p?.css||'')}</textarea></div></div>`;setupEditorButtons(id?()=>deleteCssPreset(id):null,saveCssPresetEditor);showEditorModal()}
 async function mimaLoadLargeCssForEdit(){
@@ -7138,7 +7148,7 @@ function renderActualApiMessages(root,d,{actual=false,record=null}={}){
        const text=typeof from.content==='string'?from.content:JSON.stringify(from.content??null);
        const pre=document.createElement('pre');pre.className='prompt-pre';pre.textContent=text;body.replaceChildren(pre);
      }catch(error){if(view.isConnected&&view.open&&turn===ticket)body.replaceChildren(line(error.message));}
-     window.MimaNativePolish?.refresh(qs('settings-content'));
+     window.MimaNativePolish?.content(qs('settings-content'));
    };
    return view;
  }
@@ -7154,7 +7164,7 @@ function renderActualApiMessages(root,d,{actual=false,record=null}={}){
      nav.append(previous,line(`${page*size+1}–${Math.min((page+1)*size,entries.length)} / ${entries.length}`),next);
      container.append(nav);
    }
-   window.MimaNativePolish?.refresh(qs('settings-content'));
+   window.MimaNativePolish?.content(qs('settings-content'));
  }
  function groupMetric(entries,field,suffix){
    let sum=0,missing=0;
@@ -7175,7 +7185,7 @@ function renderActualApiMessages(root,d,{actual=false,record=null}={}){
      detail.append(children);detail.ontoggle=()=>{
        if(detail.open)list(children,entries);
        else{children.replaceChildren();releaseCollapsed();}
-       window.MimaNativePolish?.refresh(qs('settings-content'));
+       window.MimaNativePolish?.content(qs('settings-content'));
      };
      area.append(detail);
    }
@@ -7223,7 +7233,7 @@ function renderActualApiMessages(root,d,{actual=false,record=null}={}){
        notes.append(actions);
      }
    }catch(error){if(section.isConnected)notes.textContent='来源核对失败：'+error.message;}
-   finally{window.MimaNativePolish?.refresh(notes);}
+   finally{window.MimaNativePolish?.content(notes);}
  }
  if(preview.length||d.apiBody?.messages?.length)rows=makeRows(preview.length?preview:d.apiBody.messages);
  else if(audit?.rows?.length===count)rows=makeRows();
@@ -7268,7 +7278,7 @@ async function refreshPromptInspector(){
         if(res.code==='E_CONTEXT_MEMORY_COVERAGE'){
             const memory=document.createElement('button');memory.type='button';memory.className='ghost-btn';memory.textContent='查看滚动记忆 / 免费请求计划';memory.onclick=()=>switchSettingsTab('memory');root.appendChild(memory);
         }
-        window.MimaNativePolish?.refresh(root);
+        window.MimaNativePolish?.content(root);
         return;
     }
     const d=res.data,u=d.upstreamUsage||MimaStandalone.getLastUsage?.()||null;
@@ -7291,68 +7301,136 @@ async function refreshPromptInspector(){
       const text=document.createElement('pre');text.className='prompt-pre';text.textContent=`原文：\n${d.inputPreview.raw}\n\n输入正则后：\n${d.inputPreview.afterInputRegex}\n\n输入语义模式：${d.inputPreview.mode}`;view.appendChild(text);
       root.insertBefore(view,root.firstChild);
     }
-    window.MimaNativePolish?.refresh(root);
+    window.MimaNativePolish?.content(root);
 }
 
-// Opt-in read-only performance diagnostics: no History/Memory or settings writes.
+// Opt-in read-only performance diagnostics.
+let performanceStartFrame=0;
+function startPerformanceRecheck(trace){
+ const meter=window.MimaPerfDiagnostics;
+ if(performanceStartFrame||meter.blocked())return toast('请先结束当前诊断');
+ if(!currentSessionId||!currentSessionData||currentGenerationOwner()||document.hidden)return toast('请先打开剧情、结束生成并保持页面在前台。');
+ if(meter.recordingId()!==null&&!confirm('复检完成后将替换本页的上次性能报告。中途取消会保留原报告。现在开始吗？'))return;
+ const sessionId=currentSessionId,navigation=sessionNavigationEpoch;
+ closeSettings();
+ if(isSettingsOpen())return toast('设置尚未关闭，复检未开始。');
+ performanceStartFrame=requestAnimationFrame(()=>{
+  performanceStartFrame=0;
+  const port=qs('story-chat-box');
+  if(!port?.getClientRects().length)return toast('当前剧情未显示，复检未开始。');
+  const valid=()=>port.isConnected&&!isSettingsOpen()&&sessionId===currentSessionId&&
+    navigation===sessionNavigationEpoch&&!currentGenerationOwner();
+  const hud=document.createElement('div');hud.id='mima-perf-recheck-hud';
+  const label=document.createElement('span');label.setAttribute('role','status');
+  const close=makeToolButton('取消',()=>meter.cancelRecheck());
+  hud.append(label,close);
+  const started=meter.startRecheck({trace,valid,render:left=>{label.textContent='画布复检 · 剩余 '+left+' 秒';},
+   complete:reason=>{
+    hud.remove();
+    if(reason==='completed'){
+     label.textContent='15 秒复检完成';
+     hud.replaceChildren(label,makeToolButton('查看结果',()=>{hud.remove();void openSettings('performance');}),makeToolButton('关闭',()=>hud.remove()));
+     document.body.append(hud);
+    }else toast(reason==='hidden'?'页面离开前台，已中止复检。':reason==='scene_changed'?'当前剧情或操作已变化，已中止复检。':'已取消复检。');
+   }});
+  if(started){qs('mima-perf-recheck-hud')?.remove();document.body.append(hud);}
+  else toast('当前无法开始复检，请结束其他诊断后重试。');
+ });
+}
 function renderPerformanceTab(box){
  const meter=window.MimaPerfDiagnostics;
  box.innerHTML=`<section class="settings-section mima-perf-panel"><h3>⚡ 性能检查 · 只读</h3>
- <p class="helper">用于区分启动加载和静置发热。平时完全不采样；普通手动记录只观察点击开始后的行为。「下次启动」会先刷新页面并仅对该次启动自动记录；结束后数据只留在当前页内存，不改剧情与字体数据。</p>
+ <p class="helper">普通记录从点击「开始记录」起观察当前页面。报告保存在当前页内存，页面刷新后清空。</p>
  <div class="toolbar"><button type="button" class="primary-btn" id="mima-perf-start">▶ 开始记录</button><button type="button" class="ghost-btn" id="mima-perf-stop">■ 停止记录</button><button type="button" class="ghost-btn" id="mima-perf-refresh">刷新结果</button></div>
- <div class="toolbar"><button type="button" class="ghost-btn" id="mima-perf-boot">↻ 记录下次启动</button><button type="button" class="ghost-btn" id="mima-perf-idle">◎ 开始静置阶段</button></div>
+ <div class="toolbar"><button type="button" class="ghost-btn" id="mima-perf-boot">↻ 记录下次启动</button><button type="button" class="ghost-btn" id="mima-perf-idle">◎ 开始静置阶段</button><button type="button" class="ghost-btn" id="mima-perf-survey">抽样当前画面的合成效果</button></div>
+ <label class="form-label"><input type="checkbox" id="mima-perf-trace"> 在本次记录中统计刷新来源（默认关闭）</label>
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-perf-copy">复制诊断 JSON</button><button type="button" class="ghost-btn" id="mima-perf-download">导出 JSON</button><button type="button" class="ghost-btn" id="mima-perf-clear">清空本次记录</button></div>
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-isolation-start">一键画布复验（15 秒）</button></div>
- <p class="helper">画布复验会返回当前剧情，只读记录样式来源、目录重建与背景采样耗时；不暂停画布或视觉效果。请保持前台，完成后回此处导出 JSON。要记录更长的输入／静置过程，可用普通手动记录。</p>
+ <p class="helper">15 秒复检会返回剧情。保持前台，可输入和滚动。完成后可直接查看报告，中途也可取消。</p>
  <div class="toolbar"><button type="button" class="ghost-btn" id="mima-html-layout-start">状态栏错位／加载专项诊断</button><button type="button" class="ghost-btn" id="mima-html-layout-download">导出状态栏诊断</button><button type="button" class="ghost-btn" id="mima-html-paint-download">导出绘制对照</button></div>
- <p class="helper">允许正常生成、滚动和展开状态栏。出现空白或错位时点击浮动按钮「出现异常」，恢复后可再次标记；点击「导出」结束并保存报告。90秒自动结束，不读取剧情文字或改变外观。</p>
+ <p class="helper">状态栏专项允许生成、滚动和展开。错位时点击「出现异常」。90 秒自动结束，报告可从此处导出。</p>
  <p id="mima-perf-status" role="status" class="row-sub"></p>
  <div id="mima-perf-summary" class="prompt-stats"></div>
  <div id="mima-perf-signals" class="hit-list"></div>
- <details><summary>查看完整性能数据（不包含剧情、密钥或字体文件）</summary><pre id="mima-perf-report" class="prompt-pre"></pre></details>
- <p class="helper">记录期间连续统计帧间隔与输入到下一帧延迟，查看结果时检查可见 mask、毛玻璃和运行动画。它不能直接测量手机温度、电池功耗、GPU 绘制次数或真实 CPU 占用；Safari 不支持的指标会标记为不支持，而不是显示成零。</p></section>`;
- const status=box.querySelector('#mima-perf-status'),summary=box.querySelector('#mima-perf-summary'),signals=box.querySelector('#mima-perf-signals'),report=box.querySelector('#mima-perf-report');
- function display(){const data=meter?.snapshot()||{status:'unavailable'},running=!!meter?.isRunning();
-  box.querySelector('#mima-perf-start').disabled=running;box.querySelector('#mima-perf-start').textContent=(!running&&data.startedAt)?'▶ 开始新一轮记录':'▶ 开始记录';box.querySelector('#mima-perf-stop').disabled=!running;
-  box.querySelector('#mima-perf-idle').disabled=!running||data.stages?.current==='idle';
-  const available=!!data.startedAt;box.querySelector('#mima-perf-copy').disabled=!available;box.querySelector('#mima-perf-download').disabled=!available;box.querySelector('#mima-perf-clear').disabled=!available;
-  if(!available){status.textContent='尚未开始记录。要检查打开就发热，请点击「记录下次启动」，刷新后无需生成剧情；完成加载再点击「开始静置阶段」。';summary.textContent='';signals.textContent='';report.textContent='';return;}
-  status.textContent=(running?'● 正在记录（离开设置后继续）':'■ 已停止记录')+' · '+data.build+' · 前台采样 '+data.foregroundSeconds+' 秒 · '+(data.support.longTasks?'支持长任务监测':'浏览器不支持长任务监测');
-  const rows=[['记录阶段',data.stages?.current==='idle'?'静置阶段':'启动／操作阶段'],['网络 CSS 加载',String(data.fonts?.activeCssLinks??'—')+' 条'],['字体解码进行中',String(data.fonts?.nativeLoadPending??'—')+' 个'],['CSS 实际样式写入',String((data.stages?.initialization?.events?.css_style_write?.count||0)+(data.stages?.idle?.events?.css_style_write?.count||0))+' 次'],['当前活动动画',data.cssAnimations?.supported?data.cssAnimations.running+' 个':'不支持'],['原生剧情刷新',data.operations.native_refresh.count+' 次'],['流式正文更新',data.operations.stream_dom_patch.count+' 次'],['兼容剧情刷新',data.operations.compat_render.count+' 次'],['刷新最慢耗时',(data.operations.native_refresh.duration?.maxMs??'—')+' ms'],['历史重挂',String(data.operations.history_hydrate.count)+' 条'],['历史卸载',String(data.operations.history_suspend.count)+' 条'],['抽样卡顿帧',data.frameIntervalSample.over100+' / '+data.frameIntervalSample.measured],['浏览器长任务',data.support.longTasks?data.browserLongTasks.count+' 次':'不支持']];
-  rows.push(['输入到下一帧 p95',data.inputToNextFrame?.p95UpperMs==null?'待输入':data.inputToNextFrame.p95UpperMs+' ms'],['超过 100ms 帧',String(data.frameIntervalSample?.over100??0)+' / '+String(data.frameIntervalSample?.measured??0)],['可见遮罩',String(data.composition?.mask?.count??'未记录')+' 个'],['边缘实际写入',String(data.native_polish_edge_update?.overlayWrites??'未记录')+' 次']);
-  const canvas=data.themeCanvas;if(canvas?.before&&canvas.after)rows.push(['画布目录重建',String(canvas.after.catalogBuilds-canvas.before.catalogBuilds)+' 次'],['背景完整采样',String(canvas.after.nativeRootSamples+canvas.after.retainedRootSamples-canvas.before.nativeRootSamples-canvas.before.retainedRootSamples)+' 次']);
-  summary.replaceChildren(...rows.map(([name,num])=>{const card=document.createElement('div');card.className='stat-card';const n=document.createElement('div');n.className='stat-num';n.textContent=num;const l=document.createElement('div');l.className='stat-label';l.textContent=name;card.append(n,l);return card;}));
-  signals.replaceChildren(...data.signals.map(t=>{const node=document.createElement('div');node.className='hit-item';node.textContent=t;return node;}));
-  report.textContent=JSON.stringify(data,null,2);
+ <details><summary>查看完整性能数据</summary><pre id="mima-perf-report" class="prompt-pre"></pre></details>
+ <p class="helper">帧间隔与输入延迟在记录期间统计。合成效果需主动抽样，结果仅覆盖当时画面内的部分图层。「不可观测」表示浏览器未提供该指标。</p></section>`;
+ const pick=id=>box.querySelector('#'+id);
+ const status=pick('mima-perf-status'),summary=pick('mima-perf-summary'),signals=pick('mima-perf-signals'),report=pick('mima-perf-report'),details=report.closest('details');
+ const useTrace=()=>pick('mima-perf-trace').checked;
+ function renderReport(){if(details.open)report.textContent=meter.exportText();}
+ details.addEventListener('toggle',()=>{if(details.open)renderReport();else report.textContent='';});
+ function display(){
+  const data=meter.snapshot(),running=meter.isRunning(),available=!!data.startedAt;
+  for(const id of ['mima-perf-start','mima-perf-boot','mima-isolation-start','mima-html-layout-start'])pick(id).disabled=meter.blocked();
+  for(const id of ['mima-perf-copy','mima-perf-download','mima-perf-clear'])pick(id).disabled=!available;
+  pick('mima-perf-start').textContent=(!running&&available)?'▶ 开始新一轮记录':'▶ 开始记录';
+  pick('mima-perf-stop').disabled=!running;
+  pick('mima-perf-idle').disabled=!running||data.stages?.current==='idle';
+  pick('mima-perf-survey').disabled=!running||meter.isRechecking();
+  if(!available){
+   status.textContent='尚未开始记录。检查启动耗时时，可选择「记录下次启动」。';
+   summary.replaceChildren();signals.replaceChildren();report.textContent='';return;
+  }
+  status.textContent=(running?'● 正在记录':data.kind==='canvas_recheck'?'✓ 15 秒复检已完成':'■ 报告已保存')+' · 前台 '+data.foregroundSeconds+' 秒 · '+data.build;
+  const canvas=data.themeCanvas,edges=data.native_polish_edge_update;
+  const rows=[['记录阶段',data.stages.current==='idle'?'静置':'启动／操作'],
+   ['原生剧情刷新',data.operations.native_refresh.count+' 次'],['流式正文更新',data.operations.stream_dom_patch.count+' 次'],
+   ['兼容剧情刷新',data.operations.compat_render.count+' 次'],['历史重挂／卸载',data.operations.history_hydrate.count+' / '+data.operations.history_suspend.count],
+   ['超过 100ms 的帧间隔',data.frameIntervalSample.over100+' / '+data.frameIntervalSample.measured],
+   ['最长帧间隔',data.frameIntervalSample.maxGapMs+' ms'],
+   ['输入到下一帧 p95',data.inputToNextFrame.p95UpperMs==null?'待输入':data.inputToNextFrame.p95UpperMs+' ms'],
+   ['浏览器长任务',data.support.longTasks?data.browserLongTasks.count+' 次':'不可观测'],
+   ['浏览器长动画帧',data.support.longAnimationFrames?data.browserLongAnimationFrames.count+' 次':'不可观测'],
+   ['边缘批次／写入',edges.flushes+' / '+edges.overlayWrites],
+   ['可见遮罩（抽样）',data.composition.mask?data.composition.mask.count+' 个':'未抽样'],
+   ['当前活动动画（抽样）',data.cssAnimations.supported?data.cssAnimations.running+' 个':data.cssAnimations.supported===false?'不可观测':'未抽样'],
+   ['字体解码',String(data.fonts?.nativeLoadPending??'—')+' 个']];
+  if(canvas?.before&&canvas.after)rows.push(['画布目录重建',String(canvas.after.catalogBuilds-canvas.before.catalogBuilds)+' 次'],
+   ['背景完整采样',String(canvas.after.nativeRootSamples+canvas.after.retainedRootSamples-canvas.before.nativeRootSamples-canvas.before.retainedRootSamples)+' 次']);
+  summary.replaceChildren(...rows.map(([name,num])=>{
+   const card=document.createElement('div');card.className='stat-card';
+   const n=document.createElement('div');n.className='stat-num';n.textContent=num;
+   const label=document.createElement('div');label.className='stat-label';label.textContent=name;
+   card.append(n,label);return card;
+  }));
+  signals.replaceChildren(...data.signals.map(text=>{
+   const line=document.createElement('div');line.className='hit-item';line.textContent=text;return line;
+  }));
+  renderReport();window.MimaNativePolish?.content(box);
  }
- box.querySelector('#mima-perf-start').onclick=()=>{if(meter.snapshot().startedAt&&!meter.isRunning()&&!confirm('重新开始会覆盖本页之前的性能记录。需要保存旧结果请先复制或导出。确定开始新一轮吗？'))return;meter.start();display()};
- box.querySelector('#mima-perf-stop').onclick=()=>{meter.stop();display()};
- box.querySelector('#mima-perf-idle').onclick=()=>{meter.markIdle();display();};
- box.querySelector('#mima-perf-boot').onclick=()=>{if(!confirm('将刷新当前页面，并自动记录这一次启动。请先保存正在编辑的内容。是否继续？'))return;
-   if(!meter.armNextReload())return toast('浏览器阻止了本次启动记录，请用普通记录');location.reload();};
- box.querySelector('#mima-perf-refresh').onclick=display;
- box.querySelector('#mima-perf-clear').onclick=()=>{meter.reset();display()};
- box.querySelector('#mima-perf-copy').onclick=async()=>{const result=JSON.stringify(meter.snapshot(),null,2);
-   try{if(!navigator.clipboard?.writeText)throw new Error('当前环境不支持自动复制');await navigator.clipboard.writeText(result);toast('已复制只读性能报告');}
-   catch(error){report.closest('details').open=true;report.textContent=result;toast('自动复制不可用，请长按下方报告选取复制');}
+ pick('mima-perf-start').onclick=()=>{
+  if(meter.recordingId()!==null&&!confirm('完成新记录后将替换本页的上次报告。现在开始吗？'))return;
+  if(performanceStartFrame||!meter.start({trace:useTrace()}))return toast('请先结束当前诊断。');
+  display();
  };
- box.querySelector('#mima-perf-download').onclick=()=>{const blob=new Blob([JSON.stringify(meter.snapshot(),null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='MimaTAVERN-performance-readonly.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);};
- box.querySelector('#mima-isolation-start').onclick=()=>{
-  if(meter.isRunning())return toast('请先结束当前性能记录');
-  if(!currentSessionId||currentGenerationOwner())return toast('请先打开剧情并结束生成');
-  if(meter.recordingId()!==null&&!confirm('重新采样会覆盖本页之前的性能记录。需要保存旧结果请先复制或导出。确定开始新一轮吗？'))return;
-  closeSettings();meter.reset();meter.start();meter.markIdle();const id=meter.recordingId();
-  toast('画布复验已开始，请照常停留、输入或滚动；15 秒后自动结束');
-  setTimeout(()=>{if(meter.isRunning()&&meter.recordingId()===id){meter.stop();toast('画布复验完成：设置 → 性能检查 → 导出 JSON');}},15000);
+ pick('mima-perf-stop').onclick=()=>{meter.stop();display();};
+ pick('mima-perf-idle').onclick=()=>{meter.markIdle();display();};
+ pick('mima-perf-survey').onclick=()=>{if(meter.survey())display();else toast('请先开始普通记录。');};
+ pick('mima-perf-boot').onclick=()=>{
+  if(meter.blocked())return toast('请先结束当前诊断。');
+  if(!confirm('此操作会刷新页面并记录下一次启动。请先保存正在编辑的内容。继续吗？'))return;
+  if(!meter.armNextReload(useTrace()))return toast('浏览器阻止了本次启动记录，请用普通记录。');
+  location.reload();
  };
+ pick('mima-perf-refresh').onclick=display;
+ pick('mima-perf-clear').onclick=()=>{meter.reset();display();};
+ pick('mima-perf-copy').onclick=async()=>{
+  const result=meter.exportText();if(!result)return;
+  try{await copyTextPortable(result);toast('已复制性能报告');}
+  catch(error){details.open=true;report.textContent=result;toast('自动复制不可用，请选取报告文字复制。');}
+ };
+ pick('mima-perf-download').onclick=()=>{const result=meter.exportText();if(result)void downloadText('MimaTAVERN-performance-readonly.json',result,'application/json;charset=utf-8');};
+ pick('mima-isolation-start').onclick=()=>startPerformanceRecheck(useTrace());
  const layoutProbe=window.MimaHtmlLayoutDiagnostics;
  box.querySelector('#mima-html-layout-start').onclick=()=>{
   if(!currentSessionId)return toast('请先打开剧情');
-  if(meter.isRunning()||layoutProbe.isRunning()||window.MimaPaintIsolation?.isRunning())return toast('请先结束当前诊断');
+  if(performanceStartFrame||meter.blocked())return toast('请先结束当前诊断');
   closeSettings();
   const session=currentSessionId;
-  requestAnimationFrame(()=>{
-   if(isSettingsOpen()||session!==currentSessionId)return;
+  if(isSettingsOpen())return toast('请关闭设置后开始专项诊断。');
+  performanceStartFrame=requestAnimationFrame(()=>{
+   performanceStartFrame=0;
+   if(isSettingsOpen()||session!==currentSessionId||meter.blocked())return toast('场景已变化，专项诊断未开始。');
    layoutProbe.start(qs('story-chat-box'),()=>{
     const st=liveStreamState,restore=r19ReadingRestore;
     return {sameSession:session===currentSessionId,generationActive:!!currentGenerationOwner(),settingsOpen:isSettingsOpen(),canonicalMessages:currentSessionData?.messages?.length||0,renderMode:currentSessionData?.renderMode||null,positioned:!!r19RenderState?.positioned,renderPass:r19RefreshPass,userIntent:r19StoryUserInteractionEpoch,regexPending:r19DisplayPending.length,regexLanes:r19DisplayLanes.size,regexTasks:r19DisplayTasksById.size,readingMode:!!readingMode,readingRestore:restore?{started:!!restore.started,placed:!!restore.placed,appearanceReady:!!restore.appearanceReady,windowPending:!!restore.windowPending}:null,stream:st?{followTail:st.followTail!==false,regexProcessing:!!st.regexProcessing,regexDirty:!!st.regexDirty,visualPaused:!!st.visualPaused,targetChars:st.targetText?.length||0,displayChars:st.displayText?.length||0,paints:st.paints||0,lastPaintDurationMs:st.lastPaintDurationMs??null,nativeUnits:st.nativeUnits??null,nativeCompiledUnits:st.nativeCompiledUnits??null}:null};
@@ -7397,12 +7475,139 @@ function renderDiagnosticsTab(box){
     void refreshDiagnosticsView();
 }
 const diagnosticRecoveryBusy=new Set();
-async function recoverDiagnosticReply(diagnosticId,expectedHudIdentity=null){
+async function inspectDiagnosticRecovery(record){
+  if(record.ledgerIdentity){
+    const response=await fetchStory('/sessions/'+encodeURIComponent(record.sessionId)+'/recover-reply/history','POST',{ledgerIdentity:record.ledgerIdentity},false);
+    if(!response.success)throw Error(response.msg||'账本正式正文查询失败。');
+    return response.data.mode==='uncommitted'?{mode:'unavailable',reason:'未找到可核对的已采纳账本正文。'}:response.data;
+  }
+  const compat=String(record.action||'').startsWith('compat_');
+  const committedStatus=record.status==='committed';
+  const unsettled=['requesting','provider_returned'].includes(record.status);
+  let compatCanRecover=false;
+  {
+    let plan;
+    if(compat)plan=await MimaCompatRuntime.recoverCompatHistoryReply(record);
+    else{
+      const response=await fetchStory('/sessions/'+encodeURIComponent(record.sessionId)+'/recover-reply/history','POST',{diagnosticId:record.id},false);
+      if(!response.success)throw Error(response.msg||'正式正文查询失败。');
+      plan=response.data;
+    }
+    if(plan.mode!=='uncommitted'&&(plan.mode!=='export'||plan.body))return plan;
+    compatCanRecover=plan.recoverUnsettled===true;
+    if(plan.mode==='export'||committedStatus||compat&&unsettled&&!compatCanRecover){
+      const candidate=await MimaDiagnosticJournal.candidatePreview(record.id);
+      return {...plan,mode:'export',body:candidate.raw,format:'provider',
+        reason:plan.reason||(compat?'原兼容回合尚未取得已结算的恢复权限。':'原日志仍待结算。')};
+    }
+  }
+  const candidate=await MimaDiagnosticJournal.candidatePreview(record.id);
+  if(!candidate.raw.trim())return {mode:'unavailable',reason:candidate.ledgerReadError?
+    '独立账本读取失败。原记录已保留，可重新打开查看。':'本机没有留下可恢复的正文。'};
+  const reason=candidate.complete?'找到完整的本机留存正文。':'本机只留下部分正文。';
+  if(unsettled){
+    if(compatCanRecover)return {mode:'compat-unsettled',body:candidate.raw,format:'provider',reason:reason+'提交前会核对兼容回合及其他页面。'};
+    if(record.sessionId!==currentSessionId||generationOwners.has(record.sessionId))
+      return {mode:'export',body:candidate.raw,format:'provider',reason:reason+'请在原剧情中结束或核对原请求。'};
+    return {mode:'unsettled',body:candidate.raw,format:'provider',reason:reason+'提交前会核对原任务与其他窗口。'};
+  }
+  if(['rejected','aborted','conflict'].includes(record.status))
+    return {mode:'failed',body:candidate.raw,format:'provider',reason:record.manualRecovery?'这条任务曾手动恢复过，可检查原文。':reason};
+  return {mode:'export',body:candidate.raw,format:'provider',reason:reason+'当前记录的任务状态无法核对。'};
+}
+
+async function restoreDiagnosticHistory(record,plan,stillSelected){
+  if(diagnosticRecoveryBusy.has(record.id)||!stillSelected())return;
+  const copy=plan.mode==='version'?'确认把原文恢复到同一条消息，并保留当前版本？':'确认把缺失的原文补回原消息位置？';
+  if(!confirm(copy)||!stillSelected())return;
+  const sessionAtStart=currentSessionId,nav=sessionNavigationEpoch;
+  diagnosticRecoveryBusy.add(record.id);
+  let settled=false;
+  try{
+    const request={confirmed:true,diagnosticId:record.id,mode:plan.mode,messageId:plan.messageId,expectedRevision:plan.revision,
+      ...(record.ledgerIdentity?{ledgerIdentity:record.ledgerIdentity}:{})};
+    let result;
+    if(String(record.action||'').startsWith('compat_')){
+      result=await MimaCompatRuntime.recoverCompatHistoryReply(record,request);
+    }else{
+      const response=await fetchStory('/sessions/'+encodeURIComponent(record.sessionId)+'/recover-reply/history','POST',request,false);
+      if(!response.success)throw Error(response.msg||'原正文恢复失败。');
+      result=response.data;
+    }
+    settled=true;
+    if(result.session&&sessionAtStart===record.sessionId&&sessionAtStart===currentSessionId&&nav===sessionNavigationEpoch){
+      currentSessionData=result.session;refreshChatBox({scrollToBottom:false});
+    }
+    if(result.sessionId)document.dispatchEvent(new CustomEvent('mima:manual-reply-restored',{detail:{sessionId:record.sessionId}}));
+    if(!result.alreadyRestored&&!record.ledgerIdentity)await MimaDiagnosticJournal.event(record.id,{type:'manual_recovery',messageId:result.messageId,action:record.action});
+    if(result.session)await refreshSessionSummaryList();
+    toast(result.alreadyRestored?'原文已在对应位置。':'已恢复原文并保存到剧情。');
+  }catch(error){toast((settled?'正文已保存，刷新或诊断标记失败：':'正文未恢复：')+error.message);}
+  finally{diagnosticRecoveryBusy.delete(record.id);}
+}
+
+function diagnosticRecoveryPanel(record,isCurrent){
+  const section=document.createElement('details');section.className='diag-reply-panel mima-diag-recovery';
+  const label=document.createElement('summary');label.textContent='手动恢复正文';
+  const host=document.createElement('div');section.append(label,host);
+  let version=0;
+  const update=()=>window.MimaNativePolish?.content(section);
+  section.ontoggle=async()=>{
+    const ticket=++version;host.replaceChildren();update();
+    if(!section.open)return;
+    const status=document.createElement('p');status.className='helper';status.setAttribute('role','status');
+    status.textContent='正在核对原任务和留存正文…';host.append(status);
+    const fresh=()=>isCurrent()&&section.isConnected&&section.open&&ticket===version;
+    try{
+      const plan=await inspectDiagnosticRecovery(record);
+      if(!fresh())return;
+      status.textContent=plan.reason;
+      if(!plan.body?.trim()){update();return;}
+      const controls=document.createElement('div');controls.className='toolbar';
+      const noun=plan.format==='canonical'?'正式正文':'本机留存文字';
+      const preview=document.createElement('details'),summary=document.createElement('summary');
+      summary.textContent='查看'+noun+' · '+plan.body.length.toLocaleString()+' 字符';preview.append(summary);
+      preview.ontoggle=()=>{
+        preview.querySelector('pre')?.remove();
+        if(preview.open){
+          const pre=document.createElement('pre');pre.className='prompt-pre';pre.textContent=plan.body;preview.append(pre);
+        }
+        update();
+      };
+      controls.append(makeToolButton('复制'+noun,async()=>{
+        try{await copyTextPortable(plan.body);toast(noun+'已复制。');}catch(error){toast('复制失败：'+error.message);}
+      }),makeToolButton('下载'+noun,()=>downloadText('MimaTAVERN-recovered-text.txt',plan.body)));
+      const restore=async()=>{
+        if(!fresh())return;
+        if(plan.mode==='unsettled')return recoverUnsettledGeneration({diagnosticId:record.id,sessionId:record.sessionId,
+          generationId:record.generationId,attempt:record.generationAttempt},fresh);
+        if(plan.mode==='failed'||plan.mode==='compat-unsettled')return recoverDiagnosticReply(record.id,null,fresh,plan.mode==='compat-unsettled');
+        return restoreDiagnosticHistory(record,plan,fresh);
+      };
+      if(['unsettled','compat-unsettled','failed','version','insert'].includes(plan.mode)){
+        const button=makeToolButton(plan.mode==='version'?'恢复这个历史版本':plan.mode==='insert'?'补回原消息':'恢复留存正文',async()=>{
+          button.disabled=true;
+          try{await restore();}finally{
+            if(fresh()){
+              button.disabled=false;void section.ontoggle();
+            }
+          }
+        });
+        button.classList.add('diag-recover-confirm');controls.prepend(button);
+      }
+      host.append(controls,preview);
+    }catch(error){if(fresh())status.textContent='正文核对失败：'+error.message;}
+    if(fresh())update();
+  };
+  return section;
+}
+
+async function recoverDiagnosticReply(diagnosticId,expectedHudIdentity=null,stillSelected=()=>true,allowCompatUnsettled=false){
     if(diagnosticRecoveryBusy.has(diagnosticId))return;
     diagnosticRecoveryBusy.add(diagnosticId);
     let restored=false;
     try{
-        const record=await MimaDiagnosticJournal.recoveryCandidate(diagnosticId,{allowPartial:true});
+        const record=await MimaDiagnosticJournal.recoveryCandidate(diagnosticId,{allowPartial:true,allowUnsettled:allowCompatUnsettled});
         // A quick action may outlive its error panel while the user switches stories.
         // Never confirm a recovery selected for another generation or session.
         if(expectedHudIdentity&&(record.sessionId!==expectedHudIdentity.sessionId||
@@ -7414,14 +7619,16 @@ async function recoverDiagnosticReply(diagnosticId,expectedHudIdentity=null){
           r19HudRecoveryDiagnosticId!==diagnosticId||
           r19FailedHudIdentity!==expectedHudIdentity.owner))
             throw new Error('失败任务或当前剧情已经变化，请重新打开对应的生成失败记录。');
+        if(!stillSelected())return false;
         const warning=record.recoveryIsPartial?'当前只保留了 '+record.rawRejectedReply.length+' 字符的片段，后半段可能缺失。将仅恢复这些实际保存的文字，不补写缺失内容。':'已找到 '+record.rawRejectedReply.length+' 字符的完整本机留存文本。';
         const finishWarning=record.finishKind&&record.finishKind!=='complete'?'\n注意：原模型结束标记为 '+record.finishKind+'（'+(record.finishReason||'未提供')+'）；本机原文留存完整不等于模型已正常写完。':'';
         if(!confirm(warning+finishWarning+'\n\n手动恢复跳过自动 HTML 结构复检，不重新请求模型，也不重跑输出正则。显示仍经过安全渲染及显示正则。\n发送将补回角色回复；重说将替换原目标并归档旧版本；续写将追加到原回复并保留旧版本。\n\n服务端的中断或截断标记仍保留。确定'+(record.recoveryIsPartial?'恢复现有片段':'恢复到原剧情')+'吗？'))return;
+        if(!stillSelected())return false;
         const selectedAtStart=currentSessionId,navigationAtStart=sessionNavigationEpoch;
         let result;
         if(String(record.action||'').startsWith('compat_')){
             if(typeof window.MimaCompatRuntime?.restoreRejectedReply!=='function')throw new Error('角色卡兼容恢复组件未加载，请完整更新本版本。');
-            result=await MimaCompatRuntime.restoreRejectedReply(diagnosticId,{confirmed:true,allowPartial:record.recoveryIsPartial===true});
+            result=await MimaCompatRuntime.restoreRejectedReply(diagnosticId,{confirmed:true,allowPartial:record.recoveryIsPartial===true,allowUnsettled:allowCompatUnsettled});
         }else{
             let response=await fetchStory('/sessions/'+encodeURIComponent(record.sessionId)+'/recover-reply','POST',{diagnosticId,confirmed:true,allowPartial:record.recoveryIsPartial===true});
             if(!response.success&&response.code==='E_REPLY_RECOVERY_EDITED_TIMELINE'&&record.action==='send'){
@@ -7431,7 +7638,7 @@ async function recoverDiagnosticReply(diagnosticId,expectedHudIdentity=null){
             }
             if(!response.success&&response.code==='E_REPLY_RECOVERY_STALE'&&record.action==='send'){
                 const approved=confirm('原失败请求已被后来的一次请求替换。若原用户消息仍是当前剧情最后一条、而新请求也已结束，可以把这份已收到的文字补回为单独的 Assistant 回复。\n\n不会重发 API、覆盖已有角色回复或改写其它剧情；若已有后续消息或请求还在进行，系统将拒绝。要核对并尝试补回吗？');
-                if(approved)response=await fetchStory('/sessions/'+encodeURIComponent(record.sessionId)+'/recover-reply','POST',{diagnosticId,confirmed:true,allowPartial:record.recoveryIsPartial===true,recoverSupersededAsLatest:true});
+                if(approved&&stillSelected())response=await fetchStory('/sessions/'+encodeURIComponent(record.sessionId)+'/recover-reply','POST',{diagnosticId,confirmed:true,allowPartial:record.recoveryIsPartial===true,recoverSupersededAsLatest:true});
             }
             if(!response.success)throw new Error(response.msg||'未恢复，原剧情保持不变；诊断原文仍可下载。');
             result=response.data;
@@ -7452,7 +7659,7 @@ async function recoverDiagnosticReply(diagnosticId,expectedHudIdentity=null){
         }catch(e){notice+='；界面刷新失败，请重新打开原剧情';console.error('手动恢复已提交，界面刷新失败',e);}
         toast((result.alreadyRestored?'这条回复已经手动恢复，没有重复写入':result.editedTimelineOwnerApproved?'已按你的确认保存新回复，此前编辑保留，没有重新请求模型':record.recoveryIsPartial?'已恢复现有片段，缺失部分未补写，没有请求模型':'已手动恢复到原剧情，没有重新请求模型')+notice);
     }catch(e){toast((restored?'回复已保存，后续操作失败：':'无法恢复：')+e.message);}
-    finally{diagnosticRecoveryBusy.delete(diagnosticId);if(settingsTab==='diagnostics')await refreshDiagnosticsView();}
+    finally{diagnosticRecoveryBusy.delete(diagnosticId);if(settingsTab==='diagnostics'&&isSettingsOpen())await refreshDiagnosticsView();}
     return restored;
 }
 async function reviewRejectedDiagnosticHtml(record){
@@ -7493,10 +7700,11 @@ function diagnosticHtmlCodeRepairButton(record){
 }
 function diagnosticRecoveryButton(record){
     const b=document.createElement('button');b.type='button';b.className='ghost-btn diag-recover-button';
-    b.textContent=record.manualRecovery?'♻ 已手动恢复':diagnosticRecoveryBusy.has(record.id)?'正在恢复…':'♻ 手动恢复';
-    b.disabled=!!record.manualRecovery||diagnosticRecoveryBusy.has(record.id);
+    b.textContent=record.manualRecovery?'♻ 核对已恢复正文':diagnosticRecoveryBusy.has(record.id)?'正在恢复…':'♻ 手动恢复';
+    b.disabled=diagnosticRecoveryBusy.has(record.id);
     b.title='恢复已收到的文本，不重新请求模型；空文本、诊断被裁剪或原任务变化时会说明原因。';
-    b.onclick=()=>void recoverDiagnosticReply(record.id);return b;
+    b.onclick=async()=>{diagnosticViewState.selectedId=record.id;await refreshDiagnosticsView();
+      if(diagnosticViewState.selectedId===record.id)document.querySelector('.mima-diag-recovery')?.setAttribute('open','');};return b;
 }
 async function refreshDiagnosticsView(){
     const refreshId=++diagnosticViewRefreshSequence,epoch=settingsRenderEpoch;
@@ -7507,7 +7715,7 @@ async function refreshDiagnosticsView(){
       root===qs('diag-list')&&sessionId===(diagnosticViewState.scope==='session'?currentSessionId:null);
     let page;
     try{page=await MimaDiagnosticJournal.listSummaries({sessionId,errorsOnly:diagnosticViewState.kind==='errors',cursor:diagnosticViewState.page*20,limit:20});}
-    catch(e){if(fresh()){status.textContent=`独立日志读取失败：${e.message}。未删除诊断或剧情资料。`;root.textContent='';detail.textContent='';window.MimaNativePolish?.refresh(root);}console.error('诊断日志读取失败',e);return;}
+    catch(e){if(fresh()){status.textContent=`独立日志读取失败：${e.message}。未删除诊断或剧情资料。`;root.textContent='';detail.textContent='';window.MimaNativePolish?.content(root);}console.error('诊断日志读取失败',e);return;}
     if(!fresh())return;
     if(page.total>0&&!page.items.length&&diagnosticViewState.page>0){diagnosticViewState.page=0;return refreshDiagnosticsView();}
     const {items:records,total,nextCursor}=page,policy=MimaDiagnosticJournal.status();
@@ -7544,14 +7752,14 @@ async function refreshDiagnosticsView(){
         next.onclick=()=>{diagnosticViewState.page++;diagnosticViewState.selectedId=null;void refreshDiagnosticsView();};
         bar.append(previous,next);root.appendChild(bar);
     }
-    window.MimaNativePolish?.refresh(root);
+    window.MimaNativePolish?.content(root);
     const summary=records.find(r=>r.id===diagnosticViewState.selectedId);
     if(!summary)return;
     let record;
     try{record=await MimaDiagnosticJournal.getForDisplay(summary.id);}
-    catch(error){if(fresh()){status.textContent='单条诊断读取失败（原文保留）：'+error.message;window.MimaNativePolish?.refresh(status);}return;}
+    catch(error){if(fresh()){status.textContent='单条诊断读取失败（原文保留）：'+error.message;window.MimaNativePolish?.content(status);}return;}
     if(!fresh()||summary.id!==diagnosticViewState.selectedId)return;
-    if(!record){status.textContent='所选诊断已经被其他窗口删除。';window.MimaNativePolish?.refresh(status);return;}
+    if(!record){status.textContent='所选诊断已经被其他窗口删除。';window.MimaNativePolish?.content(status);return;}
     const wrap=document.createElement('div'),toolbar=document.createElement('div');wrap.className='diag-detail entry-card';toolbar.className='toolbar';
     const heading=document.createElement('h4');heading.textContent='诊断详情 · '+requestAuditOperationLabel(record.requestAudit?.operation||record.action);wrap.appendChild(heading);
     const info=document.createElement('div');info.className='row-sub';
@@ -7562,11 +7770,20 @@ async function refreshDiagnosticsView(){
     const replyBody=document.createElement('div');replyBody.append(textStatus);
     replyBox.append(replyHead,replyBody);
     const archiveBytes=summary.entryBytes==null||summary.hasCandidate&&summary.candidateBytes==null?null:summary.entryBytes+(summary.candidateBytes||0);
-    renderActualApiMessages(wrap,{requestAudit:record.requestAudit,requestTokenEstimate:record.requestTokenEstimate,
-      messageSources:record.messageSources,localArchiveBytes:archiveBytes},{actual:true,record});
+    const requestPanel=document.createElement('details'),requestTitle=document.createElement('summary');
+    requestTitle.textContent='查看实际请求与来源';
+    requestPanel.append(requestTitle);
+    requestPanel.ontoggle=()=>{
+      if(!requestPanel.open)requestPanel.querySelectorAll(':scope > :not(summary)').forEach(el=>el.remove());
+      else if(fresh()&&requestPanel.childElementCount===1)renderActualApiMessages(requestPanel,{
+        requestAudit:record.requestAudit,requestTokenEstimate:record.requestTokenEstimate,
+        messageSources:record.messageSources,localArchiveBytes:archiveBytes},{actual:true,record});
+      window.MimaNativePolish?.content(requestPanel);
+    };
     const technical=document.createElement('details'),technicalTitle=document.createElement('summary');
     technicalTitle.textContent='请求参数与传输详情';technical.append(technicalTitle,info);
-    wrap.append(technical,replyBox,toolbar);
+    const recovery=diagnosticRecoveryPanel(record,()=>fresh()&&record.id===diagnosticViewState.selectedId);
+    wrap.append(recovery,replyBox,requestPanel,technical,toolbar);
     function actionButton(label,fn){const b=document.createElement('button');b.type='button';b.className='ghost-btn';b.textContent=label;b.onclick=fn;toolbar.appendChild(b);return b;}
     let retained=null,readingRetained=null;
     async function readRetained(){
@@ -7617,8 +7834,13 @@ async function refreshDiagnosticsView(){
     if(record.requestTruncated){const warning=document.createElement('p');warning.className='helper';warning.textContent='请求超过诊断留存上限，客户端只保存来源摘要，不包含完整提示词。不会影响网络发送。';wrap.appendChild(warning);}
     if(record.error){
         const errorDetails=document.createElement('details'),summary=document.createElement('summary');summary.textContent='技术错误详情（需要时展开）';
-        const error=document.createElement('pre');error.className='prompt-pre';error.textContent=JSON.stringify(record.error,null,2);
-        errorDetails.append(summary,error);wrap.appendChild(errorDetails);
+        errorDetails.append(summary);
+        errorDetails.ontoggle=()=>{
+          errorDetails.querySelector('pre')?.remove();
+          if(errorDetails.open){const error=document.createElement('pre');error.className='prompt-pre';error.textContent=JSON.stringify(record.error,null,2);errorDetails.append(error);}
+          window.MimaNativePolish?.content(errorDetails);
+        };
+        wrap.appendChild(errorDetails);
     }
     let replyView=0;
     replyBox.ontoggle=async()=>{
@@ -7645,7 +7867,7 @@ async function refreshDiagnosticsView(){
           }
         }
       }catch(error){if(fresh()&&replyBox.open&&ticket===replyView)textStatus.textContent='正文读取失败：'+error.message;}
-      window.MimaNativePolish?.refresh(qs('settings-content'));
+      window.MimaNativePolish?.content(qs('settings-content'));
     };
     actionButton('复制留存正文',async()=>{try{const c=await readRetained();if(!c.raw)throw Error('没有可复制的正文');await copyTextPortable(c.raw);toast('已复制留存正文');}catch(e){toast('复制失败：'+e.message);}});
     actionButton('下载留存正文',async()=>{try{const c=await readRetained();if(!c.raw)throw Error('没有可下载的正文');downloadText('咪嘛馆-未采纳正文.txt',c.raw);}catch(e){toast('下载失败：'+e.message);}});
@@ -7655,7 +7877,7 @@ async function refreshDiagnosticsView(){
         const note=document.createElement('p');note.className='helper';note.textContent=record.manualRecovery?'这条已手动恢复；原始诊断仍保留。':'手动恢复时仍会核对原请求身份和 History 版本，不重发模型请求。';wrap.appendChild(note);
     }
     (selectedRow||detail).appendChild(wrap);
-    window.MimaNativePolish?.refresh(qs('settings-content'));
+    window.MimaNativePolish?.content(qs('settings-content'));
 }
 function releaseEditorKeyboardForSave(){
  // The form values have already been captured; release the active iOS input before
@@ -7752,14 +7974,14 @@ function updateGenerationTaskViewerShortcut(session=currentSessionData){
  const btn=qs('generation-task-viewer-open');if(!btn)return;
  const last=latestGenerationInfo(session);btn.classList.toggle('hidden',!currentSessionId||!last);
  if(last){btn.textContent=last.status==='prepared'?'◷ 上轮状态':last.status==='completed'?'✓ 上轮结果':'◷ 上轮记录';}
- window.MimaNativePolish?.refresh(btn);
+ window.MimaNativePolish?.content(btn);
 }
 let r19UnsettledRecovery=null;
-function closeGenerationTaskViewer(){r19TaskViewerReadToken++;r19UnsettledRecovery=null;qs('generation-task-manual-recover')?.classList.add('hidden');qs('generation-task-viewer')?.classList.add('hidden');r19TaskViewerCopiedText='';}
+function closeGenerationTaskViewer(){r19TaskViewerReadToken++;qs('generation-task-recovery-panel')?.remove();r19UnsettledRecovery=null;qs('generation-task-manual-recover')?.classList.add('hidden');qs('generation-task-viewer')?.classList.add('hidden');r19TaskViewerCopiedText='';}
 async function openGenerationTaskViewer(){
  const viewer=qs('generation-task-viewer'),status=qs('generation-task-status'),body=qs('generation-task-text');
  if(!viewer||!currentSessionId)return;
- viewer.classList.remove('hidden');status.textContent='正在读取本地记录…';body.textContent='';r19UnsettledRecovery=null;qs('generation-task-manual-recover')?.classList.add('hidden');
+ qs('generation-task-recovery-panel')?.remove();viewer.classList.remove('hidden');status.textContent='正在读取本地记录…';body.textContent='';r19UnsettledRecovery=null;qs('generation-task-manual-recover')?.classList.add('hidden');
  const button=qs('generation-task-manual-recover');if(button)button.textContent='手动恢复本机文字';
  const sessionId=currentSessionId,nav=sessionNavigationEpoch,readToken=++r19TaskViewerReadToken;
  try{
@@ -7805,27 +8027,40 @@ async function openGenerationTaskViewer(){
        status.textContent+='\n诊断正文缺失时，可由主人明确确认恢复账本中的实际片段；不会补造缺失结尾。';
      }
    }
-   if(entry.status==='prepared'&&!localActive&&!draftProblem){
-     const identity={sessionId,generationId:entry.id,attempt:entry.attempt};
-     const record=await MimaDiagnosticJournal.findGeneration({sessionId,generationId:entry.id,attempt:entry.attempt,action:entry.action,statuses:['requesting','provider_returned']});
-     if(record&&currentSessionId===sessionId&&nav===sessionNavigationEpoch&&readToken===r19TaskViewerReadToken&&!viewer.classList.contains('hidden')){
-       const candidate=await MimaDiagnosticJournal.candidatePreview(record.id);
-       if(currentSessionId!==sessionId||nav!==sessionNavigationEpoch||readToken!==r19TaskViewerReadToken||viewer.classList.contains('hidden'))return;
-       if(candidate.raw.trim()&&(candidate.source==='full_candidate'||candidate.raw===draft)){
-         r19UnsettledRecovery={...identity,diagnosticId:record.id,rawChars:candidate.raw.length,complete:candidate.complete};
-         r19TaskViewerCopiedText=candidate.raw;body.textContent=candidate.raw;
-         qs('generation-task-manual-recover')?.classList.remove('hidden');
-         status.textContent+='\n本机留存可申请手动恢复；操作前会再次核对原任务身份和其他窗口。';
-       }
+   const record=entry.manualRecovery===true&&entry.partialCapture===true&&entry.action==='send'?
+     {id:'ledger:'+entry.id+':'+entry.attempt,sessionId,generationId:entry.id,generationAttempt:entry.attempt,action:'send',ledgerIdentity:{generationId:entry.id,attempt:entry.attempt}}:
+     await MimaDiagnosticJournal.findGeneration({sessionId,generationId:entry.id,attempt:entry.attempt,action:entry.action});
+   const fresh=()=>currentSessionId===sessionId&&nav===sessionNavigationEpoch&&readToken===r19TaskViewerReadToken&&!viewer.classList.contains('hidden');
+   if(record&&fresh()){
+     r19UnsettledRecovery={mode:'review',record,navigation:nav,readToken};
+     if(button){button.textContent='手动恢复正文';button.classList.remove('hidden');}
+     if(hasSavedReply){
+       try{
+         const plan=await inspectDiagnosticRecovery(record);
+         if(!fresh())return;
+         r19TaskViewerCopiedText=plan.body||'';body.textContent=plan.body||plan.reason;
+         status.textContent+='\n原任务正文核对：'+plan.reason;
+       }catch(error){if(fresh()){r19TaskViewerCopiedText='';body.textContent='原任务正文核对失败：'+error.message;}}
      }
    }
  }catch(error){if(currentSessionId===sessionId&&nav===sessionNavigationEpoch&&readToken===r19TaskViewerReadToken&&!viewer.classList.contains('hidden')){status.textContent='本地读取失败，历史未被更改：'+error.message;body.textContent='';r19TaskViewerCopiedText='';}}
 }
-async function recoverUnsettledGeneration(){
- const identity=r19UnsettledRecovery;
+async function recoverUnsettledGeneration(identity=r19UnsettledRecovery,stillSelected=()=>true){
+ if(identity?.mode==='review'){
+   const viewer=qs('generation-task-viewer');
+   const fresh=()=>currentSessionId===identity.record.sessionId&&sessionNavigationEpoch===identity.navigation&&
+     r19TaskViewerReadToken===identity.readToken&&!viewer.classList.contains('hidden');
+   if(!fresh())return;
+   const record=identity.record.ledgerIdentity?identity.record:await MimaDiagnosticJournal.getForRecovery(identity.record.id);
+   if(!fresh()||!record)return;
+   const panel=diagnosticRecoveryPanel(record,fresh);panel.id='generation-task-recovery-panel';
+   qs('generation-task-recovery-panel')?.remove();
+   qs('generation-task-text').after(panel);panel.open=true;return;
+ }
  if(identity?.mode==='ledger')return recoverFailedStreamLedgerFromViewer(identity);
  if(identity?.mode==='diagnostic')return recoverDiagnosticReply(identity.diagnosticId);
  const navigationAtStart=sessionNavigationEpoch;
+ if(!stillSelected())return false;
  if(!identity||diagnosticRecoveryBusy.has(identity.diagnosticId)||currentSessionId!==identity.sessionId)return toast('原任务身份已经变化，请重新打开上轮状态');
  if(generationOwners.has(identity.sessionId))return toast('本窗口的生成仍在进行，不能提前恢复');
  diagnosticRecoveryBusy.add(identity.diagnosticId);
@@ -7841,8 +8076,10 @@ async function recoverUnsettledGeneration(){
    const record=await MimaDiagnosticJournal.getForRecovery(identity.diagnosticId);
    const candidate=await MimaDiagnosticJournal.candidatePreview(identity.diagnosticId);
    if(!record||record.sessionId!==identity.sessionId||record.generationId!==identity.generationId||record.generationAttempt!==identity.attempt||!['requesting','provider_returned'].includes(record.status)||!candidate.raw.trim()||(candidate.source!=='full_candidate'&&candidate.raw!==read.text))throw Error('诊断与临时正文不再匹配；未改动剧情');
+   if(!stillSelected()||currentSessionId!==identity.sessionId||sessionNavigationEpoch!==navigationAtStart)return false;
    const kind=candidate.complete?'已保留的完整正文':'目前实际保存的片段（后半段可能缺失）';
    if(!confirm(`本机找到 ${candidate.raw.length} 字符${kind}。\n\n其他窗口未回应不代表原请求已经结束。若原请求仍在运行，本次手动提交可能使它无法再自动结算。\n\n确定按原发送／重说／续写位置恢复吗？不会重发模型请求，也不会补造文字。`))return;
+   if(!stillSelected()||currentSessionId!==identity.sessionId||sessionNavigationEpoch!==navigationAtStart)return false;
    const result=await fetchStory(`/sessions/${encodeURIComponent(identity.sessionId)}/recover-reply`,'POST',{diagnosticId:record.id,confirmed:true,allowPartial:!candidate.complete,allowUnsettled:true});
    if(!result.success)throw Error(result.msg||'恢复失败，未改动剧情');
    restored=true;
@@ -7855,7 +8092,8 @@ async function recoverUnsettledGeneration(){
    }catch(error){notice+='；页面刷新失败，请重新打开该剧情';console.error('正文已保存，界面后处理失败',error);}
    toast((result.data.alreadyRestored?'该回复已经恢复，没有重复写入':'已手动恢复本机留存正文，没有重发模型请求')+notice);
  }catch(error){toast((restored?'正文已保存，但后续操作失败：':'未恢复：')+error.message);console.error('原任务恢复流程异常',error);}
- finally{diagnosticRecoveryBusy.delete(identity.diagnosticId);}
+ finally{diagnosticRecoveryBusy.delete(identity.diagnosticId);if(restored&&settingsTab==='diagnostics'&&isSettingsOpen())await refreshDiagnosticsView();}
+ return restored;
 }
 function downloadGenerationTaskViewerText(){
  if(!r19TaskViewerCopiedText)return toast('本机未找到可下载的正文片段');
@@ -8038,7 +8276,7 @@ function toggleUIState(generating){
     const footerRecovery=qs('generation-reconcile-footer');
     if(footerRecovery){const blocked=!!visible&&!currentGenerationOwner();footerRecovery.classList.toggle('hidden',!blocked);footerRecovery.disabled=!blocked;footerRecovery.textContent=verification?.status==='checking'?'↻ 核对中':r19DraftReadBlocked.has(currentSessionId)?'↻ 免费核对草稿':'↻ 免费核对失败轮';footerRecovery.title='仅核对本机旧任务和剧情，不调用模型';}
     qs('stop-btn').classList.toggle('hidden',!currentGenerationOwner());qs('generation-stop-inline')?.classList.toggle('hidden',!currentGenerationOwner());
-    window.MimaNativePolish?.refresh(qs('stop-btn'));
+    window.MimaNativePolish?.content(qs('stop-btn'));
     // After the send's durable saved_user receipt, the original input was
     // cleared by clearSubmittedDraft. The next draft can be typed while the
     // model streams, but the SEND action stays locked until settlement.
@@ -8074,7 +8312,7 @@ function beginGenerationProgress(action){r19FailedHudReadToken++;r19FailedHudIde
  toggleUnknownGenerationActions(false);
  hideFailedStreamControls();qs('generation-recovery-draft')?.classList.add('hidden');qs('generation-copy-failed-stream')?.classList.add('hidden');deferredGenerationProgress=null;currentGenerationAction=action;lastGenerationFailure=null;contextRecoveryReceipt=null;setGenerationRetryVisible(false);setGenerationPanelMinimized(false);qs('generation-capacity-recovery')?.classList.add('hidden');qs('generation-resume-unanswered')?.classList.add('hidden');const panel=qs('generation-panel');panel?.classList.remove('hidden','error','done');setGenerationProgress({percent:4,label:generationActionLabel(action),detail:'正在准备本轮剧情…'})}
 function isStoryNearBottom(box,threshold=96){return !box||((box.scrollHeight-box.scrollTop-box.clientHeight)<=threshold)}
-function updateStoryFollowButton(){const b=qs('story-follow-stream');if(!b)return;b.classList.toggle('hidden',!liveStreamState||liveStreamState.followTail!==false);window.MimaNativePolish?.refresh(qs('story-chat-box'));}
+function updateStoryFollowButton(){qs('story-follow-stream')?.classList.toggle('hidden',!liveStreamState||liveStreamState.followTail!==false);}
 function resumeStoryStreamFollow(){
  if(!liveStreamState)return;
  liveStreamState.followSuspended=false;
@@ -8351,7 +8589,8 @@ async function renderLiveStreamText(){
           st.paints=(st.paints||0)+1;st.lastPaintDurationMs=performance.now()-started;
           st.totalPaintDurationMs=(st.totalPaintDurationMs||0)+st.lastPaintDurationMs;st.maxPaintDurationMs=Math.max(st.maxPaintDurationMs||0,st.lastPaintDurationMs);
           if(st.paints===1)persistStoryUiTiming(st.owner,'ui_first_visible',st);
-          const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)box.scrollTop=box.scrollHeight;updateStoryFollowButton();return;
+          const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)box.scrollTop=box.scrollHeight;
+          window.MimaNativePolish?.content(box);updateStoryFollowButton();return;
         }
         r19NativeHosts.delete(st.contentNode);
         // HTML needs the complete safe sanitizer; arbitrary display regex and
@@ -8370,7 +8609,7 @@ async function renderLiveStreamText(){
           st.maxPaintDurationMs=Math.max(st.maxPaintDurationMs||0,st.lastPaintDurationMs);
           if(st.paints===1)persistStoryUiTiming(st.owner,'ui_first_visible',st);
           const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)box.scrollTop=box.scrollHeight;
-          updateStoryFollowButton();return;
+          window.MimaNativePolish?.content(box);updateStoryFollowButton();return;
         }
         st.plainStream=null;
         const canReuseHtml=renderMode==='safe_html'&&
@@ -8385,7 +8624,7 @@ async function renderLiveStreamText(){
             st.maxPaintDurationMs=Math.max(st.maxPaintDurationMs||0,st.lastPaintDurationMs);
             if(st.paints===1)persistStoryUiTiming(st.owner,'ui_first_visible',st);
             const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)box.scrollTop=box.scrollHeight;
-            updateStoryFollowButton();return;
+            window.MimaNativePolish?.content(box);updateStoryFollowButton();return;
           }
           safeHtmlFastRejected=true;
         }else if(renderMode!=='safe_html')st.safeHtmlStream=null;
@@ -8442,7 +8681,7 @@ async function renderLiveStreamText(){
           st.maxPaintDurationMs=Math.max(st.maxPaintDurationMs||0,st.lastPaintDurationMs);
         st.paints=(st.paints||0)+1;
         if(st.paints===1)persistStoryUiTiming(st.owner,'ui_first_visible',st);
-        updateStoryFollowButton();
+        window.MimaNativePolish?.content(box);updateStoryFollowButton();
         if(st.displayText!==raw)st.regexDirty=true;
     }finally{
         st.regexProcessing=false;
@@ -8518,7 +8757,7 @@ function ensureLiveStreamBubble(owner=currentGenerationOwner()){
         liveStreamState.followSuspended=true;liveStreamState.followTail=false;updateStoryFollowButton();
       }
     },true);
-    div.append(header,content);box.appendChild(div);
+    div.append(header,content);box.appendChild(div);window.MimaNativePolish?.content(box);
     liveStreamState={owner,node:div,contentNode:content,targetText:'',displayText:'',timer:null,followTail:isStoryNearBottom(box),followSuspended:false,lastPaintAt:0,paints:0};
     updateStoryFollowButton();return liveStreamState;
 }
@@ -8623,7 +8862,9 @@ function clearLiveStream(){
     if(liveStreamState?.renderTimer)cancelAnimationFrame(liveStreamState.renderTimer);
     if(liveStreamState?.paints)persistStoryUiTiming(liveStreamState.owner,'ui_last_visible',liveStreamState);
     window.MimaReadingPaper?.release(liveStreamState?.contentNode);
-    if(liveStreamState?.node?.isConnected)liveStreamState.node.remove();
+    if(liveStreamState?.node?.isConnected){
+      const port=liveStreamState.node.parentElement;liveStreamState.node.remove();window.MimaNativePolish?.content(port);
+    }
     liveStreamState=null;updateStoryFollowButton();
 }
 function finishGenerationProgress(owner,stopped=false){
@@ -9213,7 +9454,7 @@ function r19RenderDisplayFailure(task,error){
  const raw=document.createElement('pre');raw.className='mima-display-regex-raw';
  raw.textContent=task.source; // literal text, never innerHTML; usable even if regex worker hangs.
  task.content.append(warning,retry,raw);
- window.MimaNativePolish?.refresh(task.content);
+ window.MimaNativePolish?.content(task.content);
  task.onSettled?.();
 }
 function r19RenderDisplayResult(task,transformed){
@@ -9238,7 +9479,7 @@ function r19RenderDisplayResult(task,transformed){
  content.replaceChildren();appendRenderedContent(content,cleanCorruptText(transformed),allowHtml,true,{resources});
  if(allowHtml)window.MimaReadingPaper?.commit(content,task.sessionId,task.messageId,r19RegexRenderToken());
  node.dataset.mimaDisplayRegex='ready';
- window.MimaNativePolish?.refresh(content);
+ window.MimaNativePolish?.content(content);
  task.onSettled?.();
 }
 function r19EnqueueDisplayRegex(tasks,sessionId,token){
@@ -9508,7 +9749,7 @@ function refreshChatBox(options={}){
  const renderPass=++r19RefreshPass,userIntent=r19StoryUserInteractionEpoch;
  if(!box)return;
  const messages=currentSessionData?.messages||[];
- if(!messages.length){window.MimaNativeHistoryWindow?.reset();r19DisplayContext(currentSessionId,r19RegexRenderToken());r19RenderState={sessionId:currentSessionId,renderMode:null,roleNames:'',regexToken:'',nodes:new Map()};for(const child of [...box.children])if(!child.classList.contains('mima-theater-shelf')){window.MimaReadingPaper?.release(child);child.remove();}const empty=document.createElement('div');empty.innerHTML=`<div class="empty-state"><div class="empty-icon">${currentChar()?'<span class="mima-gothic-empty-icon" aria-hidden="true"></span>':'🍷'}</div><h2>${escapeHtml(currentChar()?.name||'这个宇宙还是空的')}</h2><p>${currentChar()?.firstMessage?'角色卡里有开场白，可以在角色设置中插入。':'写下第一句话，剧情从这里开始。'}</p><button class="ghost-btn" onclick="MimaCompatUI.open()">🎴 尝试解析 SillyTavern 角色卡</button></div>`;box.append(...empty.childNodes);window.MimaHistoryNavigator?.sync(currentSessionId,messages);window.MimaPlayTools?.ensure('native',box);window.MimaNativePolish?.refresh(box);return;}
+ if(!messages.length){window.MimaNativeHistoryWindow?.reset();r19DisplayContext(currentSessionId,r19RegexRenderToken());r19RenderState={sessionId:currentSessionId,renderMode:null,roleNames:'',regexToken:'',nodes:new Map()};for(const child of [...box.children])if(!child.classList.contains('mima-theater-shelf')){window.MimaReadingPaper?.release(child);child.remove();}const empty=document.createElement('div');empty.innerHTML=`<div class="empty-state"><div class="empty-icon">${currentChar()?'<span class="mima-gothic-empty-icon" aria-hidden="true"></span>':'🍷'}</div><h2>${escapeHtml(currentChar()?.name||'这个宇宙还是空的')}</h2><p>${currentChar()?.firstMessage?'角色卡里有开场白，可以在角色设置中插入。':'写下第一句话，剧情从这里开始。'}</p><button class="ghost-btn" onclick="MimaCompatUI.open()">🎴 尝试解析 SillyTavern 角色卡</button></div>`;box.append(...empty.childNodes);window.MimaHistoryNavigator?.sync(currentSessionId,messages);window.MimaPlayTools?.ensure('native',box);window.MimaNativePolish?.content(box);return;}
  const start=performance.now();
  const roles=[currentUser()?.name||'你',currentChar()?.name||'',!!currentSessionData?.promptSettings?.outputContract?.requireHtml].join('|');
  const regexToken=r19RegexRenderToken();
@@ -9574,7 +9815,7 @@ function refreshChatBox(options={}){
    if(window.MimaReadingPaper?.active())for(const child of box.children)window.MimaReadingPaper.release(child);
    if(theaterHeader)box.replaceChildren(theaterHeader,staging);else box.replaceChildren(staging);
  }else while(cursor){const following=cursor.nextSibling;window.MimaReadingPaper?.release(cursor);cursor.remove();cursor=following;}
- window.MimaNativePolish?.refresh(box);
+ window.MimaNativePolish?.content(box);
  r19RenderState={sessionId:currentSessionId,owner:currentSessionData,renderMode:currentSessionData?.renderMode,roleNames:roles,regexToken,nodes:next};
  const anchor=options.readerAnchorLite,anchorNode=anchor&&next.get(anchor.messageId)?.el;
  const restore=anchorNode?{id:renderedSessionId,box,node:anchorNode,offset:anchor.offset,intent:userIntent,

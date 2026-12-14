@@ -5228,6 +5228,21 @@
     if(action==='continue'&&target&&continuationKind==='suffix'&&isManuallyRecoveredReply(sourceBeforeReply.find(m=>m.id===target.id))){
       const continued=session.messages.find(m=>m.id===target.id);continued.metadata.manualRecovery={...continued.metadata.manualRecovery,contentFingerprint:manualReplyFingerprint(continued)};
     }
+    const replacesTarget=target&&(action==='regenerate'||action==='continue'&&continuationKind==='suffix');
+    const resultIndex=replacesTarget?session.messages.findIndex(m=>m.id===target.id):session.messages.length-1;
+    const resultMessage=session.messages[resultIndex];
+    let resultLocator=null;
+    if(diagnosticId){
+      try{
+        const rawSha256=await exactDigest(resultMessage.rawContent);
+        const contentSha256=resultMessage.content===resultMessage.rawContent?rawSha256:await exactDigest(resultMessage.content);
+        resultLocator={diagnosticId,sessionId:id,generationId:pending.id,attempt:pending.attempt,action,
+          messageId:resultMessage.id,fromMessageId:target?.id||null,rawSha256,contentSha256,
+          beforeId:session.messages[resultIndex-1]?.id||null,afterId:session.messages[resultIndex+1]?.id||null,
+          branchId:resultMessage.branchId||'main'};
+        resultMessage.metadata.generationResult=resultLocator;
+      }catch(error){console.error('已接收正文的历史定位证据生成失败；原候选继续留存',error);}
+    }
     const generatedMessages=clone(session.messages);let saved=null;
     for(let commitAttempt=0;commitAttempt<3;commitAttempt++){
       const persisted=await refreshPersistedSession(id);
@@ -5237,7 +5252,7 @@
       // Rebase the one generated turn onto a verified current Session. Style,
       // manual memory and other settings changed while thinking are retained.
       state=persisted;
-      try{saved=await saveSession({...latest,messages:generatedMessages,pendingGeneration:null,lastGeneration:{id:pending.id,attempt:pending.attempt,action:pending.action,status:'completed',preparedAt:pending.preparedAt,settledAt:nowIso(),resultMessageId:action==='regenerate'&&target?.id?target.id:action==='continue'&&continuationKind==='suffix'&&target?.id?target.id:[...generatedMessages].reverse().find(m=>m.role==='assistant')?.id||null},legacyMemoryQuarantined:latest.legacyMemoryQuarantined||session.legacyMemoryQuarantined},{signal});break;}
+      try{saved=await saveSession({...latest,messages:generatedMessages,pendingGeneration:null,lastGeneration:{id:pending.id,attempt:pending.attempt,action:pending.action,status:'completed',preparedAt:pending.preparedAt,settledAt:nowIso(),resultMessageId:resultMessage.id},legacyMemoryQuarantined:latest.legacyMemoryQuarantined||session.legacyMemoryQuarantined},{signal});break;}
       catch(e){if(!String(e?.message||'').includes('E_CANONICAL_CONFLICT')||commitAttempt===2)throw e;}
     }
     storyMark('canonical_committed',{messageCount:saved.messages.length});
@@ -5248,9 +5263,22 @@
     if(diagnosticId){
       // Canonical settlement already succeeded. Diagnostics are an independent
       // projection and cannot convert a delivered reply into a false failure.
-      try{await journal.event(diagnosticId,{type:'settlement',status:'committed',finishKind:storyResultMeta.finishKind,finishReason:storyResultMeta.finishReason,localCompletion:storyResultMeta.localCompletion===true});
+      try{
+        const outcome={finishKind:storyResultMeta.finishKind,finishReason:storyResultMeta.finishReason,localCompletion:storyResultMeta.localCompletion===true};
+        if(resultLocator){
+          // Reuse a verified complete stream for provider bytes where possible.
+          // Preserve canonical output separately only if it differs in bytes.
+          const {content,rawContent,mode,canonLevel,branchId,parentMessageId,time,emotion,isEdited}=resultMessage;
+          const fields=['source','replyProtocolRef','displayResourceProtocolRef','displayAppliedPackIds','shortProtocolEdit',
+            'previousMessageId','continuedFromMessageId','continuationMode','manualRecovery','generationResult'];
+          const metadata=Object.fromEntries(fields.filter(key=>Object.hasOwn(resultMessage.metadata,key)).map(key=>[key,resultMessage.metadata[key]]));
+          await journal.commitReply(diagnosticId,{locator:resultLocator,message:{id:resultMessage.id,role:'assistant',content,rawContent,
+            mode,canonLevel,branchId,parentMessageId,time,emotion,isEdited,metadata},providerRaw:diagnosticCandidate,
+            useStream:!draftDegraded&&lastStream===diagnosticCandidate&&persistedChars===lastStream.length&&!!lastStream,
+            pinProvider:!!separatedTail.trim()||boundaryDiagnosticProblem,...outcome});
+        }else await journal.event(diagnosticId,{type:'settlement',status:'committed',...outcome});
         if(boundaryDiagnosticProblem)emitProgress(progress,{phase:'diagnostic_degraded',detail:'角色回复已保存；完整模型原文已留存，但分段诊断标记写入失败，无需重新生成。'});
-        if(!separatedTail.trim()&&!boundaryDiagnosticProblem)void journal.discardCandidate(diagnosticId).catch(error=>console.error('已提交候选清理失败（不影响正式剧情）',error));}
+      }
       catch(error){console.error('E_DIAGNOSTIC_COMMIT_DEGRADED：剧情已提交，诊断写入失败；勿重发或重复计费',{sessionId:id,generationId:pending.id,attempt:pending.attempt,error});
         try{emitProgress(progress,{phase:'diagnostic_degraded',detail:'剧情已成功保存，但诊断记录写入失败；无需重新生成。'});}
         catch(uiError){console.error('已提交剧情的辅助进度通知失败；不逆转 canonical',{sessionId:id,generationId:pending.id,error:uiError});}}
@@ -5354,15 +5382,178 @@
     await window.MimaLocalStore.putHtmlRepairCandidate(candidate);
     return candidate;
   }
+  function nativeRecoveryOwner(locator,record){
+    return !!locator&&locator.diagnosticId===record.id&&locator.sessionId===record.sessionId&&
+      locator.generationId===record.generationId&&locator.attempt===record.generationAttempt&&locator.action===record.action;
+  }
+  function recoverySlot(messages,slot){
+    if(!slot)return -1;
+    const left=slot.beforeId?messages.findIndex(m=>m.id===slot.beforeId):-1;
+    const right=slot.afterId?messages.findIndex(m=>m.id===slot.afterId):messages.length;
+    if(slot.beforeId&&left<0||slot.afterId&&right<0)return -1;
+    if(slot.beforeId&&messages.filter(m=>m.id===slot.beforeId).length!==1||
+       slot.afterId&&messages.filter(m=>m.id===slot.afterId).length!==1)return -1;
+    if(!slot.beforeId&&!slot.afterId)return messages.length?-1:0;
+    if(slot.afterId&&right!==left+1)return -1;
+    return left+1;
+  }
+  async function inspectNativeHistoryReply(session,record){
+    const all=[
+      ...session.messages.map(message=>({message,scope:'history'})),
+      ...session.deletedMessages.map(message=>({message,scope:'deleted'})),
+      ...session.archivedBranches.flatMap(branch=>arr(branch.messages).map(message=>({message,scope:'branch'})))
+    ].filter(row=>row.message.role==='assistant');
+    const versions=message=>[{source:message,index:null},...arr(message.versions).map((source,index)=>({
+      source:typeof source==='string'?{content:source}:source,index
+    }))].filter(row=>typeof row.source?.content==='string'&&row.source.content.trim());
+    const stored=record.committedReply;
+    const legacyOwner=source=>{
+      const proof=source.metadata?.manualRecovery;
+      return proof?.diagnosticId===record.id&&proof.generationId===record.generationId&&
+        proof.attempt===record.generationAttempt&&proof.action===record.action;
+    };
+    const adopted=all.some(row=>versions(row.message).some(v=>legacyOwner(v.source)||
+      arr(v.source.metadata?.manualRecoveryIds).includes(record.id)));
+    if(stored&&!nativeRecoveryOwner(stored,record))throw new ApiError('E_REPLY_RECOVERY_OWNER','正式正文收据与所选任务不一致。');
+    const marked=all.flatMap(row=>versions(row.message).map(v=>v.source.metadata?.generationResult))
+      .filter(marker=>nativeRecoveryOwner(marker,record));
+    if(new Set(marked.map(marker=>marker.messageId)).size>1)
+      throw new ApiError('E_REPLY_RECOVERY_OWNER','同一任务出现多个正式消息身份，请导出原文核对。');
+    const last=session.lastGeneration,latest=last?.status==='completed'&&!!record.generationId&&
+      last.id===record.generationId&&last.attempt===record.generationAttempt&&last.action===record.action&&
+      (!String(record.id).startsWith('ledger:')||last.manualRecovery===true&&last.partialCapture===true);
+    if(record.status!=='committed'&&!stored&&!marked.length&&!latest&&!adopted&&!record.manualRecovery)return {mode:'uncommitted'};
+    let locator=stored||marked[0];
+    // Before REPAIR14 manual recovery had no formal receipt. The earliest
+    // verified archived version is the accepted original, not a later edit or
+    // continuation whose approval fingerprint may have been refreshed.
+    if(!locator&&(adopted||record.manualRecovery)){
+      const candidates=[];
+      for(const row of all)for(const v of versions(row.message)){
+        if(!legacyOwner(v.source)||!isManuallyRecoveredReply(v.source))continue;
+        const other=v.source.metadata?.generationResult;
+        const raw=String(v.source.rawContent??v.source.content);
+        if(other&&!nativeRecoveryOwner(other,record)&&await exactDigest(raw)===other.rawSha256&&
+          await exactDigest(v.source.content)===other.contentSha256)continue;
+        candidates.push({...row,...v});
+      }
+      const ids=new Set(candidates.map(v=>v.message.id));
+      if(ids.size===1){
+        const first=candidates.find(v=>v.scope!=='branch'&&v.index!==null)||candidates.find(v=>v.scope!=='branch')||candidates[0];
+        if(!record.manualRecovery?.messageId||record.manualRecovery.messageId===first.message.id){
+          const raw=String(first.source.rawContent??first.source.content);
+          locator={diagnosticId:record.id,sessionId:record.sessionId,generationId:record.generationId,
+            attempt:record.generationAttempt,action:record.action,messageId:first.message.id,
+            branchId:first.message.branchId||'main',rawSha256:await exactDigest(raw),
+            contentSha256:await exactDigest(first.source.content)};
+        }
+      }
+      if(!locator)return {mode:'export',reason:'曾采纳的正文身份已留存，但原始版本无法唯一核对；不会把接收片段再次追加。'};
+    }
+    const messageId=locator?.messageId||(latest?last.resultMessageId:null);
+    const provenance=arr(record.transformations).find(row=>row.generationId===record.generationId&&row.attempt===record.generationAttempt);
+    const selected=[];
+    for(const row of all){
+      if(messageId&&row.message.id!==messageId||locator&&row.message.branchId&&row.message.branchId!==locator.branchId)continue;
+      const choices=versions(row.message);
+      for(const candidate of choices){
+        const {source,index}=candidate,raw=String(source.rawContent??source.content);
+        if(locator){
+          if(await exactDigest(raw)!==locator.rawSha256||
+             (source.content===raw?locator.rawSha256:await exactDigest(source.content))!==locator.contentSha256)continue;
+        }else{
+          const sameRequest=record.requestBodySha256&&source.metadata?.generationSnapshot?.requestEvidence?.bodySha256===record.requestBodySha256;
+          if(!latest&&!sameRequest)continue;
+          if(!provenance?.raw?.sha256||!provenance?.canonical?.sha256)continue;
+          const accepted=(text,proof)=>record.action==='continue'?text.slice(-proof.chars):text;
+          if(await exactDigest(accepted(raw,provenance.raw))!==provenance.raw.sha256||
+             await exactDigest(accepted(source.content,provenance.canonical))!==provenance.canonical.sha256)continue;
+        }
+        selected.push({...row,source,index,raw});
+      }
+    }
+    if(new Set(selected.map(row=>row.message.id)).size>1)return {mode:'export',reason:'旧记录对应多个相同正文的历史消息，位置无法唯一确认。'};
+    const choice=selected.find(row=>row.scope==='history'&&row.index===null)||
+      selected.find(row=>row.scope==='history')||selected.find(row=>row.scope==='deleted')||selected[0];
+    let archived=null;
+    if(!choice&&stored)archived=await window.MimaDiagnosticJournal.committedText(record);
+    if(!choice&&!archived)return {mode:'export',reason:'正式消息或可核对的历史版本未找到，可查看独立接收原文。'};
+    const source=choice?.source||archived;
+    const resultId=choice?.message.id||messageId;
+    const active=session.messages.filter(message=>message.id===resultId);
+    const display={messageId:resultId,body:source.content,raw:choice?.raw??source.rawContent,format:'canonical',
+      revision:session.recordRevision,action:record.action};
+    if(active.length>1||active.some(message=>message.role!=='assistant')||
+      locator&&active.some(message=>message.branchId!==locator.branchId))
+      return {...display,mode:'export',reason:'正式消息身份与当前时间线冲突。'};
+    if(choice?.scope==='history'&&choice.index===null)return {...display,mode:'present',reason:'原文已经在剧情中，可直接查看或复制。'};
+    if(session.pendingGeneration?.status==='prepared')
+      return {...display,mode:'export',reason:'当前剧情仍有待结算请求。结束原任务后可再次检查。'};
+    if(active.length&&choice?.scope!=='branch')
+      return {...display,mode:'version',reason:'恢复将保留当前版本，并在原消息位置换回选中的正文。',version:choice?.index??null,source,target:active[0]};
+    const vaults=all.filter(row=>row.scope==='deleted'&&row.message.id===resultId&&
+      (!locator||row.message.branchId===locator.branchId));
+    if(vaults.length>1)return {...display,mode:'export',reason:'存在多个同身份删除档案，不能唯一核对原位置。'};
+    const vaulted=choice?.scope==='deleted'?choice.message:vaults[0]?.message||null;
+    const slot=vaulted?.metadata?.deletedSlot||locator;
+    const insertAt=recoverySlot(session.messages,slot);
+    if(active.length||insertAt<0||choice?.scope==='branch'||(!vaulted&&all.some(row=>row.scope==='branch'&&row.message.id===resultId)))return {...display,mode:'export',reason:'原位置无法确认，或正文属于存档分支。可单独导出原文。'};
+    return {...display,mode:'insert',reason:'原消息已缺失，恢复会把它补回原位置。',source,vaulted,insertAt};
+  }
+  function nativeLedgerRecoveryRecord(id,identity){
+    const generationId=String(identity?.generationId||''),attempt=Number(identity?.attempt);
+    if(!generationId||!Number.isSafeInteger(attempt)||attempt<1)throw new ApiError('E_GENERATION_IDENTITY_INVALID','原账本任务身份无效。');
+    return {id:'ledger:'+generationId+':'+attempt,sessionId:id,generationId,generationAttempt:attempt,action:'send',status:'rejected'};
+  }
+  async function recoverNativeHistoryReply(id,body={}){
+    const record=body.ledgerIdentity?nativeLedgerRecoveryRecord(id,body.ledgerIdentity):await window.MimaDiagnosticJournal.getForRecovery(body.diagnosticId);
+    if(!record||record.sessionId!==id||String(record.action||'').startsWith('compat_'))
+      throw new ApiError('E_REPLY_RECOVERY_OWNER','诊断未找到或不属于这个原生剧情。');
+    const persisted=await refreshPersistedSession(id);
+    const original=persisted.sessions.find(session=>session.id===id);
+    if(!original)return {mode:'export',reason:'原剧情已删除。保留下来的诊断可单独导出。'};
+    const session=body.confirmed===true?normalizeSession(clone(original)):original;
+    const plan=await inspectNativeHistoryReply(session,record);
+    const {mode,reason,messageId,body:content,raw,format,revision,action}=plan;
+    if(body.confirmed!==true)return {mode,reason,messageId,body:content,raw,format,revision,action};
+    if(mode==='present')return {session,messageId,alreadyRestored:true,action};
+    if(!['version','insert'].includes(mode)||mode!==body.mode||messageId!==body.messageId||revision!==body.expectedRevision)
+      throw new ApiError('E_REPLY_RECOVERY_STALE','正文或剧情在确认前已经变化，请重新检查可恢复正文。');
+    if(mode==='version'){
+      const ref=protocolMessageRef(plan.source);
+      if(ref)requireReplyProtocol(session,ref);
+      applyStoryMessageVersion(plan.target,plan.source,plan.version);
+    }else{
+      const {source,vaulted}=plan;
+      const previous=vaulted?normalizeMessage(clone(vaulted)):null;
+      if(previous&&source!==vaulted)archiveVersion(previous,'version_restore_deleted');
+      const msg=normalizeMessage({...source,id:messageId,role:'assistant',time:source.messageTime||source.time||vaulted?.time,
+        branchId:vaulted?.branchId||source.branchId,canonLevel:vaulted?.canonLevel||source.canonLevel,
+        versions:previous?.versions||source.versions,rawContent:raw,content,renderedContent:'',
+        metadata:{...source.metadata,restoredAt:nowIso()}});
+      delete msg.metadata.deletedAt;delete msg.metadata.deleteReason;delete msg.metadata.deletedSlot;
+      const ref=protocolMessageRef(msg);
+      if(ref)requireReplyProtocol(session,ref);
+      const manualRecovery=isManuallyRecoveredReply(msg);
+      validateStoryReply(content,{manualRecovery,skipHtmlIntegrity:true});
+      validateStoryReply(raw,{manualRecovery,skipHtmlIntegrity:true});
+      session.messages.splice(plan.insertAt,0,msg);
+      if(vaulted)session.deletedMessages=session.deletedMessages.filter(row=>row!==vaulted);
+    }
+    session.legacyMemoryQuarantined=true;
+    const saved=await saveSession(session);
+    return {session:saved,messageId,alreadyRestored:false,action};
+  }
+
   async function restoreRejectedReply(id,body={}){
     if(body.confirmed!==true)throw new ApiError('E_REPLY_RECOVERY_CONFIRM','请先确认将已收到的文本手动恢复到原剧情。');
     const record=await window.MimaDiagnosticJournal.recoveryCandidate(body.diagnosticId,{allowPartial:body.allowPartial===true&&!body.htmlCandidateId,allowUnsettled:body.allowUnsettled===true&&!body.htmlCandidateId});
     if(record.sessionId!==id||String(record.action||'').startsWith('compat_'))throw new ApiError('E_REPLY_RECOVERY_OWNER','诊断不属于这个原生剧情。');
     const persisted=await refreshPersistedSession(id),sourceSession=persisted.sessions.find(s=>s.id===id),session=sourceSession?normalizeSession(clone(sourceSession)):null;
     if(!session)throw new ApiError('E_STORY_SESSION_MISSING','原剧情已删除，未重建或覆盖存档。');
-    const previous=session.messages.find(m=>m.metadata?.manualRecovery?.diagnosticId===record.id||arr(m.metadata?.manualRecoveryIds).includes(record.id)||
-      (m.metadata?.manualRecovery?.generationId===record.generationId&&m.metadata?.manualRecovery?.attempt===record.generationAttempt));
-    if(previous)return {session,messageId:previous.id,alreadyRestored:true,action:record.action};
+    const historyPlan=await inspectNativeHistoryReply(session,record);
+    if(historyPlan.mode==='present')return {session,messageId:historyPlan.messageId,alreadyRestored:true,action:record.action};
+    if(historyPlan.mode!=='uncommitted')throw new ApiError('E_REPLY_RECOVERY_STALE','已采纳的正文请从正式历史恢复入口重新核对，未追加或覆盖任何消息。');
     const currentPending=session.pendingGeneration;
     const originalStillCurrent=!!record.generationId&&!!currentPending&&currentPending.id===record.generationId&&currentPending.attempt===record.generationAttempt&&
       (currentPending.status==='failed'||(body.allowUnsettled===true&&currentPending.status==='prepared'&&['requesting','provider_returned'].includes(record.status)))&&currentPending.action===record.action;
@@ -5485,6 +5676,12 @@
       editedTimelineOwnerApproved,originalSourceFingerprint:editedTimelineOwnerApproved?pending.canonicalFingerprint:undefined,
       originalRejectionCode:String(record.error?.code||''),contentFingerprint:manualReplyFingerprint(target)}};
     target.renderedContent='';target.tokenEstimate=estimateTokens(target.content);
+    const resultIndex=session.messages.indexOf(target),rawSha256=await exactDigest(target.rawContent);
+    const locator={diagnosticId:record.id,sessionId:id,generationId:record.generationId,attempt:record.generationAttempt,
+      action:record.action,messageId:target.id,branchId:target.branchId||'main',manual:true,
+      beforeId:session.messages[resultIndex-1]?.id||null,afterId:session.messages[resultIndex+1]?.id||null,
+      rawSha256,contentSha256:target.content===target.rawContent?rawSha256:await exactDigest(target.content)};
+    target.metadata.generationResult=locator;
     // Explicit human action only: no Provider, retry or background summary.
     let saved;
     if(htmlRepair){
@@ -5494,6 +5691,13 @@
       const committed=await window.MimaLocalStore.commitHtmlRepair(normalized,Number(persisted.storeRevision)||0,id,htmlRepair.messageId,htmlRepair.id,initialRecordRevision);
       saved=publishSession(normalizeSession(committed.session),committed.storeRevision);
     }else saved=await saveSession({...session,pendingGeneration:null,lastGeneration:{id:pending.id,attempt:pending.attempt,action,preparedAt:pending.preparedAt,settledAt:nowIso(),status:'completed',resultMessageId:target.id,manualRecovery:true},legacyMemoryQuarantined:true});
+    // The canonical receipt is already committed atomically with the message.
+    // The independent archive is supplementary; it must not change the original failure status.
+    try{
+      const {versions,renderedContent,...formal}=target;
+      await window.MimaDiagnosticJournal.commitManualReply(record.id,{locator,message:formal,
+        providerRaw:record.recoverySource==='full_candidate'?record.rawRejectedReply:null});
+    }catch(error){console.error('已采纳正文归档失败；正式历史收据仍已保存',error);}
     return {session:saved,messageId:target.id,alreadyRestored:false,action,editedTimelineOwnerApproved};
   }
   async function restoreFailedStreamLedger(id,body={}){
@@ -5503,8 +5707,9 @@
     const persisted=await refreshPersistedSession(id);
     const rawSession=persisted.sessions.find(s=>s.id===id),session=rawSession?normalizeSession(clone(rawSession)):null;
     if(!session)throw new ApiError('E_STORY_SESSION_MISSING','剧情已不存在，不能恢复到别的剧情。');
-    const recovered=session.messages.find(m=>m.metadata?.manualRecovery?.generationId===generationId&&m.metadata?.manualRecovery?.attempt===attempt);
-    if(recovered)return {session,messageId:recovered.id,alreadyRestored:true,action:'send'};
+    const historyPlan=await inspectNativeHistoryReply(session,nativeLedgerRecoveryRecord(id,{generationId,attempt}));
+    if(historyPlan.mode==='present')return {session,messageId:historyPlan.messageId,alreadyRestored:true,action:'send'};
+    if(historyPlan.mode!=='uncommitted')throw new ApiError('E_LEDGER_RECOVERY_STALE','已采纳的账本正文请从正式历史恢复入口重新核对。');
     const pending=session.pendingGeneration;
     if(!pending||pending.id!==generationId||pending.attempt!==attempt||pending.action!=='send'||pending.status!=='failed'||
       session.lastGeneration?.status!=='failed'||session.lastGeneration?.id!==generationId||session.lastGeneration?.attempt!==attempt)
@@ -5533,6 +5738,10 @@
       recoverySource:'verified_stream_fragments',formatCheckOwnerOverride:true,contentFingerprint:manualReplyFingerprint(msg)}};
     msg.renderedContent='';
     msg.tokenEstimate=estimateTokens(raw);session.messages.push(msg);
+    const rawSha256=await exactDigest(raw);
+    msg.metadata.generationResult={diagnosticId:msg.metadata.manualRecovery.diagnosticId,sessionId:id,generationId,attempt,
+      action:'send',messageId:msg.id,branchId:msg.branchId||'main',beforeId:last.id,afterId:null,manual:true,
+      rawSha256,contentSha256:rawSha256};
     state=persisted;
     const saved=await saveSession({...session,pendingGeneration:null,
       lastGeneration:{id:generationId,attempt,action:'send',preparedAt:pending.preparedAt,settledAt:nowIso(),status:'completed',
@@ -5766,29 +5975,35 @@
     const stored=msg.versions[index],version=typeof stored==='string'?{content:stored}:stored;
     if(!version||typeof version.content!=='string'||!version.content.trim())
       throw new ApiError('E_STORY_VERSION_INVALID','旧版本没有有效正文，未恢复。');
-    // Content-only old archives cannot inherit the active version's raw text
-    // or generation snapshot. That would attribute a different request/source.
+    applyStoryMessageVersion(msg,version,index);
+    session.legacyMemoryQuarantined=true;
+    return saveSession(session);
+  }
+  function applyStoryMessageVersion(msg,version,index){
+    // Content-only legacy versions have no authority to inherit raw text or
+    // the current version's display contract.
     const raw=typeof version.rawContent==='string'?version.rawContent:version.content;
-    if(msg.role==='assistant'){const manualRecovery=isManuallyRecoveredReply({...version,rawContent:raw});validateStoryReply(raw,{manualRecovery,skipHtmlIntegrity:true});validateStoryReply(version.content,{manualRecovery,skipHtmlIntegrity:true});}
+    if(msg.role==='assistant'){
+      const manualRecovery=isManuallyRecoveredReply({...version,rawContent:raw});
+      validateStoryReply(raw,{manualRecovery,skipHtmlIntegrity:true});
+      validateStoryReply(version.content,{manualRecovery,skipHtmlIntegrity:true});
+    }
     archiveVersion(msg,'version_restore');
-    msg.content=version.content;msg.rawContent=raw;
-    msg.renderedContent=''; // Display is recomputed on demand after canonical restore.
+    msg.content=version.content;msg.rawContent=raw;msg.renderedContent='';
     msg.isEdited=version.isEdited===true;
     msg.metadata={...(version.metadata&&typeof version.metadata==='object'?clone(version.metadata):{}),
       restoredAt:nowIso(),restoredVersionIndex:index,restoredVersionId:version.versionId||null};
     if(version.messageTime)msg.time=version.messageTime;
-    msg.tokenEstimate=estimateTokens(msg.content);session.legacyMemoryQuarantined=true;
-    // saveSession checks the persisted session revision plus the whole-store
-    // CAS. Neither a concurrent edit nor a late result can be overwritten.
-    return saveSession(session);
+    msg.tokenEstimate=estimateTokens(msg.content);
   }
   // Deleted-message archives and visible History must settle together.
   // Do not mutate the shared session if the subsequent IDB CAS fails.
   async function deleteMessage(id,msgId){
     const source=getSession(id),s=source?normalizeSession(clone(source)):null;if(!s)throw new Error('未找到剧本');
     const i=s.messages.findIndex(m=>m.id===msgId);if(i<0)throw new Error('未找到消息');
+    const deletedSlot={beforeId:s.messages[i-1]?.id||null,afterId:s.messages[i+1]?.id||null};
     const [removed]=s.messages.splice(i,1);
-    const recovery=normalizeMessage({...clone(removed),metadata:{...(removed?.metadata||{}),deletedAt:nowIso(),deleteReason:'manual_delete'}});
+    const recovery=normalizeMessage({...clone(removed),metadata:{...(removed?.metadata||{}),deletedAt:nowIso(),deleteReason:'manual_delete',deletedSlot}});
     s.deletedMessages=arr(s.deletedMessages);s.deletedMessages.push(recovery);s.legacyMemoryQuarantined=true;
     if(Number.isFinite(Number(s.lastSummarizedIndex)))s.lastSummarizedIndex=Math.max(0,Math.min(Number(s.lastSummarizedIndex),s.messages.length));
     return saveSession(s);
@@ -6133,6 +6348,7 @@
       }
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/generation-abandon$/);if(m&&method==='POST')return ok(await abandonUnknownStoryGeneration(m[1],body||{}));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/chat$/);if(m&&method==='POST')return ok(await processStoryTurn(m[1],body?.text,body?.action||'send',signal,body?.temperature,{directorNote:body?.directorNote||'',targetMessageId:body?.targetMessageId||null,expectedRecordRevision:body?.expectedRecordRevision??null,expectedSourceFingerprint:body?.expectedSourceFingerprint||null,diagnosticTurnId:body?.diagnosticTurnId||'',diagnosticTraceId:body?.diagnosticTraceId||'',regenerationContext:body?.regenerationContext||'original',retryParameters:body?.retryParameters==='current'?'current':'original',confirmUnknownTakeover:body?.confirmUnknownTakeover===true},progress));
+      m=pathIdMatch(path,/^\/sessions\/([^/]+)\/recover-reply\/history$/);if(m&&method==='POST')return ok(await recoverNativeHistoryReply(m[1],body||{}));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/recover-reply$/);if(m&&method==='POST')return ok(await restoreRejectedReply(m[1],body||{}));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/recover-stream-ledger$/);if(m&&method==='POST')return ok(await restoreFailedStreamLedger(m[1],body||{}));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/recover-reply\/html-repair$/);if(m&&method==='POST')return ok(await prepareRejectedHtmlRepair(m[1],body?.diagnosticId));

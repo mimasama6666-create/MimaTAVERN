@@ -93,6 +93,7 @@ window.MimaCloudBackupUI=(()=>{'use strict';
    const btn=el('button','确认后清理这一项异常对象','ghost-btn');btn.type='button';btn.onclick=()=>void deleteSnapshot(item);card.append(btn);area.append(card);
   }
   if(issues.length>invalid.length)area.append(el('p','另有 '+(issues.length-invalid.length)+' 项删除标志异常，请先核对，系统不会自动删除。','helper'));
+  window.MimaNativePolish?.content(area);
  }
  async function restoreSnapshot(item){let cfg;try{cfg=input()}catch(e){show(e.message);return}
   if(!window.confirm('准备从云端下载并预检 '+item.volumes.length+' 卷。此阶段只暂存，不会覆盖正式数据。继续？'))return;

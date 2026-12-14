@@ -57,7 +57,7 @@
   });
   return {...pack,rules,displayStyles:[...new Map(styles.map(row=>[row.id,row])).values()]};
  }
- function commitExtent(v){window.MimaNativePolish?.refresh(v.root);}
+ function commitExtent(v){window.MimaNativePolish?.content(v.root);}
  function matches(v,rule,index){const q=v.search.value.trim().toLocaleLowerCase();return !q||((index+1)+' '+rule.name+' '+rule.description+' '+rule.phase).toLocaleLowerCase().includes(q);}
  function filterRules(v){
   for(const card of v.cards.values())card.node.hidden=!matches(v,v.owner.draft.rules[card.index],card.index);

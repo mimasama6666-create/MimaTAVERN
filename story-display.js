@@ -10,7 +10,7 @@
  const images=new Map(), ownedUrls=new Set(), mountedHosts=new Map(), inlineSources=new WeakMap();
  const paintSources=new WeakMap(),indexedPaintSheets=new WeakSet(),indexedPaintRules=new WeakSet();
  const pendingSources=new WeakMap(),pendingRevisions=new WeakMap(),pendingStyleHooks=new WeakSet(),pendingInsertHooks=new WeakSet();
- const pendingStylePrototypes=new WeakMap();
+ const pendingStylePrototypes=new WeakMap(),canvasObservedRules=new WeakSet();
  const inlineLayout=new WeakSet(),layoutClips=new WeakMap(),layoutGuards=new Map();let layoutFrame=0,layoutSerial=0;
  // Important declarations in this reserved first layer beat generated layers,
  // including a generated !important clip/transition on a pseudo-element.
@@ -181,6 +181,10 @@
    if(descriptor)return descriptor;
   }
  }
+ // The paint catalog owns eligibility. Managed CSSOM writes publish the
+ // original rule/property, including direct CSSStyleDeclaration assignments.
+ // Detached staging rules and unrelated display rules are filtered by canvas.
+ const notifyPaintRule=(owner,name)=>window.MimaThemeCanvas?.authorCssomChanged?.(owner,name);
  function pendingStylePrototype(style){
   const native=Object.getPrototypeOf(style);
   if(pendingStylePrototypes.has(native))return pendingStylePrototypes.get(native);
@@ -194,7 +198,8 @@
    const name=key.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()).replace(/^(webkit|moz|ms|o)-/,'-$1-');
    probe.cssText='';
    probe.setProperty(name,token);
-   if(probe.length<2||probe.getPropertyValue(name)!==token)continue;
+   const pendingShorthand=probe.length>=2&&probe.getPropertyValue(name)===token;
+   if(!pendingShorthand&&!probe.getPropertyValue(name))continue;
    for(const alias of new Set([key,name])){
     if(!(alias in probe)||Object.hasOwn(shared,alias))continue;
     const descriptor=nativeStyleDescriptor(native,alias);
@@ -202,9 +207,10 @@
      configurable:true,enumerable:!!descriptor?.enumerable,
      get:descriptor?.get||function(){return native.getPropertyValue.call(this,name);},
      set(value){
+      const tracked=pendingStyleHooks.has(this),canvas=tracked&&canvasObservedRules.has(this.parentRule),before=canvas?this.getPropertyValue(name):null,priority=canvas?this.getPropertyPriority(name):null;
       if(descriptor?.set)descriptor.set.call(this,value);
       else native.setProperty.call(this,name,value);
-      if(pendingStyleHooks.has(this))updatePendingSource(this,name);
+      if(tracked){if(pendingShorthand)updatePendingSource(this,name);if(canvas&&(before!==this.getPropertyValue(name)||priority!==this.getPropertyPriority(name)))notifyPaintRule(this.parentRule,name);}
      }
     });
    }
@@ -219,24 +225,42 @@
   const set=style.setProperty,remove=style.removeProperty;
   const cssText=nativeStyleDescriptor(Object.getPrototypeOf(style),'cssText');
   const descriptors={
-   setProperty:{configurable:true,writable:true,value:function(name,...args){const result=set.call(this,name,...args);if(this===style)updatePendingSource(style,String(name).toLowerCase());return result;}},
+   setProperty:{configurable:true,writable:true,value:function(name,...args){const canvas=this===style&&canvasObservedRules.has(this.parentRule),before=canvas?this.getPropertyValue(name):null,priority=canvas?this.getPropertyPriority(name):null,result=set.call(this,name,...args);if(this===style){updatePendingSource(style,String(name).toLowerCase());if(canvas&&(before!==this.getPropertyValue(name)||priority!==this.getPropertyPriority(name)))notifyPaintRule(this.parentRule,String(name));}return result;}},
    // Removing one longhand must leave the source of its pending siblings intact.
-   removeProperty:{configurable:true,writable:true,value:function(name){const result=remove.call(this,name);if(this===style&&!pendingDeclarations(style).length)pendingSources.delete(style);return result;}}
+   removeProperty:{configurable:true,writable:true,value:function(name){const canvas=this===style&&canvasObservedRules.has(this.parentRule),before=canvas?this.getPropertyValue(name):null,priority=canvas?this.getPropertyPriority(name):null,result=remove.call(this,name);if(this===style){if(!pendingDeclarations(style).length)pendingSources.delete(style);if(canvas&&(before!==this.getPropertyValue(name)||priority!==this.getPropertyPriority(name)||result))notifyPaintRule(this.parentRule,String(name));}return result;}}
   };
-  if(cssText?.get&&cssText?.set)descriptors.cssText={configurable:true,get:cssText.get,set(value){const source=String(value);cssText.set.call(this,source);if(this===style){capturePendingSources(style,source);pendingRevisions.set(style,(pendingRevisions.get(style)||0)+1);}}};
+  if(cssText?.get&&cssText?.set)descriptors.cssText={configurable:true,get:cssText.get,set(value){const source=String(value),canvas=this===style&&canvasObservedRules.has(this.parentRule),before=canvas?cssText.get.call(this):null;cssText.set.call(this,source);if(this===style){capturePendingSources(style,source);pendingRevisions.set(style,(pendingRevisions.get(style)||0)+1);if(canvas&&before!==cssText.get.call(this))notifyPaintRule(this.parentRule,null);}}};
   Object.setPrototypeOf(style,pendingStylePrototype(style));
   Object.defineProperties(style,descriptors);pendingStyleHooks.add(style);
  }
- function markPendingRules(rules){for(const rule of rules){
-  indexedPaintRules.add(rule);if(rule.style)hookPendingStyle(rule.style);
-  if(rule.cssRules){hookPendingInsert(rule);markPendingRules(rule.cssRules);}
- }}
+ const cssomProperties=new WeakMap(),cssomMethods=new WeakMap();
+ function watchCssomProperty(owner,name,changed){
+  if(!owner)return;
+  let seen=cssomProperties.get(owner);if(seen?.has(name))return;
+  const descriptor=nativeStyleDescriptor(Object.getPrototypeOf(owner),name);
+  if(!descriptor?.get||!descriptor?.set||Object.hasOwn(owner,name))return;
+  Object.defineProperty(owner,name,{configurable:true,enumerable:descriptor.enumerable,get:descriptor.get,set(value){const before=descriptor.get.call(this);descriptor.set.call(this,value);if(this===owner&&before!==descriptor.get.call(this))changed();}});
+  if(!seen)cssomProperties.set(owner,seen=new Set());seen.add(name);
+ }
+ function watchCssomMethod(owner,name,changed){
+  if(!owner||typeof owner[name]!=='function')return;
+  let seen=cssomMethods.get(owner);if(seen?.has(name))return;
+  const original=owner[name];Object.defineProperty(owner,name,{configurable:true,writable:true,value:function(...args){const result=original.apply(this,args);if(this===owner)changed();return result;}});
+  if(!seen)cssomMethods.set(owner,seen=new Set());seen.add(name);
+ }
+ function watchMedia(owner){
+  const media=owner.media;if(!media)return;
+  const changed=()=>notifyPaintRule(owner,null);
+  watchCssomProperty(media,'mediaText',changed);
+  for(const name of ['appendMedium','deleteMedium'])watchCssomMethod(media,name,changed);
+ }
+ function markPendingRules(rules){for(const rule of rules){indexedPaintRules.add(rule);if(rule.style)hookPendingStyle(rule.style);if(rule.cssRules){hookPendingInsert(rule);markPendingRules(rule.cssRules);}}}
  function hookPendingInsert(owner){
   if(!owner.insertRule||pendingInsertHooks.has(owner))return;
   const insert=owner.insertRule;
   Object.defineProperty(owner,'insertRule',{configurable:true,writable:true,value:function(source,...args){
    const raw=String(source),index=insert.call(this,raw,...args);
-   if(this===owner){const rule=this.cssRules[index];if(/\bvar\(/i.test(raw))auditSource(raw,[rule],null,{importBase:rule.parentStyleSheet?.href||document.baseURI});markPendingRules([rule]);}
+   if(this===owner){const rule=this.cssRules[index];if(/\bvar\(/i.test(raw))auditSource(raw,[rule],null,{importBase:rule.parentStyleSheet?.href||document.baseURI});markPendingRules([rule]);notifyPaintRule(owner,null);}
    return index;
   }});pendingInsertHooks.add(owner);
  }
@@ -264,8 +288,13 @@
   const mark=markPendingRules;hookPendingInsert(sheet);
   if(!indexedPaintSheets.has(sheet)){
    const raw=sheet.ownerNode.textContent;
+   const perf=window.MimaPerfDiagnostics,tracing=perf?.isTracing();
+   let at=tracing?performance.now():0;
    if(/\bvar\(/i.test(raw))auditSource(raw,sheet.cssRules,null,{importBase:sheet.ownerNode.baseURI});
-   indexedPaintSheets.add(sheet);mark(sheet.cssRules);return;
+   if(tracing){perf.trace('display.auditSource',performance.now()-at);at=performance.now();}
+   indexedPaintSheets.add(sheet);mark(sheet.cssRules);
+   if(tracing)perf.trace('display.trackCssom',performance.now()-at);
+   return;
   }
   // CSSOM insertRule does not change the <style> text or the sheet object.
   // Index only newly inserted rules; old paint sources retain their exact
@@ -274,6 +303,11 @@
   const collect=rules=>{for(const rule of rules){if(!indexedPaintRules.has(rule))added.push(rule);else if(rule.cssRules)collect(rule.cssRules);}};
   collect(sheet.cssRules);
   for(const rule of added){if(/\bvar\(/i.test(rule.cssText))auditSource(rule.cssText,[rule],null,{importBase:sheet.ownerNode.baseURI});mark([rule]);}
+ }
+ function projectedDeclarationText(style){
+  const native=style.cssText;
+  const hidden=pendingDeclarations(style).filter(row=>style.getPropertyValue(row.name)!==row.value);
+  return hidden.length?hidden.map(serializeDeclaration).join('')+native:native;
  }
  function mountedPaintText(rule,recordRemoval){
   const style=rule.style,css=style.cssText;
@@ -629,7 +663,9 @@
  function disposeGuard(host){const guard=layoutGuards.get(host);if(!guard)return;guard.observer?.disconnect();guard.mutations?.disconnect();for(const event of guard.events||[])host.removeEventListener(event,guard.onEvent,true);guard.pseudoTag?.remove();for(const el of guard.targets.keys())restoreLayoutClip(el);guard.targets.clear();guard.animated.clear();guard.animations.clear();guard.viewportTargets.clear();guard.changedRoots.clear();guard.pseudoLocalized.clear();guard.pseudoOwners.clear();dirtyGuards.delete(host);layoutGuards.delete(host);}
  function scheduleLayout(host,retarget=false,frameOnly=false,subset=null){
   if(host?.nodeType===1){const guard=layoutGuards.get(host);if(guard){guard.retarget ||= retarget;if(retarget)guard.fullRetarget=true;if(!frameOnly){guard.frameOnly=false;guard.pendingSubset=subset&&!dirtyGuards.has(host)?subset:null;}dirtyGuards.add(host);}}
-  if(!dirtyGuards.size||layoutFrame)return;layoutFrame=requestAnimationFrame(checkLayouts);
+  if(!dirtyGuards.size||layoutFrame)return;
+  window.MimaPerfDiagnostics?.trace('raf.displayLayoutGuard');
+  layoutFrame=requestAnimationFrame(checkLayouts);
  }
  function invalidateLayouts(){for(const [host,guard]of layoutGuards){guard.retryLocalized=true;scheduleLayout(host);}}
  function guardLayout(host,plan,inline){
@@ -637,8 +673,9 @@
   let guard=layoutGuards.get(host);
   if(!guard){
    guard={plan,targets:new Map(),animated:new Map(),animations:new Map(),viewportTargets:new Map(),changedRoots:new Set(),pseudoTag:null,pseudoLocalized:new Set(),pseudoOwners:new Map(),retarget:true,fullRetarget:true,retryLocalized:false};layoutGuards.set(host,guard);
-   guard.observer=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{if(entries.some(e=>e.target===host))guard.retryLocalized=true;scheduleLayout(host);}):null;guard.observer?.observe(host);
+   guard.observer=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{window.MimaPerfDiagnostics?.trace('observer.displayLayoutResize',0,entries.length);if(entries.some(e=>e.target===host)){guard.retryLocalized=true;window.MimaNativePolish?.content(host);}scheduleLayout(host);}):null;guard.observer?.observe(host);
    guard.mutations=new MutationObserver(records=>{
+    window.MimaPerfDiagnostics?.trace('observer.displayLayoutMutation',0,records.length);
     let changed=false;
     for(const r of records){
      if(r.type==='childList'){changed=true;for(const node of r.addedNodes)if(node.nodeType===1)guard.changedRoots.add(node);}
@@ -903,7 +940,7 @@
   for(const image of images.values())URL.revokeObjectURL(image.url);
   images.clear();ownedUrls.clear();
  });
- window.MimaStoryDisplay={compile,inspectionHtml,compileCss:css,parseFragment,createContext,cleanFragment,scopeHost,scopedPaintText,nestedSelectors,selectors,cssUnits,pseudoIndex,indexPaintSheet,mountedPaintText,cssName,unescapeCss,
+ window.MimaStoryDisplay={compile,inspectionHtml,compileCss:css,parseFragment,createContext,cleanFragment,scopeHost,scopedPaintText,nestedSelectors,selectors,cssUnits,pseudoIndex,indexPaintSheet,projectedDeclarationText,trackProjectionRules:markPendingRules,trackCanvasSheet:sheet=>{hookPendingInsert(sheet);watchCssomMethod(sheet,'deleteRule',()=>notifyPaintRule(sheet,null));watchCssomProperty(sheet,'disabled',()=>notifyPaintRule(sheet,null));watchMedia(sheet);},trackCanvasSelector:rule=>{if(typeof rule.selectorText==='string')watchCssomProperty(rule,'selectorText',()=>notifyPaintRule(rule,null));},trackCanvasRule:rule=>{if(rule.style){canvasObservedRules.add(rule);hookPendingStyle(rule.style);}if(typeof rule.selectorText==='string')watchCssomProperty(rule,'selectorText',()=>notifyPaintRule(rule,null));if(rule.media)watchMedia(rule);if(rule.cssRules){hookPendingInsert(rule);watchCssomMethod(rule,'deleteRule',()=>notifyPaintRule(rule,null));watchCssomMethod(rule,'appendRule',()=>{markPendingRules(rule.cssRules);notifyPaintRule(rule,null);});}},mountedPaintText,cssName,unescapeCss,
   pendingDeclarations,capturePendingSources,pendingRevision:style=>pendingRevisions.get(style)||0,
   invalidatePaintRule(style){paintSources.delete(style);},
   indexPaintSources(raw,rules){auditSource(raw,rules,null);},

@@ -3032,19 +3032,40 @@
       persistedChars:Number(receipt.persistedChars)||0,ownerId:String(receipt.ownerId||'')};
   }
   async function generationRead(id){
-    const identity=verifiedGenerationId(id),key=generationKey(identity),receipt=await get(key);
-    if(!receipt)return {receipt:null,text:'',complete:false};
-    if(receipt.sessionId!==identity.sessionId||receipt.generationId!==identity.generationId||receipt.attempt!==identity.attempt)
-      throw new Error('E_GENERATION_RECEIPT_CORRUPT');
-    let text='';
-    for(let i=0;i<receipt.fragmentCount;i++){
-      const f=await get(key+':fragment:'+i);
-      if(!f||f.ordinal!==i||f.offset!==text.length||f.identity?.generationId!==identity.generationId||f.identity?.attempt!==identity.attempt)
-        throw new Error('E_GENERATION_FRAGMENT_INCOMPLETE');
-      text+=f.piece;
-    }
-    if(text.length!==receipt.persistedChars)throw new Error('E_GENERATION_FRAGMENT_INCOMPLETE');
-    return {receipt,text,complete:true};
+    const identity=verifiedGenerationId(id),key=generationKey(identity),db=await openDb();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readonly'),store=tx.objectStore(STORE);
+      let result={receipt:null,text:'',complete:false},issue;
+      const fail=code=>{issue=new Error(code);tx.abort();};
+      const query=store.get(key);
+      query.onsuccess=()=>{
+        const receipt=query.result;
+        if(!receipt)return;
+        if(receipt.sessionId!==identity.sessionId||receipt.generationId!==identity.generationId||receipt.attempt!==identity.attempt||
+          !Number.isSafeInteger(receipt.fragmentCount)||receipt.fragmentCount<0||
+          !Number.isSafeInteger(receipt.persistedChars)||receipt.persistedChars<receipt.fragmentCount){
+          fail('E_GENERATION_RECEIPT_CORRUPT');return;
+        }
+        const prefix=key+':fragment:';
+        const fragments=store.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+        fragments.onsuccess=()=>{
+          const rows=fragments.result.sort((a,b)=>a.ordinal-b.ordinal);
+          if(rows.length!==receipt.fragmentCount){fail('E_GENERATION_FRAGMENT_INCOMPLETE');return;}
+          let offset=0;
+          for(let i=0;i<rows.length;i++){
+            const row=rows[i];
+            if(!row||row.ordinal!==i||row.offset!==offset||row.identity?.sessionId!==identity.sessionId||
+               row.identity?.generationId!==identity.generationId||row.identity?.attempt!==identity.attempt||
+               typeof row.piece!=='string'||!row.piece.length){fail('E_GENERATION_FRAGMENT_INCOMPLETE');return;}
+            offset+=row.piece.length;
+          }
+          if(offset!==receipt.persistedChars){fail('E_GENERATION_FRAGMENT_INCOMPLETE');return;}
+          result={receipt,text:rows.map(row=>row.piece).join(''),complete:true};
+        };
+      };
+      tx.oncomplete=()=>{db.close();resolve(result);};
+      tx.onabort=()=>{db.close();reject(issue||tx.error||Error('E_GENERATION_READ_ABORT'));};
+    });
   }
   window.MimaLocalStore={commitGlobalCssSelection,loadSessionCssSelection,commitSessionCssDisable,commitBulkDelete,loadSessionRecord,commitMaskRecord,maskCasToken,loadResourceSnapshot,loadResourceSnapshotReadOnly,hasVerifiedCssCatalog,hasLegacyCssSources,loadResourceRevision,loadAppearanceWithRevision,presetCasToken,getPresetStoryPlacement,readPresetStoryPlacement,presetInjectionPosition,getPresetInjectionPosition,loadSessionDirectory,loadCssSelectionSnapshot,commitSessionRecord,deleteSessionRecord,commitSessionCssSelection,commitSettingTemplates,validateSessionOrganization,loadSessionOrganization,commitSessionOrganization,commitPreset,putHtmlRepairDraft,getHtmlRepairDraft,loadAppearance,loadGlobalCssSelection,loadCssCatalog,loadCssContent,commitGlobalCssDisable,commitAppearance,mergeAppearance,exportPlayToolRecords,importPlayToolRecords,listPlayToolLocal,getPlayToolLocal:key=>get('play_tools_v1:'+key),putPlayToolLocal:(key,value)=>set('play_tools_v1:'+key,value),generationReceipt,generationAppendFragment,generationStatus,generationRead,getRollingPreflight,putRollingPreflight,clearRollingPreflight,commitHtmlRepair,putHtmlRepairCandidate,getHtmlRepairCandidate,setHtmlRepairCandidateState,listMemoryStages,inspectLegacyMemoryStages,putMemoryRejectedDraft,listMemoryRejectedDrafts,memoryReferenceContract,putFactRangeCandidate,listFactRangeCandidates,commitVerifiedFactRanges,getMergeStage,putMergeStage,getMergeDraft,createMergeDraft,updateMergeDraft,commitFactMerge,undoFactMerge,updateRollingMemory,dismissMemoryJob,loadState,saveState,commitState,validateLibrary,exportAll,exportPresetRecovery,importAll,saveSettingsSnapshot,loadSettingsSnapshot,loadSettingsSnapshotSummary,clearSettingsSnapshot,beginSettingsSnapshotV2,stageSettingsSnapshotFontV2,completeSettingsSnapshotV2,discardFailedSettingsSnapshotV2,hasIncompleteSettingsSnapshotV2,loadSettingsSnapshotFontV2,pruneOldSettingsSnapshotsV2,getMemoryJob,getMemoryStage,putMemoryStage,beginMemoryJob,checkpointMemoryJob,settleMemoryJob,interruptMemoryJob,commitMemoryJob,heartbeatMemoryJob,reviewMemoryCandidate};
 })();

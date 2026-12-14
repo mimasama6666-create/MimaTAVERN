@@ -7,6 +7,7 @@ const approvedReply=m=>root.MimaStandalone?.isManuallyRecoveredReply?.(m)===true
 function recoveryMetadata(message,receipt){
  const metadata=message.metadata||{},approval=receipt||metadata.manualRecovery;
  return {...metadata,manualRecoveryIds:[...new Set([...(metadata.manualRecoveryIds||[]),approval.diagnosticId])],
+   ...(receipt?.formalResult?{generationResult:receipt.formalResult}:{}),
    manualRecovery:{...approval,contentFingerprint:root.MimaStandalone.manualReplyFingerprint(message)}};
 }
 const flags=['excludeRecursion','preventRecursion','delayUntilRecursion','sticky','cooldown','delay','group','groupOverride','groupWeight','useProbability','scanDepth'];
@@ -946,7 +947,8 @@ async function finishTurn(sessionId,t,reply,code='',mvuResult=null,recovery=null
     jobRequest.onsuccess=()=>{
       const job=jobRequest.result;
       const admitted=job&&(recovery?
-        ['failed','aborted'].includes(job.settlement)&&!s.pendingTurnId&&s.revision===recovery.sessionRevision&&job.revision===recovery.jobRevision&&s.turnIndex===job.sequence/2+1:
+        (recovery.unsettled?job.settlement==='pending'&&s.pendingTurnId===t.turnId:
+          ['failed','aborted'].includes(job.settlement)&&!s.pendingTurnId)&&s.revision===recovery.sessionRevision&&job.revision===recovery.jobRevision&&s.turnIndex===job.sequence/2+1:
         job.settlement==='pending'&&s.pendingTurnId===t.turnId);
       if(!job||job.sessionId!==sessionId||job.attemptId!==t.attemptId||!admitted){
         /* Do not abort the transaction solely because a fenced old response arrived: no writes occur. */
@@ -957,10 +959,10 @@ async function finishTurn(sessionId,t,reply,code='',mvuResult=null,recovery=null
       const msgRequest=m.get(job.msgId);
       msgRequest.onsuccess=()=>{
         const user=msgRequest.result;
-        if(!user||user.sessionId!==sessionId||user.turnId!==t.turnId||!(recovery?['failed','aborted']:['pending','failed']).includes(user.status)){try{msgRequest.transaction.abort();}catch(_){}return;}
+        if(!user||user.sessionId!==sessionId||user.turnId!==t.turnId||!(recovery&&!recovery.unsettled?['failed','aborted']:['pending','failed']).includes(user.status)){try{msgRequest.transaction.abort();}catch(_){}return;}
         receipt.settlement=status;
         m.put({...user,status,revision:(user.revision||0)+1,settledAt:new Date().toISOString()});
-        if(ok){const assistant={id:'a_'+t.turnId,sessionId,turnId:t.turnId,role:'assistant',rawContent:reply,canonicalContent:reply,status:'committed',sequence:job.sequence+1,revision:1,createdAt:new Date().toISOString(),...(mvuResult?.active?{mvuStateAfter:mvuResult.state,mvuOperationCount:mvuResult.operations?.length||0}: {})};if(recovery)assistant.metadata=recoveryMetadata(assistant,recovery.receipt);m.add(assistant);}
+        if(ok){const assistant={id:'a_'+t.turnId,sessionId,turnId:t.turnId,role:'assistant',rawContent:reply,canonicalContent:reply,status:'committed',sequence:job.sequence+1,revision:1,createdAt:new Date().toISOString(),...(mvuResult?.active?{mvuStateAfter:mvuResult.state,mvuOperationCount:mvuResult.operations?.length||0}: {})};if(recovery)assistant.metadata=recoveryMetadata(assistant,recovery.receipt);m.add(assistant);receipt.assistant=assistant;}
         if(ok){
           // One IndexedDB transaction covers the turn journal and its STscript
           // snapshot. Legacy turns without a snapshot remain explicitly unknown.
@@ -1040,8 +1042,8 @@ function notifyPlugins(sessionId,name,payload,eventId){
  });
 }
 function compatDiagnostic(sessionId,turnId,action,options={},attemptId=''){
- const journal=root.MimaDiagnosticJournal,id=journal?.begin?.({sessionId,turnId,action,attemptId});
- const resultMeta={};let envelope=null,candidate='';
+ const journal=root.MimaDiagnosticJournal,id=journal?.begin?.({sessionId,turnId,action,attemptId,compatLockOwned:!!root.navigator?.locks?.request});
+ const resultMeta={};let envelope=null,candidate='',candidateSaved=false;
  const emit=data=>{
   if(id&&journal?.event)try{Promise.resolve(journal.event(id,data)).catch(e=>root.console?.warn?.('兼容诊断日志保存失败',e?.message));}catch(e){root.console?.warn?.('兼容诊断日志保存失败',e?.message);}
   try{options.onDiagnostic?.(data);}catch(e){root.console?.warn?.('兼容诊断显示回调失败',e?.message);}
@@ -1051,9 +1053,29 @@ function compatDiagnostic(sessionId,turnId,action,options={},attemptId=''){
   if(event.type==='request'&&envelope){envelope.actualRequest=JSON.parse(JSON.stringify(event.request));envelope.actualMessageSources=envelope.messageSources;}
   emit(data);
  };
- return {resultMeta,bind:value=>{envelope=value;},candidate:value=>{candidate=String(value||'');},
+ return {resultMeta,bind:value=>{envelope=value;},candidate:async value=>{
+   candidate=String(value||'');
+   if(id&&candidate.trim())try{await journal.retainCandidate(id,candidate);candidateSaved=true;}
+   catch(storageError){root.console?.warn?.('完整兼容正文保存失败；将继续核验原回合',storageError);}
+  },
   modelOptions:continuation=>({resultMeta,onDiagnostic,onReceivedText:value=>{candidate=String(value||'');},messageSources:envelope?.messageSources||[],...(continuation?{continuation:true}:{})}),
-  committed:()=>emit({type:'settlement',status:'committed',finishKind:resultMeta.finishKind,finishReason:resultMeta.finishReason}),
+  committed:message=>{
+   if(!id||!message)return;
+   // The transport and compat settlement already succeeded. This sidecar
+   // keeps the formal message and its MVU snapshot under the log's quota.
+   void (async()=>{
+    const {rawContent,canonicalContent,...fields}=message;
+    const digest=async value=>(await root.MimaRequestHash.digestText(value)).sha256;
+    const rawSha256=await digest(rawContent);
+    const locator={diagnosticId:id,sessionId,generationId:turnId,attemptId,action,messageId:message.id,
+     rawSha256,contentSha256:rawContent===canonicalContent?rawSha256:await digest(canonicalContent)};
+    await journal.commitReply(id,{locator,message:{...fields,content:canonicalContent,rawContent},providerRaw:candidateSaved?candidate:null,
+     finishKind:resultMeta.finishKind,finishReason:resultMeta.finishReason});
+   })().catch(e=>{
+    root.console?.warn?.('兼容正文归档保存失败，原回合已提交',e?.message);
+    emit({type:'settlement',status:'committed',finishKind:resultMeta.finishKind,finishReason:resultMeta.finishReason});
+   });
+  },
   rejected:async e=>{
    const raw=candidate||String(e?.partialDraft||''),limited=!candidate&&raw.length>=24000;
    if(id&&raw&&!limited)try{await journal.retainCandidate(id,raw);}catch(storageError){root.console?.warn?.('完整兼容失败正文保存失败',storageError);}
@@ -1070,7 +1092,7 @@ async function dispatch(sessionId,t,options={}){
     await root.MimaAuthorPrompt?.assertCurrent(envelope);
     const cfg=root.MimaStandalone?.getApiConfig?.();if(!cfg)throw error('E_API_CONFIG','未配置原生 API');
     const reply=await root.MimaStandalone.callModelWithConfig(envelope.messages,cfg,cfg.temperature??0.85,options.signal,diagnostic.modelOptions(false));
-    diagnostic.candidate(reply);
+    await diagnostic.candidate(reply);
     if(!String(reply||'').trim())throw error('E_API_EMPTY_REPLY','模型没有返回正文');
     if(typeof root.MimaStandalone?.validateStoryReply!=='function')throw error('E_STORY_RUNTIME','角色回复校验器未加载，拒绝跳过校验');
     root.MimaStandalone.validateStoryReply(reply,{...diagnostic.resultMeta,outputContract:session.outputContract,stage:'compat_dispatch'});
@@ -1085,8 +1107,9 @@ async function dispatch(sessionId,t,options={}){
     // assistant text and MVU state. Failed/aborted turns never emit changes.
     if(mvuResult?.active&&(mvuResult.operations?.length||0)>0)
       notifyPlugins(sessionId,'mvu.changed',{turnId:t.turnId,operationCount:mvuResult.operations.length},'mvu.changed:'+t.turnId);
-    diagnostic.committed();
-    return{reply:String(reply),turnId:t.turnId,envelope,result};
+    const {assistant,...receipt}=result;
+    diagnostic.committed(assistant);
+    return{reply:String(reply),turnId:t.turnId,envelope,result:receipt};
   }catch(e){
     await diagnostic.rejected(e);
     try{const transitionReceipt=await finishTurn(sessionId,t,null,e.code||'E_STORY_RUNTIME');const final=await store().get('events_jobs',t.turnId);if(transitionReceipt.settlement==='failed'&&final?.attemptId===t.attemptId&&final.settlement==='failed'){notifyPlugins(sessionId,'turn.failed',{turnId:t.turnId,attemptId:t.attemptId,code:final.code},'turn.failed:'+t.turnId+':'+t.attemptId);announceSettlement(sessionId,final,'turn');}}catch(settle){e.settlementError=settle.message;}
@@ -1159,7 +1182,8 @@ async function settleContinuation(sessionId,t,addition,reason='',mvuResult=null,
    const jq=jobs.get(t.id);jq.onsuccess=()=>{
     const job=jq.result;
     const admitted=job&&(recovery?
-      ['failed','aborted'].includes(job.settlement)&&!session.pendingTurnId&&session.revision===recovery.sessionRevision&&job.revision===recovery.jobRevision&&session.turnIndex*2-1===job.sequence&&session.lastSettledTurnId===job.parentTurnId:
+      (recovery.unsettled?job.settlement==='pending'&&session.pendingTurnId===t.id:
+        ['failed','aborted'].includes(job.settlement)&&!session.pendingTurnId)&&session.revision===recovery.sessionRevision&&job.revision===recovery.jobRevision&&session.turnIndex*2-1===job.sequence&&session.lastSettledTurnId===job.parentTurnId:
       job.settlement==='pending'&&session.pendingTurnId===t.id);
     if(!job||job.kind!=='assistant_continuation'||job.sessionId!==sessionId||job.attemptId!==t.attemptId||!admitted)return;
     const success=typeof addition==='string'&&addition.trim().length>0;
@@ -1187,7 +1211,7 @@ async function settleContinuation(sessionId,t,addition,reason='',mvuResult=null,
      const updated={...old,rawContent:combinedContinuation(old.rawContent??old.canonicalContent,addition,mode),canonicalContent:finalContent,revision:old.revision+1,...mvuPatch};
      if(recovery||approvedReply(old))updated.metadata=recoveryMetadata(updated,recovery?.receipt);
      m.put(updated);
-     finish();
+     finish();result.assistant=updated;
     };
     aq.onerror=()=>failure(aq.error||error('E_STORE_UNVERIFIED','续写目标读取失败'));
    };
@@ -1214,7 +1238,7 @@ async function continueAssistantUnfenced(sessionId,options={}){
   await root.MimaAuthorPrompt?.assertCurrent(envelope);
   const cfg=root.MimaStandalone?.getApiConfig?.();if(!cfg)throw error('E_API_CONFIG','未配置原生 API');
   const reply=await root.MimaStandalone.callModelWithConfig(envelope.messages,cfg,cfg.temperature??0.85,options.signal,diagnostic.modelOptions(true));
-  diagnostic.candidate(reply);
+  await diagnostic.candidate(reply);
   if(!String(reply||'').trim())throw error('E_API_EMPTY_REPLY','续写模型没有返回正文');
   const mode=continuationMode(reply,options);
   const combined=combinedContinuation(latest.canonicalContent,reply,mode);
@@ -1231,8 +1255,9 @@ async function continueAssistantUnfenced(sessionId,options={}){
   if(continuationJob?.attemptId===ticket.attemptId&&continuationJob.settlement==='committed')announceSettlement(sessionId,continuationJob,'continuation');
   if(mvuResult?.active&&(mvuResult.operations?.length||0)>0)
     notifyPlugins(sessionId,'mvu.changed',{turnId:ticket.parentTurnId,continuationId:ticket.id,operationCount:mvuResult.operations.length},'mvu.changed:'+ticket.id);
-  diagnostic.committed();
-  return{reply:String(reply),turnId:ticket.parentTurnId,continuationId:ticket.id,envelope,result:settled};
+  const {assistant,...receipt}=settled;
+  diagnostic.committed(assistant);
+  return{reply:String(reply),turnId:ticket.parentTurnId,continuationId:ticket.id,envelope,result:receipt};
  }catch(e){await diagnostic.rejected(e);try{
    const receipt=await settleContinuation(sessionId,ticket,null,e.code||'E_STORY_RUNTIME');
    if(receipt.settlement==='failed'){
@@ -1241,18 +1266,109 @@ async function continueAssistantUnfenced(sessionId,options={}){
    }
   }catch(settle){e.settlementError=settle.message;}throw e;}
 }
-async function restoreRejectedReply(diagnosticId,{confirmed=false,allowPartial=false}={}){
+function ownsCompatDiagnostic(record,job){
+ if(!job||job.sessionId!==record.sessionId||job.id!==record.turnId||
+   (job.kind==='assistant_continuation')!==(record.action==='compat_continue'))return false;
+ if(record.attemptId)return record.attemptId===job.attemptId;
+ return job.attempt===1&&Number.isFinite(Date.parse(job.settledAt))&&
+  record.createdAtMs>=Date.parse(job.createdAt)&&record.createdAtMs<=Date.parse(job.settledAt);
+}
+async function inspectCompatHistoryReply(record,records){
+ const session=records.compat_sessions[0],job=records.events_jobs.find(row=>row.id===record.turnId);
+ if(!session)return {mode:'export',reason:'原兼容剧情已删除。保留下来的诊断可单独导出。'};
+ if(!ownsCompatDiagnostic(record,job))return {mode:'export',reason:'兼容回合或请求尝试无法核对。'};
+ if(job.settlement!=='committed')return {mode:'uncommitted',settlement:job.settlement,
+  recoverUnsettled:job.settlement==='pending'&&session.pendingTurnId===job.id&&record.compatLockOwned===true&&!!root.navigator?.locks?.request};
+ const continuation=record.action==='compat_continue',turnId=continuation?job.parentTurnId:job.id;
+ const messageId=continuation?job.assistantId:'a_'+turnId;
+ const active=records.messages.find(row=>row.id===messageId&&row.role==='assistant'&&row.turnId===turnId&&row.status==='committed');
+ const expected=continuation?job.baseRevision+1:1;
+ const locator=record.committedReply||(job.manualRecovery?.diagnosticId===record.id?job.manualRecovery.formalResult:null);
+ if(locator&&(locator.diagnosticId!==record.id||locator.sessionId!==session.id||locator.generationId!==job.id||
+   locator.attemptId!==job.attemptId||locator.action!==record.action||locator.messageId!==messageId||
+   locator.manual&&job.manualRecovery?.diagnosticId!==record.id))
+  return {mode:'export',reason:'兼容正式正文收据与原任务身份不一致。'};
+ const copy=(row)=>({messageId,body:row.canonicalContent??row.content,raw:row.rawContent,format:'canonical',revision:session.revision,action:record.action});
+ const hash=async value=>(await root.MimaRequestHash.digestText(value)).sha256;
+ if(active&&active.revision===expected&&(!locator||await hash(active.canonicalContent)===locator.contentSha256&&await hash(active.rawContent)===locator.rawSha256))
+  return {...copy(active),mode:'present',reason:'原文已经在兼容剧情中，可查看或复制。'};
+ let original=locator?await root.MimaDiagnosticJournal.committedText({...record,committedReply:locator}):null;
+ if(!original&&active&&active.revision>expected){
+  const following=records.events_jobs.find(row=>row.assistantId===messageId&&row.baseRevision===expected&&row.settlement==='committed');
+  const backup=following&&await store().get('sidecar_links','continuation_backup_'+following.id);
+  if(backup?.assistantId===messageId&&backup.sessionId===session.id&&backup.originalRevision===expected)
+   return {...copy({content:backup.originalContent,rawContent:backup.originalRawContent}),mode:'export',reason:'当前回合已续写。可导出当时的版本，现有回合及变量保持原样。'};
+ }
+ if(!original)return {mode:'export',reason:'没有能核对原回合和变量的正式正文归档。'};
+ const base=copy(original);
+ const parent=records.events_jobs.find(row=>row.id===turnId&&row.settlement==='committed');
+ const user=records.messages.find(row=>row.id===parent?.msgId&&row.turnId===turnId&&row.role==='user'&&row.status==='committed'&&row.sequence===parent.sequence);
+ const occupied=records.messages.some(row=>row.id===messageId||row.sequence===original.sequence);
+ const laterContinuation=records.events_jobs.some(row=>row.assistantId===messageId&&row.settlement==='committed'&&row.baseRevision>=expected);
+ if(active||occupied||!user||session.pendingTurnId||laterContinuation||
+    original.id!==messageId||original.sessionId!==session.id||original.turnId!==turnId||original.sequence!==user.sequence+1||
+    original.role!=='assistant'||original.status!=='committed'||original.revision!==expected)
+  return {...base,mode:'export',reason:'当前回合或变量已变化，不能直接补回这个历史版本。'};
+ return {...base,mode:'insert',reason:'原回复缺失。可以把与原回合对应的正文和变量快照补回原位。',original,job,parent,user};
+}
+async function recoverCompatHistoryReply(record,{confirmed=false,expectedRevision,messageId}={}){
+ const sessionId=record.sessionId;
+ const snapshot=await readAtomicStores(['compat_sessions','messages','events_jobs'],sessionId);
+ const plan=await inspectCompatHistoryReply(record,snapshot);
+ const {original,job,parent,user,...view}=plan;
+ if(!confirmed)return view;
+ if(view.mode==='present')return {sessionId,messageId:view.messageId,alreadyRestored:true,action:record.action};
+ if(view.mode!=='insert'||view.messageId!==messageId||view.revision!==expectedRevision)
+  throw error('E_REPLY_RECOVERY_STALE','兼容回合在确认前发生变化，请重新检查。');
+ const result=await transition(sessionId,(session,{s,m,j,tx})=>{
+  const receipt={sessionId,messageId,action:record.action,committed:false};
+  if(session.revision!==expectedRevision||session.pendingTurnId)return receipt;
+  const requests=[j.get(job.id),j.get(parent.id),m.get(user.id),m.get(messageId)];
+  requests.at(-1).onsuccess=()=>{
+   const [liveJob,liveParent,liveUser,existing]=requests.map(req=>req.result);
+   if(!ownsCompatDiagnostic(record,liveJob)||liveJob?.revision!==job.revision||liveJob.settlement!=='committed'||
+     liveParent?.revision!==parent.revision||liveUser?.revision!==user.revision||liveUser.status!=='committed'||existing)return;
+   const {content,rawContent,...data}=original;
+   m.add({...data,canonicalContent:content,rawContent});
+   s.put({...session,revision:session.revision+1});receipt.committed=true;
+  };
+  return receipt;
+ });
+ if(!result.committed)throw error('E_CANONICAL_CONFLICT','兼容回合在提交期间发生变化，请重新检查。');
+ announceSettlement(sessionId,job,record.action==='compat_continue'?'continuation':'turn');
+ return result;
+}
+function withCompatGenerationOwner(sessionId,work,required=false){
+ const locks=root.navigator?.locks;
+ if(!locks?.request){
+  if(required)throw error('E_GENERATION_RECOVERY_OWNER_UNAVAILABLE','当前浏览器无法核对其他页面的兼容生成所有权。');
+  return work();
+ }
+ return locks.request('mima-compat-generation:'+sessionId,{mode:'exclusive',ifAvailable:true},lock=>{
+  if(!lock)throw error('E_GENERATION_STILL_ACTIVE','原兼容剧情仍有操作在生成或结算。');
+  return work();
+ });
+}
+async function restoreRejectedReply(diagnosticId,options={}){
+ const record=await root.MimaDiagnosticJournal.getForRecovery(diagnosticId);
+ if(!record?.sessionId)throw error('E_REPLY_RECOVERY_OWNER','兼容诊断不存在。');
+ return withCompatGenerationOwner(record.sessionId,()=>restoreRejectedReplyOwned(diagnosticId,options,record.sessionId),options.allowUnsettled===true);
+}
+async function restoreRejectedReplyOwned(diagnosticId,{confirmed=false,allowPartial=false,allowUnsettled=false}={},expectedSessionId){
  if(confirmed!==true)throw error('E_REPLY_RECOVERY_CONFIRM','请先确认手动恢复正文。');
- const record=await root.MimaDiagnosticJournal.recoveryCandidate(diagnosticId,{allowPartial:allowPartial===true}),sessionId=record.sessionId;
- if(!['compat_send','compat_continue'].includes(record.action))throw error('E_REPLY_RECOVERY_OWNER','本诊断不属于角色卡兼容回合。');
- root.MimaAuthorHost?.stopSession(sessionId,'手动恢复原回复，作者页面已停止；已提交变量保留');
+ const record=await root.MimaDiagnosticJournal.recoveryCandidate(diagnosticId,{allowPartial:allowPartial===true,allowUnsettled:allowUnsettled===true}),sessionId=record.sessionId;
+ if(sessionId!==expectedSessionId||!['compat_send','compat_continue'].includes(record.action))throw error('E_REPLY_RECOVERY_OWNER','本诊断不属于角色卡兼容回合。');
  const records=await readAtomicStores(['compat_sessions','messages','events_jobs'],sessionId),session=records.compat_sessions[0],job=records.events_jobs.find(x=>x.id===record.turnId);
  if(!session||!job)throw error('E_REPLY_RECOVERY_STALE','原剧情或失败回合已不存在。');
- if(job.settlement==='committed'&&job.manualRecovery?.diagnosticId===record.id)return {sessionId,messageId:job.assistantId||'a_'+job.id,alreadyRestored:true,action:record.action};
- if(session.pendingTurnId||!['failed','aborted'].includes(job.settlement))throw error('E_REPLY_RECOVERY_STALE','这个回合已被重试、恢复或有新请求正在运行。');
- if(record.attemptId?record.attemptId!==job.attemptId:
-   (job.attempt!==1||!Number.isFinite(Date.parse(job.settledAt))||record.createdAtMs<Date.parse(job.createdAt)||record.createdAtMs>Date.parse(job.settledAt)))
-   throw error('E_REPLY_RECOVERY_STALE','日志无法对应原尝试，未把旧回复写入新时间线。');
+ if(job.settlement==='committed'&&job.manualRecovery?.diagnosticId===record.id){
+  const plan=await inspectCompatHistoryReply(record,records);
+  if(plan.mode==='present')return {sessionId,messageId:plan.messageId,alreadyRestored:true,action:record.action};
+  throw error('E_REPLY_RECOVERY_STALE','已采纳的兼容正文请从正式历史恢复入口核对。');
+ }
+ const unsettled=allowUnsettled===true&&record.compatLockOwned===true&&record.attemptId===job.attemptId&&
+  job.settlement==='pending'&&session.pendingTurnId===job.id;
+ if(!unsettled&&(session.pendingTurnId||!['failed','aborted'].includes(job.settlement)))throw error('E_REPLY_RECOVERY_STALE','这个回合已被重试、恢复或有新请求正在运行。');
+ if(!ownsCompatDiagnostic(record,job))throw error('E_REPLY_RECOVERY_STALE','日志无法对应原尝试，未把旧回复写入新时间线。');
  const continuation=job.kind==='assistant_continuation';
  if(continuation!==(record.action==='compat_continue'))throw error('E_REPLY_RECOVERY_OWNER','诊断与原操作类型不一致。');
  if(records.events_jobs.some(x=>x.id!==job.id&&x.sequence>=job.sequence&&String(x.createdAt||'')>=String(job.createdAt||'')))
@@ -1269,11 +1385,31 @@ async function restoreRejectedReply(diagnosticId,{confirmed=false,allowPartial=f
  const raw=String(record.rawRejectedReply);
  root.MimaStandalone.validateStoryReply(raw,{manualRecovery:true,outputContract:{...(session.outputContract||{}),completeHtml:false,requireHtml:false}});
  const mvuResult=needsMvu?mvu().forReply(initial.state,history,raw):null;
- const recovery={sessionRevision:session.revision,jobRevision:job.revision,receipt:{diagnosticId:record.id,attemptId:job.attemptId,action:record.action,restoredAt:new Date().toISOString(),providerFinishReason:record.finishReason||'',partialCapture:record.recoveryIsPartial===true,recoverySource:record.recoverySource}};
+ const recovery={unsettled,sessionRevision:session.revision,jobRevision:job.revision,receipt:{diagnosticId:record.id,attemptId:job.attemptId,action:record.action,restoredAt:new Date().toISOString(),providerFinishReason:record.finishReason||'',partialCapture:record.recoveryIsPartial===true,recoverySource:record.recoverySource}};
  const old=continuation?records.messages.find(x=>x.id===job.assistantId):null;
+ if(continuation&&(!old||old.revision!==job.baseRevision))throw error('E_REPLY_RECOVERY_STALE','原续写版本已变化，不能恢复到另一条正文。');
+ const mode=continuationMode(raw),canonicalContent=continuation?combinedContinuation(old.canonicalContent,raw,mode):raw;
+ const formalRaw=continuation?combinedContinuation(old.rawContent??old.canonicalContent,raw,mode):raw;
+ const digest=async value=>(await root.MimaRequestHash.digestText(value)).sha256;
+ const rawSha256=await digest(formalRaw);
+ const locator={diagnosticId:record.id,sessionId,generationId:job.id,attemptId:job.attemptId,action:record.action,
+   messageId:old?.id||'a_'+job.id,sequence:old?.sequence??job.sequence+1,turnId:old?.turnId||job.id,
+   messageRevision:old?old.revision+1:1,manual:true,rawSha256,
+   contentSha256:canonicalContent===formalRaw?rawSha256:await digest(canonicalContent)};
+ recovery.receipt.formalResult=locator;
  const ticket=continuation?{id:job.id,attemptId:job.attemptId,baseContent:old?.canonicalContent}:{turnId:job.id,attemptId:job.attemptId};
- const result=continuation?await settleContinuation(sessionId,ticket,raw,'',mvuResult,recovery,continuationMode(raw)):await finishTurn(sessionId,ticket,raw,'',mvuResult,recovery);
+ root.MimaAuthorHost?.stopSession(sessionId,'正在手动恢复兼容回合');
+ const result=continuation?await settleContinuation(sessionId,ticket,raw,'',mvuResult,recovery,mode):await finishTurn(sessionId,ticket,raw,'',mvuResult,recovery);
  if(result.settlement!=='committed')throw error('E_CANONICAL_CONFLICT','恢复期间原剧情已变化，未重复插入或覆盖正文。');
+ const formal=result.assistant;
+ if(formal)try{
+  const {canonicalContent,rawContent,...fields}=formal;
+  if(formal.id!==locator.messageId||formal.revision!==locator.messageRevision||formal.sequence!==locator.sequence||
+    formal.turnId!==locator.turnId||await digest(rawContent)!==locator.rawSha256||await digest(canonicalContent)!==locator.contentSha256)
+   throw error('E_REPLY_RECOVERY_OWNER','已提交兼容正文与采纳收据不一致，保留原回合及诊断。');
+  await root.MimaDiagnosticJournal.commitManualReply(record.id,{locator,message:{...fields,content:canonicalContent,rawContent},
+    providerRaw:record.recoverySource==='full_candidate'?record.rawRejectedReply:null});
+ }catch(e){root.console?.warn?.('已采纳兼容正文归档失败，原回合已提交',e?.message);}
  announceSettlement(sessionId,{...job,settlement:'committed'},continuation?'continuation':'turn');
  return {sessionId,messageId:job.assistantId||'a_'+job.id,alreadyRestored:false,action:record.action};
 }
@@ -1298,10 +1434,10 @@ async function displayMessages(sessionId){
 }
 async function currentMvuState(sessionId){const session=await getSession(sessionId),resources=await resourcesFor(session),items=await sessionMessages(sessionId);if(!mvu())throw error('E_MVU_UNAVAILABLE','MVU 状态组件未加载');const init=mvu().initial(resources,{greetingIndex:session.greetingIndex??0});return {...mvu().replay(init.state,items),gaps:init.gaps};}
 const authorOperation=(id,work,kind)=>root.MimaAuthorHost?root.MimaAuthorHost.withTurn(id,work,kind):work();
-function send(id,text,options){return authorOperation(id,()=>sendUnfenced(id,text,options),'send');}
-function retryTurn(id,turnId,options){return authorOperation(id,()=>retryTurnUnfenced(id,turnId,options),'retry');}
-function continueAssistant(id,options){return authorOperation(id,()=>continueAssistantUnfenced(id,options),'continue');}
+function send(id,text,options){return withCompatGenerationOwner(id,()=>authorOperation(id,()=>sendUnfenced(id,text,options),'send'));}
+function retryTurn(id,turnId,options){return withCompatGenerationOwner(id,()=>authorOperation(id,()=>retryTurnUnfenced(id,turnId,options),'retry'));}
+function continueAssistant(id,options){return withCompatGenerationOwner(id,()=>authorOperation(id,()=>continueAssistantUnfenced(id,options),'continue'));}
 function forkSession(id,cutoff,options){return authorOperation(id,()=>forkSessionUnfenced(id,cutoff,options));}
 function preview(id,input,options){return authorOperation(id,()=>previewUnfenced(id,input,options));}
-return Object.freeze({forkSession,currentMvuState,worldInfo,unsupportedWI,applyRegex,regexRules:readRegex,regexMacroContext,regexProjection,saveRegexSettings,macro,createEnvelope,createEnvelopeAsync,createSession,prepareNativeTemplateBinding,templateCapabilityContract,resolveCharacterSelection,getSession,sessionMessages,resourcesFor,mountResource,unmountResource,setPresetCreativeRole,resolveMedia,preview,send,continueAssistant,restoreRejectedReply,abortContinuation,retryTurn,recoverTurn,turnJournal,displayMessages,beginTurn,finishTurn});
+return Object.freeze({forkSession,currentMvuState,worldInfo,unsupportedWI,applyRegex,regexRules:readRegex,regexMacroContext,regexProjection,saveRegexSettings,macro,createEnvelope,createEnvelopeAsync,createSession,prepareNativeTemplateBinding,templateCapabilityContract,resolveCharacterSelection,getSession,sessionMessages,resourcesFor,mountResource,unmountResource,setPresetCreativeRole,resolveMedia,preview,send,continueAssistant,restoreRejectedReply,recoverCompatHistoryReply,abortContinuation,retryTurn,recoverTurn,turnJournal,displayMessages,beginTurn,finishTurn});
 });

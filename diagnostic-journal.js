@@ -53,7 +53,7 @@
      errorCode:String(row.error?.code||''),httpStatus:Number(row.transport?.httpStatus||row.error?.status)||0,
      requestSent:row.requestSent!==false,requestSerialized:row.requestSerialized===true||!!row.request,fetchInvoked:row.fetchInvoked===true,requestDispatchAttempted:row.requestDispatchAttempted===true,responseReceived:!!row.transport?.responseReceivedAt,manualRecovery:!!row.manualRecovery,
      entryBytes:stateBytes===null?null:stateBytes+(row.requestPayloadBytes||0),candidateBytes:prior?.candidateBytes??0,
-     hasCandidate:prior?.hasCandidate===true,settledAt:row.settledAt||null,
+     hasCandidate:prior?.hasCandidate===true,settledAt:row.settledAt||null,committedQuota:row.committedQuota===true,
      revision:(Number(prior?.revision)||0)+1};
  }
  const BATCH=6;
@@ -127,8 +127,9 @@
      const active=['preparing','requesting','provider_returned'].includes(m.status)&&m.createdAtMs>=Date.now()-12*3600000;
      const expired=m.createdAtMs<cutoff;
      if(m.orphan&&!expired){pinned++;continue;}
-     if(expired||(!m.hasCandidate&&!active&&(kept>=LIMIT_COUNT||bytes+size>LIMIT_BYTES))){deletes.push(m);continue;}
-     kept++;bytes+=size;if(m.hasCandidate)pinned++;
+     const pinnedCandidate=m.hasCandidate&&m.committedQuota!==true;
+     if(expired||(!pinnedCandidate&&!active&&(kept>=LIMIT_COUNT||bytes+size>LIMIT_BYTES))){deletes.push(m);continue;}
+     kept++;bytes+=size;if(pinnedCandidate)pinned++;
    }
    // Re-check revision and candidate ownership in the WRITE transaction. A
    // second tab that retained a reply after the read can never lose it here.
@@ -159,10 +160,11 @@
      ...(row.change?{change:{start:Number(row.change.start)||0,removedChars:String(row.change.removed??'').length,insertedChars:String(row.change.inserted??'').length}}:{})})),
      totalRules:rows.length,retainedRules:Math.min(rows.length,128),fullTextStored:false};
  }
- function begin({sessionId,action,turnId,attemptId,traceId}={}){
+ function begin({sessionId,action,turnId,attemptId,traceId,compatLockOwned=false}={}){
    if(!sessionId)return null;
    const id=issueId(),row={id,sessionId:String(sessionId),turnId:pickString(turnId,100),action:pickString(action,40),createdAt:new Date().toISOString(),createdAtMs:Date.now(),status:'preparing',model:'',requestId:'',messageCount:0,request:null,requestTruncated:false,rawRejectedReply:'',rejectedReplyTruncated:false,error:null,finishKind:'',finishReason:'',settledAt:null};
    row.traceId=pickString(traceId,120);row.replyCaptureVersion=1;if(attemptId)row.attemptId=pickString(attemptId,120);
+   if(compatLockOwned)row.compatLockOwned=true;
    void transact(async()=>{const db=await open(),tx=db.transaction([STORE,META],'readwrite');tx.objectStore(STORE).put(row);tx.objectStore(META).put(metadata(row));await finished(tx);}).then(scheduleMaintenance).catch(()=>{});
    return id;
  }
@@ -204,7 +206,8 @@
    return transact(async()=>{
      // Compression has to finish before the native write transaction begins.
      const payload=data.type==='request'?await prepareRequestPayload(id,data):null;
-     const db=await open(),tx=db.transaction(payload?[STORE,META,REQUESTS]:[STORE,META],'readwrite');
+     const finishedReply=(data.type==='settlement'&&data.status==='committed'||data.type==='manual_recovery')?data.committedReply:null;
+     const db=await open(),tx=db.transaction(payload?[STORE,META,REQUESTS]:finishedReply?[STORE,META,CANDIDATES]:[STORE,META],'readwrite');
      const done=finished(tx);
      const st=tx.objectStore(STORE),ms=tx.objectStore(META);
      try{
@@ -331,7 +334,8 @@
            kind:pickString(data.kind,40),prefixProjectionChars:Number(data.prefixProjectionChars)||0,acceptedStart:Number(data.acceptedStart)||0,acceptedEnd:Number(data.acceptedEnd)||0,end:Number(data.end)};
        }else if(data.type==='manual_recovery'){
          // Keep the original rejection, finish flag and retained evidence intact.
-         row.manualRecovery={restoredAt:new Date().toISOString(),messageId:pickString(data.messageId,120),action:pickString(data.action,40)};
+         row.manualRecovery={restoredAt:row.manualRecovery?.restoredAt||new Date().toISOString(),messageId:pickString(data.messageId,120),action:pickString(data.action,40)};
+         if(finishedReply){row.committedReply=finishedReply.locator;row.committedQuota=false;}
        }else if(data.type==='settlement'){
          row.status=['committed','rejected','aborted','conflict'].includes(data.status)?data.status:'rejected';
          if(data.localCompletion!==undefined)row.localCompletion=data.localCompletion===true;
@@ -339,10 +343,22 @@
          if(row.status!=='committed'){
            const raw=String(data.rawRejectedReply??'');row.rawRejectedReply=raw.slice(0,MAX_BAD_REPLY_CHARS);row.rejectedReplyTruncated=raw.length>MAX_BAD_REPLY_CHARS||data.rawLimited===true;
            row.error={code:pickString(data.code,120),message:pickString(data.message,3000),details:pickString(data.details,6000),status:Number(data.httpStatus)||0};
-         }
+         }else if(finishedReply){row.committedReply=finishedReply.locator;row.committedQuota=!finishedReply.pinProvider;}
        }
        const old=await waitRequest(ms.get(id));
-       st.put(row);ms.put(metadata(row,old));
+       const meta=metadata(row,old);
+       if(finishedReply){
+         const {locator,body,useStream}=finishedReply,cs=tx.objectStore(CANDIDATES);
+         const prior=await waitRequest(cs.get(id));
+         if(locator.diagnosticId!==row.id||locator.sessionId!==row.sessionId||locator.action!==row.action||
+           (locator.attemptId ? locator.attemptId!==row.attemptId||locator.generationId!==row.turnId :
+           locator.generationId!==row.generationId||locator.attempt!==row.generationAttempt))
+           throw Error('E_DIAGNOSTIC_RESULT_IDENTITY');
+         const saved={...prior,id,committed:body,storedAt:prior?.storedAt||row.settledAt};
+         if(useStream&&prior?.completeRaw){delete saved.raw;saved.providerSource='generation_stream';}
+         cs.put(saved);meta.hasCandidate=true;meta.candidateBytes=roughSize(saved);
+       }
+       st.put(row);ms.put(meta);
        await done;
      }catch(error){
        try{tx.abort();}catch(_){/* The browser already closed this transaction. */}
@@ -451,16 +467,18 @@
  async function fullCandidate(id){await queue;const db=await open(),tx=db.transaction(CANDIDATES,'readonly');return (await waitRequest(tx.objectStore(CANDIDATES).get(String(id))))||null;}
  async function recoverySource(record){
    const saved=await fullCandidate(record.id);
-   if(saved){
-     if(typeof saved.raw!=='string'||saved.raw.length!==saved.rawChars||!saved.rawDigest||
-        (await window.MimaRequestHash.digestText(saved.raw)).sha256!==saved.rawDigest)
+   if(saved?.completeRaw){
+     const raw=saved.providerSource==='generation_stream'?(await window.MimaLocalStore.generationRead({
+       sessionId:record.sessionId,generationId:record.generationId,attempt:record.generationAttempt})).text:saved.raw;
+     if(typeof raw!=='string'||raw.length!==saved.rawChars||!saved.rawDigest||
+        (await window.MimaRequestHash.digestText(raw)).sha256!==saved.rawDigest)
        throw Error('失败回复原文完整性校验失败，已保留诊断与归档');
-     return {id:record.id,raw:saved.raw,rawChars:saved.rawChars,complete:true,digest:saved.rawDigest,source:'full_candidate'};
+     return {id:record.id,raw,rawChars:saved.rawChars,complete:true,digest:saved.rawDigest,source:'full_candidate'};
    }
    const raw=String(record.rawRejectedReply||'');
    const legacyLimited=String(record.action||'').startsWith('compat_')&&raw.length===24000&&!record.replyCaptureVersion;
    let ledgerReadError='';
-   if(record.phase!=='preflight'&&record.status!=='committed'&&!String(record.action||'').startsWith('compat_')&&record.generationId&&Number.isInteger(record.generationAttempt)&&window.MimaLocalStore?.generationRead){
+   if(record.phase!=='preflight'&&!String(record.action||'').startsWith('compat_')&&record.generationId&&Number.isInteger(record.generationAttempt)&&window.MimaLocalStore?.generationRead){
      try{
      // A missing diagnostic 'request' event does not mean fetch never ran. Use
      // the independently committed generation identity and stream receipt.
@@ -499,12 +517,40 @@
    }
    return {id:record.id,raw,rawChars:raw.length,complete:!!raw&&!record.rejectedReplyTruncated&&!legacyLimited,digest:null,source:'diagnostic_preview',...(ledgerReadError?{ledgerReadError}:{})};
  }
+ // A committed record has its own formal text. Provider text may include
+ // rejected overflow or a continuation prefix, so unverified fragments are
+ // never substituted for formal History bytes.
+ async function committedText(record){
+   const locator=record.committedReply,entry=locator&&await fullCandidate(record.id);
+   const body=entry?.committed;
+   if(!body)return null;
+   let raw=body.raw;
+   if(raw===null)raw=(await recoverySource(record)).raw;
+   const content=body.content===null?raw:body.content;
+   const digest=async value=>(await window.MimaRequestHash.digestText(value)).sha256;
+   if(typeof raw!=='string'||typeof content!=='string'||!content.trim()||await digest(raw)!==locator.rawSha256||
+      (content===raw?locator.rawSha256:await digest(content))!==locator.contentSha256)throw Error('正式正文归档校验失败；已保留原记录。');
+   return {...body.message,rawContent:raw,content};
+ }
+ async function commitReply(id,{locator,message,providerRaw=null,useStream=false,pinProvider=false,finishKind,finishReason,localCompletion}){
+   const raw=String(message.rawContent??message.content),content=String(message.content);
+   const {rawContent:_raw,content:_content,...identity}=message;
+   const body={message:identity,raw:providerRaw===raw?null:raw,content:content===raw?null:content};
+   await event(id,{type:'settlement',status:'committed',finishKind,finishReason,localCompletion,committedReply:{locator,body,useStream,pinProvider}});
+ }
+ async function commitManualReply(id,{locator,message,providerRaw=null}){
+   const raw=String(message.rawContent??message.content),content=String(message.content);
+   const {rawContent:_raw,content:_content,...identity}=message;
+   const body={message:identity,raw:providerRaw===raw?null:raw,content:content===raw?null:content};
+   await event(id,{type:'manual_recovery',messageId:locator.messageId,action:locator.action,
+     committedReply:{locator,body,useStream:false,pinProvider:true}});
+ }
  async function candidatePreview(id){const record=await getForRecovery(id);if(!record)throw Error('诊断记录不存在');return recoverySource(record);
  }
  async function recoveryCandidate(id,{allowPartial=false,allowUnsettled=false}={}){
    const row=await getForRecovery(id),bad=message=>{throw Object.assign(new Error(message),{code:'E_REPLY_RECOVERY_UNAVAILABLE'});};
    if(!row)bad('诊断记录已清理，无法恢复。');
-   if(!['rejected','aborted','conflict'].includes(row.status)&&!(allowUnsettled===true&&['requesting','provider_returned'].includes(row.status)&&row.generationId&&Number.isInteger(row.generationAttempt)))bad('本记录不是已结算的坏回复，也不是经主人确认的原生未结算请求。');
+   if(!['rejected','aborted','conflict'].includes(row.status)&&!(allowUnsettled===true&&['requesting','provider_returned'].includes(row.status)&&(row.generationId&&Number.isInteger(row.generationAttempt)||row.compatLockOwned===true&&row.attemptId&&String(row.action).startsWith('compat_'))))bad('本记录没有可核对的恢复任务状态或原尝试身份。');
    const candidate=await recoverySource(row);
    if(!candidate.raw.trim())bad('这条日志没有收到可恢复的正文；不会重新请求模型。');
    if(!candidate.complete&&!allowPartial)bad('当前仅保留了部分正文，可在手动恢复时确认恢复现有片段；不会补造缺失文字。');
@@ -598,5 +644,5 @@
    if(expected&&expected!==digest)throw Error('请求归档 SHA-256 与实际发送记录不同；未冒充可核对正文');
    return {raw,body:JSON.parse(raw),sha256:digest,verified:!!expected,bytes:hashed.bytes};
  }
- window.MimaDiagnosticJournal=Object.freeze({begin,event,uiTiming,get,getForDisplay,getForRecovery,readRequestBody,findGeneration,findFailedGeneration,recoveryCandidate,retainCandidate,discardCandidate,fullCandidate,candidatePreview,listSummaries,list,remove,clearSession,clearAll,status});
+ window.MimaDiagnosticJournal=Object.freeze({begin,event,uiTiming,get,getForDisplay,getForRecovery,readRequestBody,findGeneration,findFailedGeneration,recoveryCandidate,retainCandidate,discardCandidate,fullCandidate,commitReply,commitManualReply,committedText,candidatePreview,listSummaries,list,remove,clearSession,clearAll,status});
 })();

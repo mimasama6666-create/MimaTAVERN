@@ -224,11 +224,15 @@
   return 'var(--mima-use-program-author-text,'+chrome+') var(--mima-use-html-author-text,'+html+') var(--mima-use-native-author-text,'+value+')';
  }
  function projectStyle(style,kind='author',geometryVars=null,fontVars=fontVarsUsed){
+  const perf=window.MimaPerfDiagnostics,tracing=perf?.isTracing();
+  let split=tracing?performance.now():0;
   const author=kind==='author',allLengths=author||kind==='atelier';
   let previous=projectedDeclarations.get(style);
   if(!previous){previous=new Map();projectedDeclarations.set(style,previous);}
   let changed=allLengths&&projectPendingGeometry(style,geometryVars,author);
+  if(tracing){perf.trace('density.pendingShorthands',performance.now()-split);split=performance.now();}
   const values=declarationValues(style).filter(([name])=>!generatedVariable(name));
+  if(tracing)perf.trace('density.readDeclarationValues',performance.now()-split);
   const present=new Set(values.map(([name])=>name));
   for(const name of previous.keys())if(!present.has(name)){
    previous.delete(name);changed=true;
@@ -236,6 +240,7 @@
    if(author&&name.startsWith('--')){style.removeProperty(htmlFontVariable(name));style.removeProperty(chromeFontVariable(name));}
   }
   if(!style.getPropertyValue('font-size')&&style.getPropertyValue('font'))values.push(['font',style.getPropertyValue('font'),style.getPropertyPriority('font')]);
+  split=tracing?performance.now():0;
   for(const [name,value,priority] of values){
    const earlier=previous.get(name);
    const geometryShadowMissing=geometryVars?.has(name)&&!style.getPropertyValue(geometryShadow(name));
@@ -277,7 +282,11 @@
      next=mapValue(next,{text:true,scale:!alreadyScaled(next)&&!next.includes('--mima-font-unit')});
     }
    }else next=projectGeometryValue(name,value,geometryVars,author);
-   if(next!==value)style.setProperty(name,next,priority);
+   if(next!==value){
+    const before=tracing?performance.now():0;
+    style.setProperty(name,next,priority);
+    if(tracing)perf.trace('density.nativeStyleWrite',performance.now()-before);
+   }
    const serialized=style.getPropertyValue(name);
    // A partially overridden shorthand has no native serialized value. Its
    // validated pending source remains the declaration to compare next time;
@@ -286,6 +295,7 @@
    previous.set(name,{output:pending?pending.value:serialized,priority:pending?pending.priority:style.getPropertyPriority(name)});
    changed ||= next!==value;
   }
+  if(tracing)perf.trace('density.projectRule',performance.now()-split);
   return changed;
  }
  // CSSOM insert/delete never mutates the <style> text. A compact tree of
@@ -318,7 +328,7 @@
   }
   return changes;
  }
- function projectSheet(sheet,kind='author',inheritedVars=null,forceChanged=false,inheritedFontVars=null,knownChanges=null){
+ function projectSheet(sheet,kind='author',inheritedVars=null,forceChanged=false,inheritedFontVars=null,knownChanges=null,detached=false){
   if(!sheet||isBrowserOwned?.(sheet))return false;
   let rules;try{rules=sheet.cssRules;}catch(error){if(error.name==='SecurityError')return false;throw error;}
   let state=projected.get(sheet);
@@ -327,6 +337,8 @@
   if(!changed&&state.kind===kind&&[...(inheritedVars||[])].every(name=>state.variables.has(name))&&
      [...(inheritedFontVars||[])].every(name=>state.fontVariables.has(name)))return false;
   state.kind=kind;
+  const perf=window.MimaPerfDiagnostics,tracing=perf?.isTracing();
+  let at=tracing?performance.now():0;
   const geometryVars=new Set(inheritedVars||[]),fontVars=new Set(inheritedFontVars||[]),definitions=new Map();
   function collect(list){for(const rule of list){
    if(rule.style){for(const [name,value] of declarationValues(rule.style)){
@@ -346,12 +358,13 @@
   for(const name of geometryVars)for(const ref of definitions.get(name)||[])if(geometryVariable(ref))geometryVars.add(ref);
   for(const name of fontVars)for(const ref of definitions.get(name)||[])if(fontVariable(ref))fontVars.add(ref);
   state.variables=geometryVars;state.fontVariables=fontVars;
-  if(kind==='author'){
+  if(kind==='author'&&!detached){
    const count=geometryVarsUsed.size+fontVarsUsed.size;
    for(const name of geometryVars)geometryVarsUsed.add(name);
    for(const name of fontVars)fontVarsUsed.add(name);
    if(geometryVarsUsed.size+fontVarsUsed.size!==count)seedInlineVariables();
   }
+  if(tracing){perf.trace('density.collectReferences',performance.now()-at);at=performance.now();}
   function walk(list){for(const rule of list){
    if(rule.type===3){if(rule.styleSheet)changed=projectSheet(rule.styleSheet,kind,geometryVars,false,fontVars)||changed;continue;}
    if(!state.seen.has(rule)){state.seen.add(rule);changed=true;}
@@ -360,9 +373,132 @@
    if(rule.style&&(rule.type===1||rule.type===8||rule.constructor?.name==='CSSNestedDeclarations'))changed=projectStyle(rule.style,kind,kind==='author'?geometryVars:null,fontVars)||changed;
    if(rule.cssRules)walk(rule.cssRules);
   }}walk(rules);
+  if(tracing){perf.trace('density.walk',performance.now()-at);at=performance.now();}
   state.nodes=new WeakMap();state.tree=ruleTree(rules,state.nodes);
-  if(changed){state.revision++;window.MimaThemeCanvas?.authorSheetChanged?.(sheet);window.MimaHistoryStyleChanged?.(sheet);for(const el of [root,doc.body,doc.querySelector('.app-shell')])syncInlineVariables(el);}
+  if(tracing)perf.trace('density.ruleTreeSnapshot',performance.now()-at);
+  if(changed)state.revision++;
+  if(changed&&!detached){window.MimaThemeCanvas?.authorSheetChanged?.(sheet);window.MimaHistoryStyleChanged?.(sheet);for(const el of [root,doc.body,doc.querySelector('.app-shell')])syncInlineVariables(el);}
   return changed;
+ }
+ // Build a new authored palette without projecting each length through the
+ // document's live cascade. A native round trip checks selectors, rule order,
+ // declarations and source shorthands before using the staged bytes.
+ function prepareAuthorCss(text){
+  if(!text||/@import\b/i.test(text)||typeof CSSStyleSheet==='undefined'||typeof CSSStyleSheet.prototype.replaceSync!=='function')return null;
+  const perf=window.MimaPerfDiagnostics,tracing=perf?.isTracing(),at=tracing?performance.now():0;
+  const detached=new CSSStyleSheet();
+  detached.replaceSync(text);
+  const display=window.MimaStoryDisplay;
+  display.indexPaintSources(text,detached.cssRules);
+  display.trackProjectionRules(detached.cssRules);
+  projectSheet(detached,'author',geometryVarsUsed,false,fontVarsUsed,null,true);
+  function serialize(rule){
+   const children=rule.cssRules;
+   if(rule.style){
+    const declared=display.projectedDeclarationText(rule.style);
+    if(rule.constructor?.name==='CSSNestedDeclarations')return declared;
+    if(rule.selectorText!==undefined||rule.type===8)
+     return (rule.selectorText??rule.keyText)+'{'+declared+(children?[...children].map(serialize).join('\n'):'')+'}';
+   }
+   if(children){
+    const unit=display.cssUnits(rule.cssText)[0];
+    return unit.header+'{'+[...children].map(serialize).join('\n')+'}';
+   }
+   return rule.cssText;
+  }
+  const projectedText=[...detached.cssRules].map(serialize).join('\n'),check=new CSSStyleSheet();
+  check.replaceSync(projectedText);
+  display.indexPaintSources(projectedText,check.cssRules);
+  function sameRules(before,after){
+   if(before.length!==after.length)return false;
+   for(let i=0;i<before.length;i++){
+    const a=before[i],b=after[i];
+    if(a.type!==b.type||ruleHeader(a)!==ruleHeader(b))return false;
+    if(a.style){
+     if(!b.style||a.style.length!==b.style.length)return false;
+     const afterNames=new Set(b.style);
+     for(let j=0;j<a.style.length;j++){
+      const name=a.style[j];
+      if(!afterNames.has(name)||a.style.getPropertyValue(name)!==b.style.getPropertyValue(name)||
+       a.style.getPropertyPriority(name)!==b.style.getPropertyPriority(name))return false;
+     }
+     // Independent physical longhands may be coalesced into shorthands
+     // by native serialization. Preserve the order wherever writing mode
+     // can make a logical and a physical declaration target the same value.
+     const names=[...a.style];
+     const conflicts=[
+      [/^margin-(?:inline|block)/,/^margin-(?:top|right|bottom|left)$/],
+      [/^padding-(?:inline|block)/,/^padding-(?:top|right|bottom|left)$/],
+      [/^border-(?:inline|block|start|end)/,/^border-(?:top|right|bottom|left)/],
+      [/^inset-(?:inline|block)/,/^(?:top|right|bottom|left)$/],
+      [/(?:inline|block)-size$/,/^(?:min-|max-)?(?:width|height)$/],
+      [/^overflow-(?:inline|block)/,/^overflow-[xy]$/]
+     ];
+     for(const [logical,physical] of conflicts)if(names.some(n=>logical.test(n))&&names.some(n=>physical.test(n))){
+      const ordered=style=>[...style].filter(n=>logical.test(n)||physical.test(n)).join(',');
+      if(ordered(a.style)!==ordered(b.style))return false;
+     }
+     if(names.includes('all')&&names.filter(n=>!n.startsWith('--')).join(',')!==
+       [...b.style].filter(n=>!n.startsWith('--')).join(','))return false;
+     const pending=style=>JSON.stringify(display.pendingDeclarations(style).map(({name,value,priority,properties})=>
+       [name,value,priority,[...properties].sort()]).sort((a,b)=>a[0].localeCompare(b[0])));
+     if(pending(a.style)!==pending(b.style))return false;
+    }
+    if(a.cssRules){if(!b.cssRules||!sameRules(a.cssRules,b.cssRules))return false;}
+    else if(!a.style&&a.cssText!==b.cssText)return false;
+   }
+   return true;
+  }
+  const verified=sameRules(detached.cssRules,check.cssRules);
+  if(tracing)perf.trace(verified?'density.prepareAuthorCss':'density.authorCssRoundtripUnavailable',performance.now()-at);
+  return verified?{text:projectedText,detached}:null;
+ }
+ function mountAuthorCss(tag,text){
+  const perf=window.MimaPerfDiagnostics;
+  function publish(css){
+   const start=perf?.isRunning()?performance.now():null;
+   tag.textContent=css;
+   if(start!==null)perf.detail('css_tag_write',performance.now()-start);
+  }
+  const staged=prepareAuthorCss(text);
+  if(!staged){publish(text);return projectTag(tag);}
+  publish(staged.text);
+  const sheet=tag.sheet;
+  if(!sheet){publish(text);return projectTag(tag);}
+  const display=window.MimaStoryDisplay;
+  display.indexPaintSheet(sheet);
+  const stage=projected.get(staged.detached);
+  const live={kind:'author',seen:new WeakSet(),headers:new WeakMap(),revision:1,nodes:new WeakMap(),
+   variables:stage.variables,fontVariables:stage.fontVariables};
+  function bind(before,after){
+   if(before.length!==after.length)return false;
+   for(let i=0;i<after.length;i++){
+    const a=before[i],b=after[i];
+    if(a.type!==b.type||!!a.style!==!!b.style)return false;
+    live.seen.add(b);live.headers.set(b,ruleHeader(b));
+    const saved=a.style&&projectedDeclarations.get(a.style);
+    if(saved)projectedDeclarations.set(b.style,new Map(saved));
+    if(b.cssRules&&(!a.cssRules||!bind(a.cssRules,b.cssRules)))return false;
+   }
+   return true;
+  }
+  if(!bind(staged.detached.cssRules,sheet.cssRules)){publish(text);return projectTag(tag);}
+  live.tree=ruleTree(sheet.cssRules,live.nodes);
+  projected.set(sheet,live);
+  window.MimaThemeEngine?.projectAuthorStyle(tag,{scanNew:true});
+  const count=geometryVarsUsed.size+fontVarsUsed.size;
+  for(const name of live.variables)geometryVarsUsed.add(name);
+  for(const name of live.fontVariables)fontVarsUsed.add(name);
+  if(geometryVarsUsed.size+fontVarsUsed.size!==count){
+   seedInlineVariables();
+   for(const other of doc.head.querySelectorAll(themeTags))if(other!==tag&&other.sheet)
+    projectSheet(other.sheet,'author',geometryVarsUsed,false,fontVarsUsed);
+  }
+  for(const el of [root,doc.body,doc.querySelector('.app-shell')])syncInlineVariables(el);
+  window.MimaThemeCanvas?.authorSheetChanged(sheet);
+  window.MimaHistoryStyleChanged?.(sheet);
+  window.MimaUiIcons?.appearanceChanged();
+  return true;
  }
  function projectTag(tag,{mediaOnly=false}={}){
   if(isBrowserOwned?.(tag))return false;
@@ -370,13 +506,18 @@
   const author=tag.matches(themeTags);
   const state=projected.get(sheet),changes=state?ruleChanges(sheet.cssRules,state.tree):RULES_CHANGED;
   const structureChanged=changes===RULES_CHANGED;
+  const perf=window.MimaPerfDiagnostics,tracing=perf?.isTracing();
+  let at=tracing?performance.now():0;
   if(author){
    if(structureChanged&&!tag.hasAttribute('data-mima-display-sheet'))window.MimaStoryDisplay?.indexPaintSheet(sheet);
+   if(tracing){perf.trace('density.indexPaint',performance.now()-at);at=performance.now();}
    window.MimaThemeEngine?.projectAuthorStyle(tag,{scanNew:structureChanged});
+   if(tracing){perf.trace('density.projectMedia',performance.now()-at);at=performance.now();}
   }
   if(mediaOnly&&!changes)return false;
   const previousVars=geometryVarsUsed.size+fontVarsUsed.size;
   const changed=projectSheet(sheet,author?'author':'program',author?geometryVarsUsed:null,false,author?fontVarsUsed:null,changes);
+  if(tracing){perf.trace('density.projectDeclarations',performance.now()-at);at=performance.now();}
   if(changed&&author&&!tag.hasAttribute('data-mima-display-sheet'))window.MimaUiIcons?.appearanceChanged();
   if(author&&geometryVarsUsed.size+fontVarsUsed.size!==previousVars){
    // A story stylesheet can consume a variable defined by the global skin.
@@ -384,6 +525,7 @@
    // cascade and importance, instead of falling back to an unscaled value.
    for(const other of doc.head.querySelectorAll(themeTags))if(other!==tag&&other.sheet)projectSheet(other.sheet,'author',geometryVarsUsed,false,fontVarsUsed);
   }
+  if(tracing)perf.trace('density.projectInheritedVariables',performance.now()-at);
   return changed;
  }
  function projectAuthorMedia(){
@@ -401,7 +543,7 @@
  // A neutral rem probe measures the actual root length before inherited
  // text-size-adjust. The root's percentage and the rem contribution are
  // independent; an already-adjusted rem is not multiplied a second time.
- const probe=doc.createElement('div');probe.setAttribute('aria-hidden','true');probe.style.cssText='position:fixed!important;left:0!important;top:0!important;visibility:hidden!important;pointer-events:none!important;z-index:-1!important;width:0!important;height:0!important;overflow:hidden!important;contain:strict!important';
+ const probe=doc.createElement('div');probe.setAttribute('aria-hidden','true');probe.setAttribute('data-mima-density-probe','');probe.style.cssText='position:fixed!important;left:0!important;top:0!important;visibility:hidden!important;pointer-events:none!important;z-index:-1!important;width:0!important;height:0!important;overflow:hidden!important;contain:strict!important';
  const rem=doc.createElement('span'),medium=doc.createElement('span'),nativeSample=doc.createElement('span');
  for(const [el,size]of [[rem,'1rem'],[medium,'medium'],[nativeSample,'16px']]){el.style.cssText='display:block!important;box-sizing:content-box!important;font-family:sans-serif!important;font-size:'+size+'!important;text-size-adjust:100%!important;-webkit-text-size-adjust:100%!important;line-height:1!important;width:1em!important;height:1em!important;padding:0!important;border:0!important;margin:0!important;zoom:1!important';probe.append(el);}
  nativeSample.style.setProperty('text-size-adjust','125%','important');nativeSample.style.setProperty('-webkit-text-size-adjust','125%','important');
@@ -521,10 +663,21 @@
     if(window.scheduleComposerResize)window.scheduleComposerResize();
     else requestAnimationFrame(()=>window.autoResizeInput?.());
    }
+   window.MimaPerfDiagnostics?.trace('notify.densityChanged');
    doc.dispatchEvent(new CustomEvent('mima-density-change'));
   }
  }
- let scheduled=false;function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;apply(true);});}
+ let scheduled=false;
+ function schedule(){
+  if(scheduled)return;
+  scheduled=true;
+  queueMicrotask(()=>{
+   scheduled=false;
+   const perf=window.MimaPerfDiagnostics,at=perf?.isTracing()?performance.now():null;
+   apply(true);
+   if(at!==null)perf.trace('density.applyScheduled',performance.now()-at);
+  });
+ }
  function inlineFont(el){if(el.nodeType!==1||el.closest('.tavern-story-content,[data-mima-display-boundary],.novel-reading-body,.novel-prose-view,.novel-draft-prose'))return;const value=el.style.fontSize;if(!value||inlineFonts.get(el)===value)return;const next=mapValue(value,{text:true,scale:!alreadyScaled(value)&&!value.includes('--mima-font-unit')});if(next!==value)el.style.setProperty('font-size',next,el.style.getPropertyPriority('font-size'));inlineFonts.set(el,el.style.fontSize);}
  function adapt(node){if(!node)return;inlineFont(node);for(const el of node.querySelectorAll('[style*="font-size"]'))inlineFont(el);}
  const panels=['settings-content','assistant-studio-root','novel-studio-root','compat-lab'];
@@ -579,14 +732,14 @@
   }
  }
  function effectiveZoom(el){if(Number(el?.currentCSSZoom)>0)return Number(el.currentCSSZoom);let zoom=1;for(let node=el;node;node=node.parentElement)zoom*=parseFloat(getComputedStyle(node).zoom)||1;return zoom;}
- window.MimaUiDensity={adapt,set(value,{resizeComposer=true}={}){
+ window.MimaUiDensity={adapt,paintProbeHost:()=>probe,set(value,{resizeComposer=true}={}){
   // The app's explicit density presentation already owns the transaction
   // (resizeComposer:false). An ordinary set only joins a pending colour
   // commit, leaving startup, isolated density edits and the math unchanged.
   if(resizeComposer&&window.MimaThemeCanvas?.joinPendingColorDensity?.(
    ()=>{density=value;apply(false,false);},()=>window.prepareComposerResize?.(),value!==density))return;
   density=value;apply(false,resizeComposer);
- },install,dimensions,snapshotHead,effectiveZoom,projectStyle,projectSheet,projectTag,projectAuthorMedia,acceptAuthorMedia,sheetRevision:sheet=>projected.get(sheet)?.revision||0,diagnostics:()=>({...lastText,density,scale:compactBaseline*density/DISPLAY_DEFAULT_DENSITY,typography:density/DISPLAY_DEFAULT_DENSITY,compactBaseline})};
+ },install,dimensions,snapshotHead,effectiveZoom,projectStyle,projectSheet,projectTag,mountAuthorCss,projectAuthorMedia,acceptAuthorMedia,sheetRevision:sheet=>projected.get(sheet)?.revision||0,diagnostics:()=>({...lastText,density,scale:compactBaseline*density/DISPLAY_DEFAULT_DENSITY,typography:density/DISPLAY_DEFAULT_DENSITY,compactBaseline})};
  // The application owns these physical anchors, not the author's density.
  // Inline importance also protects against a legacy unlayered !important rule.
  const physicalSelector='html,body,body>.app-shell,body>.modal,body>#compat-lab,body>.session-drawer,body>#drawer-scrim';
@@ -597,6 +750,7 @@
  protectPhysical();
  new MutationObserver(protectPhysical).observe(doc.body,{childList:true});
  const inlineVariableObserver=new MutationObserver(records=>{
+  window.MimaPerfDiagnostics?.trace('observer.densityInlineVariables',0,records.length);
   if(!geometryVarsUsed.size&&!fontVarsUsed.size)return;
   const visited=new Set();
   const consider=node=>{
@@ -616,6 +770,7 @@
  if(doc.body)inlineVariableObserver.observe(doc.body,{attributes:true,childList:true,subtree:true,attributeFilter:['style']});
  install();
  if(doc.head)new MutationObserver(records=>{
+  window.MimaPerfDiagnostics?.trace('observer.densityStylesheets',0,records.length);
   let changed=false;
   const tags=new Set();
   for(const record of records){

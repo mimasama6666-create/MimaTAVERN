@@ -1716,6 +1716,15 @@ html[data-mima-ui-weight="on"][data-mima-story-weight="off"] :is(.msg-content,.s
   background-clip:var(--mima-root-canvas-clip,border-box)!important;
   background-blend-mode:var(--mima-root-canvas-blend-mode,normal)!important;
  }
+ /* The layout viewport owns the selected opaque wallpaper. During IME
+    occlusion both composer and message editor reveal that same stable plane,
+    instead of resizing cover artwork into the shortened interactive shell.
+    Desktop split layouts, page zoom and native/animated paint stay unchanged. */
+ @media(max-width:899px){
+  html[data-mima-shell-crop-paint][data-mima-root-canvas="shell"][data-mima-canvas-source="shell-root"][data-mima-canvas-ready][data-mima-keyboard-paint-occluded]:not(.mima-viewport-zoomed,[data-mima-canvas-sample]) body>.app-shell{
+   background-image:none!important;background-color:transparent!important;
+  }
+ }
  html[data-mima-canvas-ready]:not([data-mima-canvas-source="body-native"]) body:where(:not([data-mima-body-paint-sample])){background:none!important}
  html[data-mima-canvas-ready][data-mima-body-fallback] body:where(:not([data-mima-body-paint-sample])){background-color:var(--mima-root-canvas-color,var(--bg-deep))!important}
  html[data-mima-canvas-ready][data-mima-canvas-before] body:where(:not([data-mima-body-paint-sample]))::before,
@@ -2194,6 +2203,7 @@ html.mima-composer-keyboard .app-shell > .composer-shell .composer-row textarea#
   }
 
   .mima-scroll-edge-overlay{position:absolute;pointer-events:none;z-index:4;overflow:hidden;contain:layout style;--mima-edge-size:clamp(10px,calc(14px * var(--mima-component-unit)),20px)}
+  .mima-scroll-edge-overlay[data-edge-inactive]{visibility:hidden}
   .mima-scroll-edge-overlay > i{position:absolute;display:none;pointer-events:none}
   .mima-scroll-edge-overlay[data-axis="vertical"] > i{left:0;right:0;height:var(--mima-edge-size)}
   .mima-scroll-edge-overlay[data-axis="vertical"] > i:first-child{top:0;background:linear-gradient(to bottom,var(--mima-edge-color),transparent)}
@@ -2269,3 +2279,5 @@ html.mima-composer-keyboard .app-shell > .composer-shell .composer-row textarea#
   .request-message-body .prompt-pre,.diag-reply-panel .prompt-pre{white-space:pre-wrap;overflow-wrap:anywhere}
   .request-page-nav{align-items:center}
 }
+
+#mima-perf-recheck-hud{position:fixed;z-index:10020;inset-block-start:calc(env(safe-area-inset-top,0px) + 52px);inset-inline-end:8px;display:flex;align-items:center;flex-wrap:wrap;max-inline-size:calc(100% - 16px);gap:.45em;padding:.45em .65em;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);box-shadow:var(--shadow);font-size:.85em}

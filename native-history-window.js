@@ -229,6 +229,7 @@
    hydrate(record,state);
    if(++count>=4)break;
   }
+  if(count)window.MimaNativePolish?.content(state.box);
  }
  function onHistoryScroll(state){
   if(!state.enabled||!needsWindowWork(state))return;
@@ -392,6 +393,7 @@
    for(const [record,measurement]of measurements){suspend(record,state,measurement);changed=true;}
   }
   if(changed){
+   window.MimaNativePolish?.content(state.box);
    if(atTail)state.box.scrollTop=state.box.scrollHeight;
    else if(anchor?.el.isConnected){
     window.MimaHistoryNavigator?.scrollByVisual(state.box,anchor.el.getBoundingClientRect().top-state.box.getBoundingClientRect().top-oldOffset);
