@@ -1,13 +1,13 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R22-V12-REPAIR16",
+  "revision": "R51-R22-V12-REPAIR17",
   "date": "2026-12-14",
-  "source_base": "R51-R22-V12-REPAIR15 Production",
-  "production_base_sha256": "80c5e5984c3e6b74bc880d17e7b7cc22e5285673bb8596fe248cb9ca1780757b",
+  "source_base": "R51-R22-V12-REPAIR16 Production",
+  "production_base_sha256": "fa4391febaadda69fe698927bfeb40b87140d226a7b1e7619cab12fc6f943f0f",
   "verified_repair12_production_sha256": "5864f34332356b56f493c70659e1a44db4d7a9bb6325148fccb65fef3fa0b762",
   "repository_tooling_base_sha256": "d82e285b59fa298d8a94e32cbec230eb50081eb3a92ea319fc03eb5863f40b74",
   "user_resources": "explicit import only",
-  "presentation_reference": "REPAIR15 preserved; unified shell wallpaper eligibility, live author paint invalidation and native restoration",
-  "validation_status": "Targeted real Chromium modules and simulated viewport: dynamic eligibility, author paint pixel reference, V40 day/night 80/100, native edge regressions passed. Actual iOS native accessory chrome, sustained heat, intermittent HTML paint and full-site data interaction remain open.",
-  "diagnostic_overlay": "html-layout-probe2; explicit reversible paint comparison and opt-in performance source counters"
+  "presentation_reference": "REPAIR16 background ownership and physical scaling preserved; shared scroll observation and dependency-aware density projection",
+  "validation_status": "Targeted Chromium production modules: duplicate scroll, real movement, range/font/async/fold, 55-row V40 real six-panel regex fixture, simulated viewport, 15s recheck. Actual iOS heat initiator, native keyboard offset and intermittent status paint remain open.",
+  "diagnostic_overlay": "Existing opt-in diagnostic; source-class counters only, no continuous sampling when off"
 }

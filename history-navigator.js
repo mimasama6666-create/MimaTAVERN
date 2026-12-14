@@ -1,5 +1,6 @@
 /* R19 History navigator: read-only view of canonical session messages; no API and no Store mutations. */
 (()=>{'use strict';
+const scroll=window.MimaScrollState;let pendingScroll=null;
 let host=null,box=null,session=null,messages=[],origin=null,raf=0,searchHits=[],searchPage=0,searchTerm="",searchMode="visible",messageNodes=new Map(),expanded=false;
 let locateCue=null,locateTimer=0,locateScrollTop=0,locateTarget=null,locateEpoch=0,pendingLocate=null,locateUserScroll=false,jumpIntent=0;
 const locateObserver=new MutationObserver(()=>clearHistoryLocateCue('render'));
@@ -65,9 +66,7 @@ function setup(){if(host||!(box=document.getElementById('story-chat-box')))retur
   if(t.dataset.go==='message'||t.dataset.go==='turn')return jumpNumber(t.dataset.go,Number($(`[data-index="${t.dataset.go}"]`).value));
  });
  host.addEventListener('keydown',event=>{const type=event.target.dataset.index;if(type&&event.key==='Enter'){event.preventDefault();jumpNumber(type,Number(event.target.value));}if(event.target.dataset.search!==undefined&&event.key==='Enter'){event.preventDefault();search();}});
- box.addEventListener('scroll',()=>{
-  if(!raf)raf=requestAnimationFrame(updateScrollFeedback);
- },{passive:true});
+ scroll.subscribe(box,sample=>{pendingScroll=sample;if(!raf)raf=requestAnimationFrame(updateScrollFeedback);});
  document.addEventListener('pointerdown',event=>{if((locateCue||pendingLocate)&&!(locateTarget||pendingLocate)?.contains(event.target))clearHistoryLocateCue('pointer');},true);
  document.addEventListener('touchstart',event=>{if((locateCue||pendingLocate)&&!(locateTarget||pendingLocate)?.contains(event.target))clearHistoryLocateCue('touch');},{capture:true,passive:true});
  box.addEventListener('wheel',beginHistoryUserScroll,{passive:true});
@@ -114,7 +113,8 @@ function updateScrollFeedback(){
  raf=0;
  // Sample the position and progress together before writing the cue or handle.
  // A sequence of native scroll events only needs one update for this frame.
- const top=box.scrollTop,progress=readingProgress(top);
+ const reading=scroll.measure(box,false,pendingScroll);pendingScroll=null;
+ const top=reading.top,progress=reading.max?Math.max(0,Math.min(1,top/reading.max)):1;
  if(locateCue&&top!==locateScrollTop){
   if(locateUserScroll){
    if(Math.abs(top-locateScrollTop)*(window.MimaUiDensity?.effectiveZoom?.(box)||1)>4)clearHistoryLocateCue('user-scroll');
@@ -192,7 +192,7 @@ function scrollByVisual(view,delta){
  if(css.boxSizing!=='border-box')for(const key of ['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth'])logical+=parseFloat(css[key])||0;
  if(!(logical>0))logical=view.offsetHeight;
  const scale=logical>0&&rect.height>0?rect.height/logical:1;
- view.scrollTop+=delta/scale;
+ scroll.writeTop(view,view.scrollTop+delta/scale,'visualAnchor');
 }
 async function jumpId(id,options={}){clearHistoryLocateCue('jump');const idx=messages.findIndex(m=>m.id===id);if(idx<0)return report('这条消息已被修改或删除，未调整原有历史。');
  const intent=++jumpIntent,owner=session;
@@ -225,7 +225,7 @@ async function returnToOrigin(){const intent=++jumpIntent,owner=session;clearHis
  }catch(error){if(intent===jumpIntent)report('原位置尚未显示完成：'+error.message);return;}
  if(intent!==jumpIntent||owner!==session)return;
  window.MimaNativeHistoryWindow?.ensure(ref?.id);origin=null;window.CSS?.highlights?.delete('mima-history-match');const node=findMessageNode(ref?.id);
- if(node)scrollByVisual(box,node.getBoundingClientRect().top-box.getBoundingClientRect().top-ref.offset);else box.scrollTop=ref?.scrollTop||0;
+ if(node)scrollByVisual(box,node.getBoundingClientRect().top-box.getBoundingClientRect().top-ref.offset);else scroll.writeTop(box,ref?.scrollTop||0,'historyReturn');
  refreshProgress();report('已返回跳转前的阅读位置。');}
 function jumpLast(){clearHistoryLocateCue('latest');if(!messages.length)return;const last=messages[messages.length-1];if(!last.id)return;return jumpId(last.id,{cue:false});}
 function plain(value){return String(value||'').replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,' ').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|amp|lt|gt|quot);/g,' ');}

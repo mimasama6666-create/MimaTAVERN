@@ -1,6 +1,7 @@
 /* Shared keyboard-safe viewport for production dialogs; never scales the fixed layer. */
 (function(){'use strict';
 const doc=document,stack=[],previous=new WeakMap();let raf=0,composing=false,restingViewportHeight=0,restingViewportWidth=0,lastViewport={};
+let lastVisualNotification=null;
 let keyboardGeometryActive=false,keyboardPaintActive=false,keyboardSession=0;
 let keyboardPhase='idle'; // idle | focused-unconfirmed | keyboard-obscured | closing
 let keyboardDismissPending=false,keyboardViewportWasObscured=false;
@@ -137,23 +138,32 @@ function focusedControlVisible(){
  // off-screen control back into view.
  if(a.height>available){
   const exposed=Math.min(48,available/2);
-  if(a.bottom<=top)scrollArea.scrollTop-=Math.min(4000,top-a.bottom+exposed);
-  else if(a.top>=bottom)scrollArea.scrollTop+=Math.min(4000,a.top-bottom+exposed);
+  if(a.bottom<=top)window.MimaScrollState.writeTop(scrollArea,scrollArea.scrollTop-Math.min(4000,top-a.bottom+exposed),'focusReveal');
+  else if(a.top>=bottom)window.MimaScrollState.writeTop(scrollArea,scrollArea.scrollTop+Math.min(4000,a.top-bottom+exposed),'focusReveal');
   return;
  }
  // Only scroll the inner editor; do not scroll the document or rebuild focused DOM.
- if(a.top<top)scrollArea.scrollTop-=Math.min(4000,top-a.top);
- else if(a.bottom>bottom)scrollArea.scrollTop+=Math.min(4000,a.bottom-bottom);
+ if(a.top<top)window.MimaScrollState.writeTop(scrollArea,scrollArea.scrollTop-Math.min(4000,top-a.top),'focusReveal');
+ else if(a.bottom>bottom)window.MimaScrollState.writeTop(scrollArea,scrollArea.scrollTop+Math.min(4000,a.bottom-bottom),'focusReveal');
 }
 function scheduled(){
  if(doc.hidden||raf)return;
  raf=requestAnimationFrame(()=>{raf=0;if(doc.hidden)return;viewport();focusedControlVisible();});
 }
-function viewportChanged(){scheduled();}
+function viewportChanged(event){
+ const v=window.visualViewport;
+ const next=[v?.width||innerWidth,v?.height||innerHeight,v?.offsetTop||0,v?.offsetLeft||0,v?.scale||1,window.scrollX,window.scrollY];
+ const same=lastVisualNotification&&next.every((value,i)=>value===lastVisualNotification[i]);
+ lastVisualNotification=next;
+ if(same&&(event?.target===v||event?.type==='scroll')){if(window.MimaPerfDiagnostics?.isTracing())window.MimaPerfDiagnostics.trace('viewport.duplicate');return;}
+ if(window.MimaPerfDiagnostics?.isTracing()){window.MimaPerfDiagnostics.trace('viewport.changed');if(!same)window.MimaScrollState.noteViewport();}
+ scheduled();
+}
 doc.addEventListener('visibilitychange',()=>{if(!doc.hidden)scheduled();},{passive:true});
 viewport();window.addEventListener('resize',viewportChanged,{passive:true});
 window.visualViewport?.addEventListener('resize',viewportChanged,{passive:true});
 window.visualViewport?.addEventListener('scroll',viewportChanged,{passive:true});
+window.addEventListener('scroll',viewportChanged,{passive:true});
 doc.addEventListener('pointerdown',event=>{
  if(keyboardSessionActive() && isComposerControl(doc.activeElement) &&
   !isEditableControl(event.target))keyboardExitIntentSession=keyboardSession;

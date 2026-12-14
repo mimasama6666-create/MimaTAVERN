@@ -2,6 +2,7 @@
  * windowed: every original article/anchor stays in the transcript. */
 (() => {
  'use strict';
+ const scroll=window.MimaScrollState;
  const recordsByNode=new WeakMap();
  const savedViews=new Map(),viewCacheBudget=8*1024*1024;
  // Interaction state is owned by the message, not by the evictable height LRU.
@@ -106,7 +107,7 @@
   if('checked'in value)node.checked=value.checked;
   if(value.start!==null&&value.start!==undefined)try{node.setSelectionRange(value.start,value.end,value.direction);}catch(_){}
   if(scrollWrites)scrollWrites.push([node,value.top,value.left]);
-  else{node.scrollTop=value.top;node.scrollLeft=value.left;}
+  else{scroll.writeTop(node,value.top,'historyControl');node.scrollLeft=value.left;}
  }}
  function saveStyles(el){return ['height','minHeight','overflow','boxSizing'].map(key=>[key,el.style[key]]);}
  function unlock(record){for(const [key,value]of record.styles||[])record.el.style[key]=value;record.styles=null;}
@@ -231,11 +232,11 @@
   }
   if(count)window.MimaNativePolish?.content(state.box);
  }
- function onHistoryScroll(state){
+ function onHistoryScroll(state,sample){
   if(!state.enabled||!needsWindowWork(state))return;
-  const top=state.box.scrollTop,previous=state.lastScrollTop??top;
+  const top=sample.top,previous=state.lastScrollTop??top;
   state.lastScrollTop=top;
-  if(Math.abs(top-previous)>=Math.max(250,state.box.clientHeight*.75))hydrateJumpTarget(state);
+  if(Math.abs(top-previous)>=Math.max(250,scroll.measure(state.box,false,sample).viewport*.75))hydrateJumpTarget(state);
   schedule();
  }
  function positioned(box,sessionId){
@@ -372,7 +373,7 @@
   }
   // Restoring scroll offsets runs the browser's layout steps. Apply them once
   // after the batch so that every rehydrated control sees the same layout.
-  for(const [node,top,left]of scrollWrites){node.scrollTop=top;node.scrollLeft=left;}
+  for(const [node,top,left]of scrollWrites){scroll.writeTop(node,top,'historyControl');node.scrollLeft=left;}
   // A viewport boundary is a prefetch boundary. Reclaim bodies only when the
   // large-transcript working set actually needs room. Keep nearby rendered
   // bodies so a short scroll back does not rebuild HTML or rerun its regex.
@@ -394,7 +395,7 @@
   }
   if(changed){
    window.MimaNativePolish?.content(state.box);
-   if(atTail)state.box.scrollTop=state.box.scrollHeight;
+   if(atTail)scroll.bottom(state.box,'historyHydrate');
    else if(anchor?.el.isConnected){
     window.MimaHistoryNavigator?.scrollByVisual(state.box,anchor.el.getBoundingClientRect().top-state.box.getBoundingClientRect().top-oldOffset);
    }
@@ -409,7 +410,7 @@
   const sessionChanged=active&&options.sessionId!==undefined&&active.sessionId!==options.sessionId;
   if(active&&(active.box!==box||sessionChanged))reset();
   if(!active){const controller=new AbortController();active={box,controller,sessionId:options.sessionId,entries:[],byId:new Map(),live:new Set(),intersecting:new Set(),observed:new Set(),raf:0,maxLive:80,lastScrollTop:box.scrollTop};
-   const state=active;box.addEventListener('scroll',()=>onHistoryScroll(state),{passive:true,signal:controller.signal});
+   const state=active;scroll.subscribe(box,sample=>onHistoryScroll(state,sample),{signal:controller.signal});
    box.addEventListener('focusout',schedule,{signal:controller.signal});window.addEventListener('resize',schedule,{passive:true,signal:controller.signal});
    motionStyles();state.motions=new Map();state.motionRecords=new Set();state.motionFrame=0;
    if(typeof IntersectionObserver!=='undefined')state.motionIntersection=new IntersectionObserver(items=>{

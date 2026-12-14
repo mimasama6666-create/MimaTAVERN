@@ -794,6 +794,7 @@
    }
    const bounds=host.getBoundingClientRect();if(!bounds.width||!bounds.height)continue;
    const targets=guard.frameOnly?guard.animated:guard.pendingSubset||guard.targets,reads=[],pseudoRules=new Map(guard.pseudoRules);
+   if(window.MimaPerfDiagnostics?.isTracing())window.MimaPerfDiagnostics.trace('display.guardTargets',0,targets.size);
    // Read geometry before changing any clipping styles. clip-path does not
    // change the measured boxes, so no per-frame sheet toggle is necessary.
    for(const [el,kinds]of targets)if(el.isConnected){const box=el.getBoundingClientRect();reads.push({el,kinds,box});}
@@ -816,7 +817,11 @@
     }
    }
    if(!guard.frameOnly){
-    guard.animated=new Map();guard.animations=new Map();const motions=new Map(),cache=new Map();
+    // Scroll subsets must not retire animation leases for unrelated targets.
+    if(!guard.pendingSubset){guard.animated=new Map();guard.animations=new Map();}
+    else for(const {el}of reads){guard.animated.delete(el);guard.animations.delete(el);}
+    const motions=new Map(),cache=new Map();
+    if(window.MimaPerfDiagnostics?.isTracing())window.MimaPerfDiagnostics.trace('display.guardAnimationScan');
     for(const animation of host.getAnimations?.({subtree:true})||[]){const el=animationElement(animation);if(el&&animation.playState==='running'&&geometryAnimation(animation)){if(!motions.has(el))motions.set(el,[]);motions.get(el).push(animation);}}
     // Include generated descendants of animated ancestors. A safe ancestor box
     // alone is not a proof for an absolutely positioned child outside that box.
@@ -846,7 +851,12 @@
  for(const node of [document.documentElement,document.body])if(node)appearanceChanges.observe(node,{
   attributes:true,attributeOldValue:true,attributeFilter:appearanceAttributes
  });
- window.addEventListener('resize',invalidateLayouts);document.addEventListener('mima-density-change',invalidateLayouts);document.fonts?.addEventListener('loadingdone',invalidateLayouts);document.addEventListener?.('scroll',event=>{for(const [host,guard]of layoutGuards){if(event.target?.nodeType===1&&host.contains(event.target))scheduleLayout(host);else if(guard.viewportTargets.size)scheduleLayout(host,false,false,guard.viewportTargets);}},true);
+ window.addEventListener('resize',invalidateLayouts);document.addEventListener('mima-density-change',invalidateLayouts);document.fonts?.addEventListener('loadingdone',invalidateLayouts);const onGuardScroll=scroller=>{for(const [host,guard]of layoutGuards){if(host.contains(scroller))scheduleLayout(host);else if(guard.viewportTargets.size)scheduleLayout(host,false,false,guard.viewportTargets);}};
+ if(window.MimaScrollState)window.MimaScrollState.subscribeAll(onGuardScroll);
+ else { // Isolated author preview windows do not load the application bus.
+  const previous=new WeakMap();
+  document.addEventListener('scroll',event=>{const node=event.target===document?document.scrollingElement:event.target;if(node?.nodeType!==1)return;const top=node.scrollTop,left=node.scrollLeft,last=previous.get(node);if(last&&last.top===top&&last.left===left)return;previous.set(node,{top,left});onGuardScroll(node);},{capture:true,passive:true});
+ }
  function scheduleGc(){
   if(gcFrame)return;
   gcFrame=requestAnimationFrame(()=>{

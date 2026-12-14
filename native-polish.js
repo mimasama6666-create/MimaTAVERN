@@ -2,7 +2,7 @@
    overlay outside its scrollable content. */
 (() => {
  'use strict';
- const root=document.documentElement;
+ const root=document.documentElement,scroll=window.MimaScrollState;
  const definitions=[
   ['#story-chat-box',false],['#session-list',false,'#session-drawer'],
   ['#settings-content',false,'#settings-modal'],['#editor-body',false,'#editor-modal'],
@@ -27,9 +27,10 @@
    info.panel?.dataset.mimaEditorObscured==='1';
  }
 
- function request(node,dirty,source){
+ function request(node,dirty,source,sample=null){
   const info=ports.get(node);
   if(!controller||!info)return;
+  if(dirty&extent){if(!sample)scroll.invalidate(node);info.sample=sample;}
   info.dirty|=dirty;
   const perf=window.MimaPerfDiagnostics,trace=perf?.isTracing();
   if(trace)perf.trace('edges.request.'+source+'.'+info.name);
@@ -97,13 +98,17 @@
      measured+=8;
     }
    }
+   let sample=info.sample;info.sample=null;
    if(dirty&extent){
-    info.viewport=info.horizontal?node.clientWidth:node.clientHeight;
-    info.max=Math.max(0,(info.horizontal?node.scrollWidth:node.scrollHeight)-info.viewport);
-    measured+=2;
+    // Real movement still samples the range, even for author CSS that can
+    // change scrollHeight without a ResizeObserver notification. Other scroll
+    // consumers reuse this observation; duplicate events never reach here.
+    const reading=scroll.measure(node,info.horizontal,sample);
+    info.viewport=reading.viewport;info.max=reading.max;sample=reading.sample;
    }
    const {max,viewport}=info;
-   const offset=info.horizontal?(info.rtl?max+node.scrollLeft:node.scrollLeft):node.scrollTop;
+   const raw=info.horizontal?(sample?sample.left:node.scrollLeft):(sample?sample.top:node.scrollTop);
+   const offset=info.horizontal&&info.rtl?max+raw:raw;
    const current=Math.max(0,Math.min(max,offset));
    const atStart=current<=2,atEnd=max-current<=2;
    const edge=!viewport||max<=2||selectionPort===node||node.hasAttribute('data-mima-no-scroll-edge')?''
@@ -112,7 +117,7 @@
    updates.push({info,node,edge,nextBox,nextColor});
    if(tracing){
     perf.trace('edges.read.'+info.name,performance.now()-at);
-    perf.trace('edges.layoutReads.'+info.name,0,measured+1);
+    perf.trace('edges.layoutReads.'+info.name,0,measured+(!sample?1:0));
     if(colorReads)perf.trace('edges.colorReads.'+info.name);
    }
   }
@@ -219,8 +224,8 @@
    overlay.append(document.createElement('i'),document.createElement('i'));
    node.after(overlay);
    Object.assign(info,{overlay,dirty:all,visible:false,mounted:false,width:NaN,height:NaN,box:[NaN,NaN,NaN,NaN],
-    edge:'',color:null,rtl:false,viewport:0,max:0});
-   node.addEventListener('scroll',()=>request(node,position|extent,'scroll'),{passive:true,signal});
+    edge:'',color:null,rtl:false,viewport:0,max:0,sample:null});
+   scroll.subscribe(node,sample=>request(node,position|extent,'scroll',sample),{signal});
    node.addEventListener('toggle',event=>{
     if(event.target.localName==='details')request(node,extent,'toggle');
    },{capture:true,signal});

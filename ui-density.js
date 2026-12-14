@@ -21,6 +21,12 @@
  const usedVar=name=>geometryVarsUsed.has(name)||fontVarsUsed.has(name);
  const variableReferences=value=>[...value.matchAll(/var\(\s*(--[-\w\u0080-\uffff]+)/gi)].map(match=>match[1]);
  let inlineSeedPending=false;
+ const inlineSignatures=new WeakMap();
+ function inlineSignature(style,owned){
+  const names=[...style].filter(name=>usedVar(name)||owned.has(name)).sort();
+  return names.map(name=>[name,style.getPropertyValue(name),style.getPropertyPriority(name),geometryVarsUsed.has(name),fontVarsUsed.has(name)]);
+ }
+ function sameInlineSignature(a,b){return a?.length===b.length&&b.every((row,i)=>row.every((v,j)=>v===a[i][j]));}
  function seedInlineVariables(){
   if(inlineSeedPending)return;
   inlineSeedPending=true;
@@ -34,17 +40,25 @@
   // Preserve an inline override immediately when the caller edits the CSSOM
   // and measures in the same turn. Attribute replacements use the observer.
   const style=node.style,previous=inlineVars.get(node)||new Set(),next=new Set();
+  const dependencyCount=geometryVarsUsed.size+fontVarsUsed.size;
+  const signature=inlineSignature(style,previous),prior=inlineSignatures.get(node);
+  if(prior?.version===dependencyCount&&sameInlineSignature(prior.rows,signature))return false;
+  if(!signature.length&&!previous.size){inlineSignatures.set(node,{version:dependencyCount,rows:signature});return false;}
   const includeReferences=(name,value,used,accept)=>{
    if(!used.has(name))return;
    for(const ref of variableReferences(value))if(accept(ref))used.add(ref);
   };
   const names=[...style].filter(name=>name.startsWith('--')&&!generatedVariable(name));
-  for(const name of names){
-   if(!usedVar(name))continue;
-   const value=style.getPropertyValue(name);
-   includeReferences(name,value,geometryVarsUsed,geometryVariable);
-   includeReferences(name,value,fontVarsUsed,fontVariable);
-  }
+  let count;
+  do {
+   count=geometryVarsUsed.size+fontVarsUsed.size;
+   for(const name of names){
+    if(!usedVar(name))continue;
+    const value=style.getPropertyValue(name);
+    includeReferences(name,value,geometryVarsUsed,geometryVariable);
+    includeReferences(name,value,fontVarsUsed,fontVariable);
+   }
+  }while(count!==geometryVarsUsed.size+fontVarsUsed.size);
   for(const name of names){
    if(!usedVar(name))continue;
    const value=style.getPropertyValue(name),priority=style.getPropertyPriority(name);
@@ -72,6 +86,10 @@
    }
   }
   if(next.size)inlineVars.set(node,next);else inlineVars.delete(node);
+  inlineSignatures.set(node,{version:geometryVarsUsed.size+fontVarsUsed.size,rows:inlineSignature(style,next)});
+  if(dependencyCount!==geometryVarsUsed.size+fontVarsUsed.size)seedInlineVariables();
+  if(window.MimaPerfDiagnostics?.isTracing())window.MimaPerfDiagnostics.trace('density.inlineProjection');
+  return true;
  }
  const alreadyScaled=value=>/var\(\s*--mima-(?:component-unit|legacy-coordinate-scale|ui-scale|density-factor|effective-story-font-size|browser-text-factor|rem-text-correction|author-(?:legacy-geometry|extent-unit|absolute-text-scale|root-text-scale)|use-program-author-text|use-html-author-text|use-native-author-text|chrome-font-value-|html-font-value-|projected-font-)/.test(value);
  let nativeTextSizing=false;
@@ -756,9 +774,17 @@
   const consider=node=>{
    if(node?.nodeType!==1||visited.has(node))return;
    visited.add(node);
-   if(inlineVars.has(node)||node.getAttribute('style')?.includes('--'))syncInlineVariables(node);
+   const raw=node.getAttribute('style');
+   // Ordinary top/left/transform/height writes and generated overlay state
+   // must not enter variable projection. An existing owner can also remove
+   // its last definition, so retain that cleanup path.
+   if(inlineVars.has(node)||raw?.includes('--')){
+    if(!syncInlineVariables(node)&&window.MimaPerfDiagnostics?.isTracing())window.MimaPerfDiagnostics.trace('density.inlineUnchanged');
+   }else if(window.MimaPerfDiagnostics?.isTracing())window.MimaPerfDiagnostics.trace('density.inlineOrdinary');
   };
+  const tracing=window.MimaPerfDiagnostics?.isTracing();
   for(const record of records){
+   if(tracing){const n=record.target;const source=record.type!=='attributes'?'childList':n===root?'root':n===doc.body?'body':n.matches?.('.mima-history-track i')?'historyProgress':n.matches?.('.mima-scroll-edge-overlay,.mima-scroll-edge-overlay *')?'edgeOverlay':n.matches?.('.app-shell,#mima-app-viewport')?'viewportHost':n.closest?.('#story-chat-box')?'story':'other';window.MimaPerfDiagnostics.trace('density.records.'+source);}
    if(record.type==='attributes')consider(record.target);
    else for(const node of record.addedNodes){
     consider(node);

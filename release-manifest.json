@@ -24,7 +24,7 @@
     },
     {
       "path": "app.js",
-      "sha256": "871b5e612f8e9ff2d268bde621acda2a83bca60fe0f3d79c35f9332636836c27"
+      "sha256": "9066f755ebbcb933049f38f20e4e02cbd91c6e6888b6ce4dc3a7edb76e6c3ffb"
     },
     {
       "path": "apple-touch-icon.png",
@@ -456,7 +456,7 @@
     },
     {
       "path": "history-navigator.js",
-      "sha256": "18fc302b26229850225edf0d2f5730de0b871b9521504988d072a96887d4f425"
+      "sha256": "21efc7d1f97a1690b708b79fcedd0ff05464b2ea037d5834846630487a582648"
     },
     {
       "path": "history-search.js",
@@ -480,7 +480,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "e827266e33afd07d172b70ccc73349942ec8eac8fe173510d50481c5f7dfd08b"
+      "sha256": "e8bfcf618b548339c5dff8d614aaf81c27578b9652809993f9947587d3236e85"
     },
     {
       "path": "license-policy.json",
@@ -516,11 +516,11 @@
     },
     {
       "path": "native-history-window.js",
-      "sha256": "9d33a362832e80985d05aaadfeacb55442e6268dc1bcf7480536d645c0d1d41c"
+      "sha256": "424067b129b7a8b002ee3475bd1955a4ca9139b65e133c4182a8aed85f39ad34"
     },
     {
       "path": "native-polish.js",
-      "sha256": "dcb35e866ada65a071e3b90a3fee166bcc6859703f0f30d62c16172f97341ca2"
+      "sha256": "d2ebc41b0528365ae530f7a241a574d48171be2a833be33b2f07aa9090a01c6d"
     },
     {
       "path": "novel-engine.js",
@@ -640,7 +640,7 @@
     },
     {
       "path": "release.json",
-      "sha256": "521ee3a7f1f60e5b2b15d3664d6376502fa657ffdfbeb8959eb2d95a9df5311c"
+      "sha256": "ed1ea28c70eeb2c4568114bd2197d2671e374f731dee58e0d65fa7baf15314b8"
     },
     {
       "path": "request-hash-worker.js",
@@ -649,6 +649,10 @@
     {
       "path": "request-hash.js",
       "sha256": "ed9ce223ba5069acf9393cea7b36cac7173344629d3868f9a683358226e85167"
+    },
+    {
+      "path": "scroll-state.js",
+      "sha256": "f30338ab0a512ed389279948a9f2861218af24e5cca6534cfc65a5d936cad6bd"
     },
     {
       "path": "settings-export-stream.js",
@@ -676,7 +680,7 @@
     },
     {
       "path": "story-display.js",
-      "sha256": "1e058678f8242cb7f28ba7b042d6ca10297808506269345497e6ed986223f4f6"
+      "sha256": "cf1796e047187e8cce11119d9f197e28673f03560a8ea6a02abd2ca406f44ae7"
     },
     {
       "path": "story-play-tools.css",
@@ -724,7 +728,7 @@
     },
     {
       "path": "ui-density.js",
-      "sha256": "bc3f0e65c837325fa67a6e59f33e0e51d8420b047add7d947a900e6e9acade44"
+      "sha256": "14b46b021e0613c943e54841e707521504b0f4f318163a573fff84c679911459"
     },
     {
       "path": "ui-drafts.js",
@@ -740,7 +744,7 @@
     },
     {
       "path": "ui-layout.js",
-      "sha256": "591689414ae5dd8acdcdd5a138763c78796faa2218e985971c5ba3fed7c482e2"
+      "sha256": "34e9c703243fd2d2c30678842a54b691256a71d7246a44422503b2390cb6ba76"
     },
     {
       "path": "ui-upgrade.css",

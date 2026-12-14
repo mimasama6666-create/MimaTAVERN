@@ -446,7 +446,7 @@ function paintMimaDensity(position){
  };
  const restore=()=>{
   if(!changed||!position||position.sessionId!==currentSessionId||position.navEpoch!==sessionNavigationEpoch||position.userIntent!==r19StoryUserInteractionEpoch)return;
-  if(position.atEnd)position.box.scrollTop=position.box.scrollHeight;
+  if(position.atEnd)window.MimaScrollState.bottom(position.box,'densityRestore');
   else if(position.anchor)r19RestoreImmersiveAnchor(position.box,position.anchor);
  };
  const fitComposer=()=>changed?prepareComposerResize():null;
@@ -2097,7 +2097,7 @@ function r19RestoreImmersiveAnchor(box,anchor){
     if(article){MimaHistoryNavigator.scrollByVisual(box,article.getBoundingClientRect().top-rect.top-anchor.messageOffset);return true;}
     // No matching canonical message (e.g. deleted while transitioning).
     // Never read a stale previous-session offset as if it were a new message.
-    if(!anchor.messageId){box.scrollTop=anchor.scrollTop;return true;}
+    if(!anchor.messageId){window.MimaScrollState.writeTop(box,anchor.scrollTop,'readingRestore');return true;}
     return false;
 }
 function setImmersiveReading(on){
@@ -8317,27 +8317,28 @@ function resumeStoryStreamFollow(){
  if(!liveStreamState)return;
  liveStreamState.followSuspended=false;
  liveStreamState.followTail=true;
- const box=qs('story-chat-box');if(box)box.scrollTop=box.scrollHeight;
+ const box=qs('story-chat-box');if(box)window.MimaScrollState.bottom(box,'storyTail');
  updateStoryFollowButton();
 }
 function bindStoryStreamScroll(){
  r19BindStreamReadingIntent();
  const box=qs('story-chat-box');if(!box||box.dataset.streamFollowBound==='1')return;
  box.dataset.streamFollowBound='1';
- box.addEventListener('scroll',()=>{
+ window.MimaScrollState.subscribe(box,sample=>{
   const st=liveStreamState;if(!st)return;
   // An expanded HTML panel or a deliberate history scroll is sticky until the
   // reader explicitly taps "跟随输出". Neither scroll anchoring nor app-initiated
   // scrollTop writes are permission to resume following.
   if(st.followSuspended){updateStoryFollowButton();return;}
-  const nearBottom=isStoryNearBottom(box);
+  const range=window.MimaScrollState.measure(box,false,sample);
+  const nearBottom=range.extent-range.top-range.viewport<=96;
   if(!nearBottom&&performance.now()-r19LastStreamReaderGestureAt<3500){
    st.followSuspended=true;st.followTail=false;
   }else if(nearBottom){st.followTail=true;}
   // A layout-only scroll away from the end is not a new reading gesture;
   // retain the previous follow intent instead of spuriously pausing/resuming.
   updateStoryFollowButton();
- },{passive:true});
+ });
 }
 function newGenerationTraceId(){
     // Durable cross-tab identity. UI clock/counter is not a trace identity.
@@ -8589,7 +8590,7 @@ async function renderLiveStreamText(){
           st.paints=(st.paints||0)+1;st.lastPaintDurationMs=performance.now()-started;
           st.totalPaintDurationMs=(st.totalPaintDurationMs||0)+st.lastPaintDurationMs;st.maxPaintDurationMs=Math.max(st.maxPaintDurationMs||0,st.lastPaintDurationMs);
           if(st.paints===1)persistStoryUiTiming(st.owner,'ui_first_visible',st);
-          const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)box.scrollTop=box.scrollHeight;
+          const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)window.MimaScrollState.bottom(box,'storyTail');
           window.MimaNativePolish?.content(box);updateStoryFollowButton();return;
         }
         r19NativeHosts.delete(st.contentNode);
@@ -8608,7 +8609,7 @@ async function renderLiveStreamText(){
           st.totalPaintDurationMs=(st.totalPaintDurationMs||0)+st.lastPaintDurationMs;
           st.maxPaintDurationMs=Math.max(st.maxPaintDurationMs||0,st.lastPaintDurationMs);
           if(st.paints===1)persistStoryUiTiming(st.owner,'ui_first_visible',st);
-          const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)box.scrollTop=box.scrollHeight;
+          const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)window.MimaScrollState.bottom(box,'storyTail');
           window.MimaNativePolish?.content(box);updateStoryFollowButton();return;
         }
         st.plainStream=null;
@@ -8623,7 +8624,7 @@ async function renderLiveStreamText(){
             st.totalPaintDurationMs=(st.totalPaintDurationMs||0)+st.lastPaintDurationMs;
             st.maxPaintDurationMs=Math.max(st.maxPaintDurationMs||0,st.lastPaintDurationMs);
             if(st.paints===1)persistStoryUiTiming(st.owner,'ui_first_visible',st);
-            const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)box.scrollTop=box.scrollHeight;
+            const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)window.MimaScrollState.bottom(box,'storyTail');
             window.MimaNativePolish?.content(box);updateStoryFollowButton();return;
           }
           safeHtmlFastRejected=true;
@@ -8675,7 +8676,7 @@ async function renderLiveStreamText(){
           if(allowHtml)paper?.commit(st.contentNode,st.owner.sessionId,st.owner.generationId,token);
         }
         if(perfDomAt)window.MimaPerfDiagnostics?.mark('stream_dom_patch',performance.now()-perfDomAt);
-        const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)box.scrollTop=box.scrollHeight;
+        const box=qs('story-chat-box');if(box&&st.followTail!==false&&!readingMode)window.MimaScrollState.bottom(box,'storyTail');
         st.lastPaintDurationMs=Math.round((performance.now()-started)*100)/100;
           st.totalPaintDurationMs=(st.totalPaintDurationMs||0)+st.lastPaintDurationMs;
           st.maxPaintDurationMs=Math.max(st.maxPaintDurationMs||0,st.lastPaintDurationMs);
@@ -8732,7 +8733,7 @@ function r19FinishStreamViewport(box,view,finalContent){
  finalContent.querySelectorAll('details').forEach((d,i)=>{
   if(i<view.detailsOpen.length)d.open=view.detailsOpen[i];
  });
- if(view.followTail){box.scrollTop=box.scrollHeight;return;}
+ if(view.followTail){window.MimaScrollState.bottom(box,'storyTail');return;}
  if(view.inLive){
   // Offset relative to the SAME generated body, not a stale document scrollTop.
   const rect=box.getBoundingClientRect();
@@ -8740,8 +8741,8 @@ function r19FinishStreamViewport(box,view,finalContent){
  }else if(view.previousAnchor?.id){
   const target=r19ReaderMessage(box,view.previousAnchor.id);
   if(target)MimaHistoryNavigator.scrollByVisual(box,target.getBoundingClientRect().top-box.getBoundingClientRect().top-view.previousAnchor.offset);
-  else box.scrollTop=view.scrollTop;
- }else box.scrollTop=view.scrollTop;
+  else window.MimaScrollState.writeTop(box,view.scrollTop,'streamRestore');
+ }else window.MimaScrollState.writeTop(box,view.scrollTop,'streamRestore');
 }
 function ensureLiveStreamBubble(owner=currentGenerationOwner()){
     if(!ownsVisibleGeneration(owner))return null;
@@ -9263,7 +9264,7 @@ async function triggerChat(text,actionType='send',generationOptions={}){
                 await reconcileCanonicalGenerationSession(targetSessionId);
             }
             if(preserveReading&&!finalStreamView&&!preservedReaderAnchor&&storyBox&&preservedScrollTop!==null)
-                requestAnimationFrame(()=>{if(currentSessionId===targetSessionId)storyBox.scrollTop=preservedScrollTop});
+                requestAnimationFrame(()=>{if(currentSessionId===targetSessionId)window.MimaScrollState.writeTop(storyBox,preservedScrollTop,'commitRestore')});
         }else if(res.success){
             clearSubmittedDraft(owner);
         }else if(!res.aborted){
@@ -9882,10 +9883,10 @@ function refreshChatBox(options={}){
     if(options.finalStreamReady)options.finalStreamReady();
   }
   else if(options.readerAnchor&&r19RestoreImmersiveAnchor(box,options.readerAnchor)){}
-  else if(Number.isFinite(Number(options.scrollTop)))box.scrollTop=Number(options.scrollTop);
-  else if(options.scrollToBottom!==false&&!readingMode&&(contextChange||oldBottom))box.scrollTop=box.scrollHeight;
-  else if(anchorId){const replacement=next.get(anchorId)?.el;if(replacement)MimaHistoryNavigator.scrollByVisual(box,replacement.getBoundingClientRect().top-box.getBoundingClientRect().top-anchorOffset);else box.scrollTop=oldScroll;}
-  else box.scrollTop=oldScroll;
+  else if(Number.isFinite(Number(options.scrollTop)))window.MimaScrollState.writeTop(box,Number(options.scrollTop),'renderPosition');
+  else if(options.scrollToBottom!==false&&!readingMode&&(contextChange||oldBottom))window.MimaScrollState.bottom(box,'storyTail');
+  else if(anchorId){const replacement=next.get(anchorId)?.el;if(replacement)MimaHistoryNavigator.scrollByVisual(box,replacement.getBoundingClientRect().top-box.getBoundingClientRect().top-anchorOffset);else window.MimaScrollState.writeTop(box,oldScroll,'renderRestore');}
+  else window.MimaScrollState.writeTop(box,oldScroll,'renderRestore');
   if(!oldBottom&&options.scrollToBottom===false)window.MimaHistoryNavigator?.refreshProgress();
   resolve(true);
   }catch(error){reject(error);}
@@ -9895,7 +9896,7 @@ function refreshChatBox(options={}){
  });
 }
 
-function renderPendingUserMessage(text){const box=qs('story-chat-box');if(!box)return;const div=document.createElement('article');div.className='message user-msg pending-user-message';div.dataset.msgId='pending_'+Date.now();const header=document.createElement('div');header.className='msg-header';header.textContent=`${currentUser()?.name||'你'} · 正在提交`;const content=document.createElement('div');content.className='msg-content tavern-story-content';appendRenderedContent(content,cleanCorruptText(text),false);div.append(header,content);box.appendChild(div);box.scrollTop=box.scrollHeight}
+function renderPendingUserMessage(text){const box=qs('story-chat-box');if(!box)return;const div=document.createElement('article');div.className='message user-msg pending-user-message';div.dataset.msgId='pending_'+Date.now();const header=document.createElement('div');header.className='msg-header';header.textContent=`${currentUser()?.name||'你'} · 正在提交`;const content=document.createElement('div');content.className='msg-content tavern-story-content';appendRenderedContent(content,cleanCorruptText(text),false);div.append(header,content);box.appendChild(div);window.MimaScrollState.bottom(box,'storyTail')}
 function mimaThinkingPanel(record,caption='模型 Thinking（上游返回）'){
     if(!record||typeof record!=='object')return null;
     const details=document.createElement('details');details.className='mima-thinking-panel';
@@ -10561,7 +10562,7 @@ async function mimaBoot(){
               }
             });
     qs('director-note').addEventListener('input',r19ComposerInput);
-    qs('story-chat-box')?.addEventListener('scroll',()=>{if(r19ScrollTimer)clearTimeout(r19ScrollTimer);r19ScrollTimer=setTimeout(()=>{r19ScrollTimer=null;r19PersistReading();},320);},{passive:true});
+    window.MimaScrollState.subscribe(qs('story-chat-box'),()=>{if(r19ScrollTimer)clearTimeout(r19ScrollTimer);r19ScrollTimer=setTimeout(()=>{r19ScrollTimer=null;r19PersistReading();},320);});
     bindStoryStreamScroll();setupImmersiveReading();
     syncComposerContentState();
     qs('session-file-input').addEventListener('change',e=>importSessionFile(e.target.files?.[0]));
