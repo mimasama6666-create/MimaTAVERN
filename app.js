@@ -329,7 +329,7 @@ function scheduleRequestTokenEstimate(){
      const res=await fetchStory(`/sessions/${encodeURIComponent(id)}/token-estimate`,'POST',{draft,directorNote},false,null,controller.signal);
      if(!fresh()||controller.signal.aborted)return;
      const count=res.data?.inputTokens;
-     if(res.success&&Number.isSafeInteger(count)&&count>=0){requestTokenReadyKey=key;el.textContent=`本次输入约 ${count.toLocaleString()} tokens`;el.dataset.tokens=String(count);el.title='普通新发送的完整输入估算，包含预设、Persona、世界书、已启用记忆、历史和草稿。按字符数 ÷ 2.5 加每条消息 8 tokens 粗估；不含尚未生成的输出，实际分词与计费以服务商为准。';}
+     if(res.success&&Number.isSafeInteger(count)&&count>=0){requestTokenReadyKey=key;const p=res.data.contextPlan;el.textContent=p?`输入约 ${count.toLocaleString()} / ${p.budget.usable?.toLocaleString()||'未知'} tokens${p.blockedReason?' · 无法整理':p.segments.length?' · 待整理':p.estimatedInputTokens<count?' · 已有摘要可用':''}`:`本次输入约 ${count.toLocaleString()} tokens`;el.dataset.tokens=String(count);el.title='普通新发送的完整输入估算，包含预设、Persona、世界书、已启用记忆、历史和草稿。按字符数 ÷ 2.5 加每条消息 8 tokens 粗估；不含尚未生成的输出，实际分词与计费以服务商为准。';}
      else{el.textContent='输入暂无法估算';el.title=res.msg||'完整请求预览未完成，未发送模型请求。';}
    }catch(error){if(fresh()&&!controller.signal.aborted){el.textContent='输入暂无法估算';el.title=error.message;}}
    finally{if(requestTokenController===controller)requestTokenController=null;}
@@ -814,7 +814,7 @@ function closeEditor(){
  }
  if(editorState?.type==='regex-pack'){editorState.previewController?.abort();MimaRegexEditor.destroy(editorState);}
  if(['short-protocol','native-protocol'].includes(editorState?.type))editorState.previewController?.abort();
- const saveAction=qs('editor-save'),deleteAction=qs('editor-delete');if(saveAction)saveAction.onclick=null;if(deleteAction)deleteAction.onclick=null;
+ const saveAction=qs('editor-save'),deleteAction=qs('editor-delete');if(saveAction)saveAction.onclick=null;if(deleteAction){deleteAction.onclick=null;deleteAction.textContent='删除';deleteAction.disabled=false;}
  editorState=null;editorInitialForm=null;editorInitialDraft=null;editorDraftStructureChanged=false;
 }
 function requestCloseEditor(reason='cancel'){
@@ -1910,7 +1910,7 @@ async function importSessionFile(file){
   try{await refreshSessionSummaryList();}catch(e){console.error('E_STORY_IMPORT_LIST_REFRESH',e);toast('剧情已导入，但历史列表刷新失败；存档仍保留');}
   const opened=await openSession(committed.id,true);
   if(!opened)toast('剧情已导入，暂未自动打开；可从历史剧情进入');
-  else toast(`已导入剧情 ${committed.title} ✓`);
+  else toast('已导入剧情 '+committed.title+([source.promptSettings?.storyMemoryPolicy?.mode,source.promptSettings?.storyMemoryPolicy?.mergeMode].includes('auto')?'，自动分段或归并已改为确认后执行。':' ✓'));
  }catch(e){toast(`${committed?'剧情已导入，但后续显示失败':'剧情导入失败'}：${e.message}`)}
 }
 
@@ -2681,11 +2681,12 @@ function mimaConfirmBulkDeletion({title,items,hidden=0,consequence=''}){
    const cancel=document.createElement('button');cancel.type='button';cancel.className='ghost-btn';cancel.textContent='取消';
    const confirm=document.createElement('button');confirm.type='button';confirm.className='danger-btn';confirm.textContent=`永久删除 ${items.length} 项`;
    actions.append(cancel,confirm);dialog.append(heading,explanation,tip,details,actions);
-   let settled=false;const finish=approved=>{if(settled)return;settled=true;dialog.close();dialog.remove();resolve(approved);};
+   let settled=false;const finish=approved=>{if(settled)return;settled=true;if(dialog.open&&typeof dialog.close==='function')dialog.close();dialog.remove();resolve(approved);};
    cancel.onclick=()=>finish(false);confirm.onclick=()=>finish(true);
    dialog.addEventListener('cancel',e=>{e.preventDefault();finish(false)});
+   dialog.addEventListener('close',()=>finish(false));
    document.body.appendChild(dialog);
-   try{dialog.showModal();cancel.focus({preventScroll:true})}catch(e){dialog.remove();resolve(window.confirm(`${title}\n${items.map(x=>x.name||x.title||x.id).join('\n')}\n${consequence}`));}
+   try{dialog.showModal();cancel.focus({preventScroll:true})}catch(e){dialog.setAttribute('open','');dialog.style.zIndex='2147483647';cancel.focus({preventScroll:true});}
  });
 }
 function mimaUsageLabel(kind,id){
@@ -2700,7 +2701,7 @@ function mimaUsageLabel(kind,id){
  return parts.join('、')||'未发现资源引用';
 }
 async function mimaBulkDeleteResources(kind){
- if(mimaBulkDeleteBusy[kind])return;
+ if(mimaBulkDeleteBusy[kind]||(kind==='presets'&&[...nativeResourceDeletes].some(key=>key.startsWith('presets:'))))return;
  const info=mimaSelectionInfo(kind),recordMap=new Map(mimaCategoryItems(kind).map(x=>[x.id,x]));
  if(info.missing.length)return toast(`有 ${info.missing.length} 项选择已失效，整批取消；请清空选择后重新勾选`);
  const items=info.allSelected.map(id=>recordMap.get(id)).filter(Boolean).map(item=>({id:item.id,name:item.name,__bulkUsage:mimaUsageLabel(kind,item.id)}));
@@ -2710,12 +2711,14 @@ async function mimaBulkDeleteResources(kind){
  // Freeze the confirmed snapshot's version BEFORE the user opens the modal.
  // Any concurrent edit while confirming must invalidate the whole selection.
  const expectedRevision=window.MimaStandalone.getStoreRevision();
+ const expectedRecords=kind==='presets'?items.map(item=>recordMap.get(item.id)):undefined;
  const approved=await mimaConfirmBulkDeletion({title:`删除所选${label}`,items,hidden:info.hidden,
    consequence:'仅删除上述资源及其挂载引用。不会删除剧情正文、Memory、Persona、其他主题或字体。此操作不可撤销。'});
  if(!approved)return;
  mimaBulkDeleteBusy[kind]=true;mimaUpdateSelectionControls(kind);
+ if(kind==='presets')nativeDeleteStatus('正在删除所选预设…','saving');
  try{
-   const res=await fetchStory('/resources/bulk-delete','POST',{kind,ids:items.map(x=>x.id),expectedRevision});
+   const res=await fetchStory('/resources/bulk-delete','POST',{kind,ids:items.map(x=>x.id),expectedRevision,expectedRecords});
    if(!res?.success||res.data?.deleted!==items.length){
      throw Error(res?.msg||'未取得整批提交回执，资料没有被标记为已删除');
    }
@@ -2726,19 +2729,22 @@ async function mimaBulkDeleteResources(kind){
      cssPaintController?.abort();
    }
    try{
-     await loadAll();
+     if(kind==='presets'){await settleDeletedNativeResources('presets',items.map(x=>x.id),res.data);}
+     else await loadAll();
      if(kind==='css'){
        await applyCustomCss();refreshCssLibraryView();
-     }else if(isSettingsOpen())await renderSettings();
+     }else if(kind!=='presets'&&isSettingsOpen())await renderSettings();
      toast(`已永久删除 ${items.length} 项${label}，挂载引用已同步`);
    }catch(readError){
      console.error('E_BULK_DELETE_POST_COMMIT_UI_REFRESH',readError);
+     if(kind==='presets')nativeDeleteStatus(`已删除 ${items.length} 项${label}，但界面刷新失败：${readError.message}`);
      toast(`已删除 ${items.length} 项${label}，但界面刷新失败；请重新打开资源库核对`);
    }
  }catch(error){
    console.error('E_BULK_DELETE_REFUSED',error);
    toast('整批删除未完成：'+error.message);
-   try{await loadAll()}catch(refreshError){console.error('E_BULK_DELETE_CONFLICT_REFRESH',refreshError)}
+   try{if(kind==='presets')await refreshNativeDeleteCatalog('presets');else await loadAll()}catch(refreshError){console.error('E_BULK_DELETE_CONFLICT_REFRESH',refreshError)}
+   if(kind==='presets')nativeDeleteStatus('整批删除未完成：'+error.message);
  }finally{mimaBulkDeleteBusy[kind]=false;mimaUpdateSelectionControls(kind)}
 }
 async function mimaBulkDeleteSessions(){
@@ -3104,7 +3110,7 @@ function openPresetEditor(id=null,{repairPlacementOnly=false,repairToken=null,so
   for(const id of ['pre-name','pre-content','pre-priority','pre-category','pre-desc'])qs(id).readOnly=true;
   for(const id of ['pre-type','pre-enabled'])qs(id).disabled=true;
  }
- setupEditorButtons(id&&!repairPlacementOnly?()=>deletePreset(id):null,savePresetEditor);
+ setupEditorButtons(id&&!repairPlacementOnly?()=>deletePreset(id,p,editorState?.expectedToken):null,savePresetEditor);
  showEditorModal();
 }
 function readPresetEditorFields(){
@@ -3239,14 +3245,80 @@ function showPresetConflictActions(edit){
   }catch(e){if(validEditor())editorSaveStatus('读取最新版本失败：'+String(e?.message||e),'error');}
  });
 }
-async function deletePreset(id){
- if(editorState?.__editorSavePending||editorState?.saving)return toast('预设正在保存，暂不能删除');
- if(!confirm('删除这个预设并解除相关挂载？旧剧情原文和已保存的格式版本不会被删除。'))return;
- const res=await fetchStory(`/presets/${encodeURIComponent(id)}`,'DELETE');
- if(!confirmedSingleDelete(res,id))return toast('预设删除未确认：'+(res?.msg||'对象已不存在或数据发生变化，请刷新列表'));
- if(editorState?.type==='preset'&&editorState.id===id)closeEditor();mimaUpdateCommittedResource('presets',id,true);
- try{await MimaTavernBridge.syncResources({sessionId:currentSessionId,storeRevision:res.data?.storeRevision,requireSession:true});}catch(error){toast('预设已删除，界面刷新失败，请重新打开剧情：'+error.message);return;}toast('预设已删除，相关挂载已解除，历史原文保留');
+// Commit receipt and presentation are separate. A successful deletion is
+// never converted into a failed delete by a subsequent render or read error.
+const nativeResourceDeletes=new Set();
+function nativeDeleteStatus(message,kind='error'){
+ const panel=qs('settings-content');if(!panel||!isSettingsOpen())return;
+ let status=qs('native-resource-delete-status');
+ if(!status){status=document.createElement('p');status.id='native-resource-delete-status';status.className='helper';status.setAttribute('role','status');panel.prepend(status);}
+ status.textContent=message;status.dataset.kind=kind;
 }
+async function refreshNativeDeleteCatalog(kind){
+ const res=await fetchStory('/resources/display-snapshot');
+ if(!res.success||!Array.isArray(res.data?.presets)||!Array.isArray(res.data?.regexPacks))throw Error(res.msg||'资源目录读取失败');
+ if(res.data.storeRevision<assistantResourceHead)throw Error('资源目录版本已过期');
+ assistantResourceHead=res.data.storeRevision;
+ if(kind==='presets')presets=res.data.presets;
+ else {regexPacks=res.data.regexPacks;r19AcceptRegexLibrary(regexPacks);}
+ if(isSettingsOpen()&&settingsTab===(kind==='presets'?'presets':'regex')&&await renderSettings()===false)throw Error('资源列表渲染失败');
+}
+async function settleDeletedNativeResources(kind,ids,receipt){
+ const selected=new Set(ids),owner=currentSessionId,navigation=sessionNavigationEpoch;
+ ++assistantResourceEpoch;assistantResourceHead=Math.max(assistantResourceHead,Number(receipt.storeRevision)||0);
+ if(kind==='presets'){
+  presets=presets.filter(row=>!selected.has(row.id));
+  for(const id of ids)mimaCategorySelected.presets.delete(id);
+ }else regexPacks=regexPacks.filter(row=>!selected.has(row.id));
+ // No pre-unlink paint. Reconcile the affected current Session before the
+ // renderer sees a new regex catalog or a new mount list.
+ const touched=arr(receipt.affectedSessionIds),legacy=arr(receipt.legacySessionIds);
+ let redraw=false;
+ if(owner&&touched.includes(owner)){
+  const previousBinding=currentSessionData?.promptSettings?.displayContract;
+  const fresh=await fetchStory('/sessions/'+encodeURIComponent(owner));
+  if(!fresh.success||fresh.data?.id!==owner)throw Error(fresh.msg||'已删除，当前剧情挂载尚未刷新');
+  if(owner===currentSessionId&&navigation===sessionNavigationEpoch&&Number(fresh.data.recordRevision)>=Number(currentSessionData?.recordRevision||0)){
+   currentSessionData=fresh.data;
+   redraw=kind==='regexPacks'||legacy.includes(owner)||JSON.stringify(previousBinding)!==JSON.stringify(fresh.data.promptSettings?.displayContract);
+  }
+ }
+ if(touched.length){await refreshSessionSummaryList();}
+ await refreshNativeDeleteCatalog(kind);
+ if(owner===currentSessionId&&navigation===sessionNavigationEpoch&&touched.includes(owner)){
+  if(redraw)refreshChatBox({scrollToBottom:false});else scheduleRequestTokenEstimate();
+ }
+ if(receipt.refreshed===false)throw Error(receipt.refreshError||'资料已提交，目录未完全同步');
+}
+async function deleteNativeResource(kind,id,baseline=null,expectedToken=undefined){
+ const label=kind==='presets'?'预设':'正则包',route=kind==='presets'?'presets':'regex-packs';
+ const editor=editorState,record=baseline||(kind==='presets'?presets:regexPacks).find(row=>row.id===id);
+ if(editor?.__editorSavePending||editor?.saving)return toast(label+'正在保存，暂不能删除');
+ if(!record){const error=Error(label+'已不存在，请刷新列表');if(editor?.id===id)throw error;nativeDeleteStatus(error.message);return;}
+ const key=kind+':'+id;
+ if(nativeResourceDeletes.has(key)||(kind==='presets'&&mimaBulkDeleteBusy.presets))return;
+ nativeResourceDeletes.add(key);
+ let committed=false;
+ try{
+  releaseEditorKeyboardForSave();
+  const approved=await mimaConfirmBulkDeletion({title:'删除'+label,items:[record],consequence:'仅删除该资源并解除相关挂载。旧剧情原文、Memory 和已保存的格式版本保留。此操作不可撤销。'});
+  if(!approved)return;
+  if(editorState===editor&&editor?.id===id)editorSaveStatus('正在删除，请勿重复点击…','saving');
+  else nativeDeleteStatus('正在删除「'+record.name+'」…','saving');
+  const res=await fetchStory('/'+route+'/'+encodeURIComponent(id),'DELETE',{expectedRecord:record,expectedToken});
+  if(!confirmedSingleDelete(res,id))throw Error(res?.msg||'未取得删除提交回执，原数据未标记为已删除');
+  committed=true;
+  if(editorState===editor&&editor?.id===id)closeEditor();
+  try{await settleDeletedNativeResources(kind,[id],res.data);toast(label+'已删除，相关挂载已解除，历史原文保留');}
+  catch(error){console.error('E_NATIVE_RESOURCE_DELETE_REFRESH',error);nativeDeleteStatus(label+'已删除，但界面刷新失败：'+error.message);toast(label+'已删除，但界面刷新失败，请重新打开资源库');}
+ }catch(error){
+  if(committed){nativeDeleteStatus(label+'已删除，界面刷新失败：'+error.message);return;}
+  if(editorState===editor&&editor?.id===id)editorSaveStatus('删除未完成：'+error.message,'error');
+  else {nativeDeleteStatus('删除未完成：'+error.message);toast('删除未完成：'+error.message);}
+ }finally{nativeResourceDeletes.delete(key);}
+}
+async function deletePreset(id,baseline=null,expectedToken=undefined){return deleteNativeResource('presets',id,baseline,expectedToken);}
+
 
 
 function regexPhaseLabel(v){return({display:'显示渲染（推荐 / 省 Token）',prompt:'Prompt 注入前',input:'User 发送前',output:'Assistant 保存前'}[v]||v||'display')}
@@ -3259,7 +3331,7 @@ function renderRegexTab(box){
     const main=regexPacks.find(p=>p.id===currentSessionData?.promptSettings?.displayContract?.packId&&active.has(p.id)&&p.enabled!==false&&!p.protocolResource?.schema.local),claimed=new Set(Object.values(main?.protocolResource?.schema.definitions||{}).flatMap(d=>[d.tag,...(d.fields||[]),...Object.keys(d.aliases||{}),...(d.replyCountField?[d.replyCountField]:[])])),localNotes=new Map();
     const localMounts=arr(currentSessionData?.regexPackIds).map(id=>regexPacks.find(p=>p.id===id)).filter(p=>p?.enabled!==false&&p?.protocolResource?.schema.local).sort((a,b)=>Number(a.priority??50)-Number(b.priority??50));
     for(const p of localMounts){const schema=p.protocolResource.schema,conflicts=[];for(const tag of schema.rootOrder){if(claimed.has(tag)){conflicts.push(tag);continue;}for(const [k,d]of Object.entries(schema.definitions))if(k==='/'+tag||k.startsWith('/'+tag+'/'))for(const name of [d.tag,...(d.fields||[]),...Object.keys(d.aliases||{}),...(d.replyCountField?[d.replyCountField]:[])])claimed.add(name);}if(conflicts.length)localNotes.set(p.id,'同名标签 '+conflicts.join('、')+' 由完整格式或优先级更高的局部资源处理');}
-    regexPacks.slice().sort((a,b)=>Number(a.priority??50)-Number(b.priority??50)).forEach(pack=>{const row=document.createElement('div');row.className='preset-row regex-pack-row';row.dataset.packId=pack.id;row.innerHTML=`<input type="checkbox" ${active.has(pack.id)?'checked':''} ${!currentSessionData?'disabled':''} data-mima-action="mount"><div class="row-main"><div class="row-title">${escapeHtml(pack.name)}</div><div class="row-sub">${pack.enabled===false?'包已停用 · ':''}${pack.protocolResource?.schema.local?'局部标签 · ':currentSessionData?.promptSettings?.displayContract?.packId===pack.id?'当前完整格式 · ':''}${pack.protocolResource?`原生标签 · ${Object.keys(pack.protocolResource.schema.definitions||{}).length} 项定义${arr(pack.rules).length?' · '+arr(pack.rules).length+' 条附加正则':''}`:arr(pack.rules).length+' 条规则'} · priority ${Number(pack.priority??50)} · ${escapeHtml(pack.description||'无说明')}</div></div><button class="ghost-btn" data-mima-action="edit">${pack.protocolResource?'编辑标签':'编辑'}</button><button class="ghost-btn" data-mima-action="export">导出</button><button class="danger-btn" data-mima-action="delete">删除</button>`;mimaBindResourceActions(row,{mount:el=>toggleRegexPack(pack.id,el.checked,mountOwner),edit:()=>openRegexPackEditor(pack.id),export:()=>exportRegexPack(pack.id),delete:()=>deleteRegexPack(pack.id)});const conflict=localNotes.get(pack.id);if(conflict){const note=document.createElement('div');note.className='row-sub';note.textContent=conflict;row.querySelector('.row-main').append(note);}const problems=MimaStoryDisplay.resourceIssues().get(pack.id);
+    regexPacks.slice().sort((a,b)=>Number(a.priority??50)-Number(b.priority??50)).forEach(pack=>{const row=document.createElement('div');row.className='preset-row regex-pack-row';row.dataset.packId=pack.id;row.innerHTML=`<input type="checkbox" ${active.has(pack.id)?'checked':''} ${!currentSessionData?'disabled':''} data-mima-action="mount"><div class="row-main"><div class="row-title">${escapeHtml(pack.name)}</div><div class="row-sub">${pack.enabled===false?'包已停用 · ':''}${pack.protocolResource?.schema.local?'局部标签 · ':currentSessionData?.promptSettings?.displayContract?.packId===pack.id?'当前完整格式 · ':''}${pack.protocolResource?`原生标签 · ${Object.keys(pack.protocolResource.schema.definitions||{}).length} 项定义${arr(pack.rules).length?' · '+arr(pack.rules).length+' 条附加正则':''}`:arr(pack.rules).length+' 条规则'} · priority ${Number(pack.priority??50)} · ${escapeHtml(pack.description||'无说明')}</div></div><button class="ghost-btn" data-mima-action="edit">${pack.protocolResource?'编辑标签':'编辑'}</button><button class="ghost-btn" data-mima-action="export">导出</button><button class="danger-btn" data-mima-action="delete">删除</button>`;mimaBindResourceActions(row,{mount:el=>toggleRegexPack(pack.id,el.checked,mountOwner),edit:()=>openRegexPackEditor(pack.id),export:()=>exportRegexPack(pack.id),delete:()=>deleteRegexPack(pack.id,pack)});const conflict=localNotes.get(pack.id);if(conflict){const note=document.createElement('div');note.className='row-sub';note.textContent=conflict;row.querySelector('.row-main').append(note);}const problems=MimaStoryDisplay.resourceIssues().get(pack.id);
       if(problems?.length){
        const warning=document.createElement('div');warning.className='row-sub';
        warning.textContent='固定样式已隔离：'+problems.map(problem=>problem.message).join('；');
@@ -3425,14 +3497,14 @@ function openNativeProtocolEditor(pack){
   }catch(error){show(error.message);}
  };
  qs('native-extra-rules').onclick=()=>{if(editorHasUnsavedChanges()&&!confirm('尚有未保存的标签修改，确定放弃并编辑附加正则？'))return;closeEditor();openRegexPackEditor(pack.id,true);};
- setupEditorButtons(()=>deleteRegexPack(pack.id),async()=>{try{const schema=form.commit(),protocolResource={...resource,schema,sample:qs('native-sample').value};const patch={...pack,name:qs('native-name').value||pack.name,description:qs('native-desc').value,priority:Number(qs('native-priority').value||50),enabled:qs('native-enabled').checked,protocolResource};releaseEditorKeyboardForSave();const result=await fetchStory('/regex-packs/'+encodeURIComponent(pack.id),'PATCH',patch);if(!result?.success)throw Error(result?.msg||'标签未保存');mimaUpdateCommittedResource('regex',result.data);if(editorState===edit)closeEditor();editorSaveNotice('标签已保存');}catch(error){editorSaveStatus(error.message,'error');}});showEditorModal();
+ setupEditorButtons(()=>deleteRegexPack(pack.id,pack),async()=>{try{const schema=form.commit(),protocolResource={...resource,schema,sample:qs('native-sample').value};const patch={...pack,name:qs('native-name').value||pack.name,description:qs('native-desc').value,priority:Number(qs('native-priority').value||50),enabled:qs('native-enabled').checked,protocolResource};releaseEditorKeyboardForSave();const result=await fetchStory('/regex-packs/'+encodeURIComponent(pack.id),'PATCH',patch);if(!result?.success)throw Error(result?.msg||'标签未保存');mimaUpdateCommittedResource('regex',result.data);if(editorState===edit)closeEditor();editorSaveNotice('标签已保存');}catch(error){editorSaveStatus(error.message,'error');}});showEditorModal();
 }
 function openRegexPackEditor(id=null,extraRules=false){
  const old=id?regexPacks.find(x=>x.id===id):null;if(old?.protocolResource&&!extraRules)return openNativeProtocolEditor(old);if(id&&!old)return toast('正则包已不存在，请刷新列表');
  const draft=MimaRegexEngine.normalizePack(old||{name:'新正则包',description:'',priority:50,enabled:true,rules:[]});
  editorState={type:'regex-pack',id,draft:MimaRegexEditor.copyPack(draft)};
  qs('editor-title').textContent=id?`编辑正则 · ${old.name}`:'新建正则包';qs('editor-eyebrow').textContent='REGEX PACK（正则包）';
- renderRegexPackEditorBody();setupEditorButtons(id?()=>deleteRegexPack(id):null,saveRegexPackEditor);showEditorModal();
+ renderRegexPackEditorBody();setupEditorButtons(id?()=>deleteRegexPack(id,old):null,saveRegexPackEditor);showEditorModal();
 }
 function renderRegexPackEditorBody(){MimaRegexEditor.mount(editorState,qs('editor-body'));restoreRegexTester();}
 function captureRegexDraft(){if(editorState?.type==='regex-pack')captureRegexTester();}
@@ -3525,14 +3597,7 @@ async function saveRegexPackEditor(){
  if(editorState===edit)closeEditor();
  editorSaveNotice('正则包已保存 ✓');
 }
-async function deleteRegexPack(id){
- if(editorState?.__editorSavePending)return toast('正则包正在保存，暂不能删除');
- if(!confirm('删除这个正则包并解除相关挂载？旧剧情原文和已保存的格式版本不会被删除。'))return;
- const res=await fetchStory(`/regex-packs/${encodeURIComponent(id)}`,'DELETE');
- if(!confirmedSingleDelete(res,id))return toast('正则包删除未确认：'+(res?.msg||'对象已不存在或数据发生变化，请刷新列表'));
- if(['regex-pack','native-protocol'].includes(editorState?.type)&&editorState.id===id)closeEditor();mimaUpdateCommittedResource('regex',id,true);
- try{await MimaTavernBridge.syncResources({sessionId:currentSessionId,storeRevision:res.data?.storeRevision,requireSession:true});}catch(error){toast('已删除，界面刷新失败：'+error.message);return;}toast('正则包已删除，历史版本与原文保留');
-}
+async function deleteRegexPack(id,baseline=null){return deleteNativeResource('regexPacks',id,baseline);}
 async function importExampleTagFormat(){try{const response=await fetch('./protocols/example-local.json');if(!response.ok)throw Error('示例读取失败');await importProtocolBundle(await response.json());}catch(error){toast(error.message);}}
 function chooseRegexImport(){qs('regex-file-input').value='';qs('regex-file-input').click()}
 function chooseProtocolBundleAction(existingPack,existingPreset){
@@ -3609,9 +3674,61 @@ function regexWorldbookScopeOptions(settings){
  return [['all','全文（含状态栏）'],['narrative','玩家输入与角色正文'],...pages].map(([key,label])=>
   `<option value="${escapeHtml(key)}" ${scope===key?'selected':''}>${escapeHtml(label)}</option>`).join('');
 }
+function contextLayerSettings(ps){
+ const p=MimaStoryMemory.policy(ps.storyMemoryPolicy),cfg=MimaStandalone.getApiConfig(),usage=MimaStandalone.getLastUsage();let cap;
+ try{cap=MimaStandalone.resolveContextBudget(cfg,'story');}catch(e){cap={usable:null};}
+ const options=(values,current)=>values.map(([v,label])=>`<option value="${v}" ${v===current?'selected':''}>${label}</option>`).join('');
+ const num=(id,label,v,min,max)=>`<div><label class="form-label" for="${id}">${label}</label><input class="field" id="${id}" type="number" min="${min}" max="${max}" step="1" value="${v}"></div>`;
+ return `<section class="settings-section"><h3>上下文与分段记忆</h3><div class="context-window-link"><strong>模型：${escapeHtml(cfg.model||'尚未选择')}</strong><span>当前可用输入预算：${cap.usable==null?'未知 / 未限制':cap.usable.toLocaleString()+' Tokens'}（离线估算） · 单次输入上限 ${cfg.contextBudgetProfile.inputLimit||'不额外限制'}</span><span>${usage&&usage.model===cfg.model&&usage.inputTokens!=null?'最近 Provider 报告输入：'+usage.inputTokens.toLocaleString()+' Tokens':'尚无当前模型最近的真实用量报告'}</span><button class="ghost-btn" onclick="openSettings('api')">模型容量 / 输入上限</button></div>
+ <div class="form-grid"><div><label class="form-label">超限处理</label><select class="field" id="ctx-layer-mode">${options([['legacy','旧滚动记忆（兼容）'],['notice','仅提示'],['confirm','确认后整理'],['auto','自动整理']],p.mode)}</select></div>
+ <div><label class="form-label">二次归并</label><select class="field" id="ctx-layer-merge">${options([['notice','仅提醒'],['confirm','确认后合并'],['auto','自动合并']],p.mergeMode)}</select></div>
+ ${num('ctx-trim-batch','每批整理最早的完整轮数',Number(ps.contextTrimBatchRounds??10),1,100)}${num('ctx-trim-min-recent','至少保留最近的完整轮数',Number(ps.contextMinRecentRounds??20),1,100000)}
+ ${num('ctx-layer-target','每段摘要目标字数',p.targetChars,100,250000)}${num('ctx-layer-threshold','分段累计合并阈值（Tokens）',p.mergeTokens,100,100000000)}
+ ${num('ctx-layer-merge-target','归并目标字数',p.mergeTargetChars,100,250000)}${num('ctx-layer-keep','归并时保留最新分段数',p.keepSegments,0,100)}
+ ${num('ctx-layer-max','自动整理单次最多请求次数',p.maxRequests,1,20)}
+ <div><label class="form-label">记忆模型（留空继承记忆页设置）</label><input class="field" id="ctx-layer-model" value="${escapeHtml(p.model)}"></div></div>
+ <label class="check-row"><input id="ctx-inject-saved-rolling" type="checkbox" ${ps.injectSavedRolling!==false?'checked':''}> 让 AI 参考以前保存的剧情摘要（与自动生成独立）</label><label class="check-row"><input id="ctx-layer-raw" type="checkbox" ${p.rawPreferred?'checked':''}> 预算允许时优先发送原文（保留已整理记忆）</label><p class="helper">旧滚动自动整理与新分层模式互斥。只移出有效摘要已覆盖的完整轮次，本地原文全部保留。保留近期轮次后仍超限时会停止发送。自动整理/自动归并可能收费，互相独立授权。</p>
+ <div class="toolbar"><button id="ctx-layer-save" class="primary-btn" type="button" onclick="saveContextSettings()">保存设置</button><button class="ghost-btn" onclick="previewContextLayerPlan()">免费预览整理计划</button><button class="ghost-btn" onclick="openSettings('memory')">查看全部记忆</button></div><div id="context-layer-plan" class="helper" role="status">预览使用已保存设置；未保存的修改不会生效。</div></section>`;
+}
+async function previewContextLayerPlan(){
+ const id=currentSessionId,el=qs('context-layer-plan');if(!el||!id)return;
+ el.planAbort?.abort();const controller=el.planAbort=new AbortController();
+ el.textContent='正在估算完整请求…';
+ const result=await fetchStory(`/sessions/${encodeURIComponent(id)}/context-plan`,'POST',{draft:qs('story-input')?.value||'',directorNote:qs('director-note')?.value||''},false,null,controller.signal);
+ if(controller.signal.aborted||id!==currentSessionId||el!==qs('context-layer-plan'))return;
+ const p=result.data?.contextPlan;
+ if(!result.success){el.textContent=result.msg||'预览失败';return;}
+ if(!p){el.textContent='完整输入估算 '+result.data.inputTokens.toLocaleString()+' Tokens（旧预算模式）';return;}
+ const parts=Object.entries(p.breakdown||{}).map(([k,v])=>({memory:'记忆',persona:'Persona',preset:'预设',world_info:'世界书',history:'原文历史',latestInput:'最新输入',player_material:'固定资料',builtin:'内置协议',other:'其他协议与开销'}[k]||k)+' '+v.toLocaleString()).join(' · ');
+ el.textContent=`完整输入约 ${p.fullInputTokens.toLocaleString()} / ${p.budget.usable?.toLocaleString()||'未知'} Tokens；超出 ${(p.deficit??Math.max(0,p.fullInputTokens-(p.budget.usable??Infinity))).toLocaleString()} Tokens；整理后预计 ${p.estimatedInputTokens.toLocaleString()}；完整批次 ${p.segments.length}，拟移出 ${p.segments.reduce((n,x)=>n+x.rounds,0)} 轮。${p.mergeCandidate?'已达到归并条件。':''} ${p.blockedReason||''} ${p.memoryPlan?'记忆模型 '+p.memoryPlan.model+'，预计 '+p.memoryPlan.requestCount+' 次请求，输入 '+p.memoryPlan.estimatedTotalInputTokens.toLocaleString()+' Tokens。':p.memoryPlanError||''} ${parts}`;
+}
+function describeMemoryOutput(plan){
+ const n=plan.perRequestMaxTokens;
+ const reserve='本地每次预留 '+plan.outputReservePerRequest.toLocaleString()+' Tokens';
+ return n>0?'每次请求输出上限 '+n.toLocaleString()+' Tokens，共计最多 '+plan.totalOutputLimit.toLocaleString()+' Tokens。'+reserve:
+   '未指定输出上限（不发送 max_tokens），由上游决定。'+reserve+'，不限制实际输出';
+}
+window.MimaContextConfirmation=({sessionId,plan,signed,merge,paid,signal,manual=false})=>new Promise(resolve=>{
+ if(signal?.aborted||sessionId!==currentSessionId){resolve('cancel');return;}
+ const d=document.createElement('dialog');d.className='context-layer-dialog';d.style.cssText='max-width:min(92vw,520px);width:100%;padding:16px;border:1px solid var(--line);border-radius:12px;color:var(--text,CanvasText);background:linear-gradient(var(--panel-solid,Canvas),var(--panel-solid,Canvas)),Canvas;max-height:80vh;overflow:auto;box-sizing:border-box;overflow-wrap:anywhere;font:inherit';
+ const title=document.createElement('h3');title.textContent=merge?'确认归并剧情记忆':plan.segments?.[0]?.type==='replace'?'确认重新整理分段':'确认整理旧剧情';
+ const msg=document.createElement('div');msg.className='context-plan-summary';
+ const addLine=value=>{const row=document.createElement('p');row.textContent=value;msg.append(row);};
+ const ranges=(plan?.segments||[]).map(x=>'第 '+(x.start+1)+'–'+x.end+' 条（'+x.rounds+' 轮）').join('、');
+ const policy=MimaStoryMemory.policy(currentSessionData?.promptSettings?.storyMemoryPolicy);
+ addLine('剧情输入预算 '+(plan?.budget?.usable?.toLocaleString()||'未限制')+' Tokens。'+(merge?'归并已有分段':ranges)+'，目标约 '+(merge?policy.mergeTargetChars:policy.targetChars)+' 字'+(merge?'。':' / 段。'));
+ addLine('记忆模型 '+signed.model+'，本次最多请求 '+signed.requestCount+' 次，预计合计输入 '+signed.estimatedTotalInputTokens.toLocaleString()+' Tokens。');
+ addLine(describeMemoryOutput(signed)+'。');
+ addLine((paid?'本轮此前已授权最多 '+paid+' 次请求。':'')+'费用以服务商为准。原始剧情保留。');
+ const buttons=document.createElement('div');buttons.className='toolbar';
+ const finish=choice=>{signal?.removeEventListener('abort',abort);d.remove();resolve(choice);};
+ const abort=()=>finish('cancel');
+ for(const [value,label] of (manual?[['only','确认整理'],['cancel','取消']]:[['continue','整理并继续发送'],['only','只整理'],['cancel','取消']])){const b=document.createElement('button');b.type='button';b.className=value==='continue'?'primary-btn':'ghost-btn';b.textContent=label;b.onclick=()=>finish(value);buttons.append(b);}
+ d.addEventListener('cancel',e=>{e.preventDefault();finish('cancel');});d.append(title,msg,buttons);document.body.append(d);signal?.addEventListener('abort',abort,{once:true});d.showModal();
+});
 function renderContextTab(box){const ps=currentSessionData.promptSettings||{};box.innerHTML=`<section class="settings-section"><h3><span class="mima-oss-icon mima-oss-icon--planet" aria-hidden="true"></span> Session（剧情会话）</h3><div class="form-grid"><div class="form-full"><label class="form-label">标题</label><input id="ctx-title" class="field" value="${escapeHtml(currentSessionData.title||'')}"></div><div><label class="form-label">Canon Level（设定层级）</label><select id="ctx-canon" class="field">${['temporary','alternate','soft','core'].map(x=>`<option value="${x}" ${currentSessionData.canonLevel===x?'selected':''}>${canonLabel(x)}</option>`).join('')}</select></div><div><label class="form-label">Temperature（温度）</label><input id="ctx-temp" class="field" type="number" min="0.1" max="2" step="0.05" value="${getTemp()}"></div></div><p class="helper">咪嘛馆的每段剧情独立保存在当前浏览器中，不会自动同步到其他应用或服务。</p></section>
-<section class="settings-section"><h3><img src="./assets/mima-gothic-memory.png" class="mima-gothic-ui-icon" alt="" aria-hidden="true" draggable="false"> 长剧情与记忆</h3>
-    <div class="context-window-link" role="status"><strong>当前 API 模型上下文总窗口：${Number(MimaStandalone.getApiConfig()?.contextWindowTokens)>=4096?`${Number(MimaStandalone.getApiConfig().contextWindowTokens).toLocaleString()} Tokens`:'未配置（0 / 未知）'}</strong><span>它决定是否需要按 10 轮规划裁剪；与最大输出 Tokens 不同。未知时不假定 32K 上限，也不裁删历史；完整请求由服务商判断能否接收。</span><button type="button" class="ghost-btn" onclick="openSettings('api')">去设置模型实际窗口</button></div><div class="form-grid"><div><label class="form-label">自动整理时，最近多少条剧情保持原样（按消息计）</label><input id="ctx-recent" class="field" type="number" min="6" max="100000" step="1" value="${Number(ps.recentMessageLimit??34)}"><div class="row-sub">这是自动整理时保留的近期消息窗口；模型容量允许时仍优先提供完整原始 History。修改后请点击下方保存。</div></div><div><label class="form-label">Prompt 超窗时每批移出最早完整剧情轮次</label><input id="ctx-trim-batch" class="field" type="number" min="1" max="100" step="1" value="${Number(ps.contextTrimBatchRounds??10)}"><div class="row-sub">默认 10 轮；只有来源已被有效滚动记忆覆盖才允许从单次请求中移出。本地 History 永不删除。</div></div><div><label class="form-label">Prompt 至少保留的最新完整剧情轮次</label><input id="ctx-trim-min-recent" class="field" type="number" min="1" max="100000" step="1" value="${Number(ps.contextMinRecentRounds??20)}"><div class="row-sub">默认 20 轮；保留后仍超窗时停止请求并提示调整，不会擅自牺牲最近剧情。</div></div><div><label class="form-label">较早剧情每积累多少条后可自动整理</label><input id="ctx-summary-trigger" class="field" type="number" min="12" max="200" value="${Number(ps.summaryTriggerMessages||28)}"><div class="row-sub">默认 28 条；不删减原始剧情，也不影响手动整理。</div></div><div><label class="form-label">世界书总预算（字符，最多 1,000,000）</label><input id="ctx-wbbudget" class="field" type="number" min="1000" max="1000000" step="1" value="${Number(ps.worldbookBudgetChars??16000)}"><label class="form-label" for="ctx-worldbook-protocol">世界书搜索范围</label><select id="ctx-worldbook-protocol" class="field">${regexWorldbookScopeOptions(ps)}</select><div class="row-sub">这是本轮命中条目允许占用的字符上限，不保证所有条目都触发；实际仍受模型上下文窗口限制。超过窗口会报错，不会暗中删除原始剧情。</div></div><div class="form-full"><label class="form-label">🎭 AIRP 输入语义</label><select id="ctx-airp-mode" class="field"><option value="auto" ${(ps.inputSemanticMode||'raw')==='auto'?'selected':''}>智能自动（主动选择，可能误判）</option><option value="dialogue_first" ${ps.inputSemanticMode==='dialogue_first'?'selected':''}>对话优先：普通文本=台词，括号=动作/心理</option><option value="quote_dialogue" ${ps.inputSemanticMode==='quote_dialogue'?'selected':''}>引号台词：引号=台词，其余普通文本=动作</option><option value="raw" ${(ps.inputSemanticMode||'raw')==='raw'?'selected':''}>原样发送（默认）：关闭语义解析</option></select><div class="row-sub">默认按原文发送；已存消息保留当时的解析模式。选择并保存非原样模式才会对新消息启用语义改写，可能误判。智能自动会兼容两种常见 AIRP：有明确引号时把引号当台词、周围当动作；没有引号时普通文本默认台词，括号永远不是台词。括号中的明确“心想/内心/OS”等会标记为私密想法。</div></div><div class="form-full"><label class="check-row"><input id="ctx-history-html-projection" type="checkbox" ${ps.historyHtmlMode!=='raw'?'checked':''}> 历史剧情 HTML 转纯文本（仅新模型请求和记忆总结，不改存档、渲染或预设）</label><div class="row-sub">保留 HTML 正文/状态栏文字与数值，去除布局标签、CSS 和装饰代码。预设/世界书/玩家输入不转换；按原请求重说保持旧快照。含真正代码示例的剧情可关闭。</div></div><div class="form-full"><label class="check-row"><input id="ctx-summary" type="checkbox" ${ps.autoRollingEnabled===true?'checked':''}> 自动整理较早剧情（会调用模型，可能收费）</label><label class="check-row"><input id="ctx-inject-saved-rolling" type="checkbox" ${ps.injectSavedRolling!==false?'checked':''}> 让 AI 参考以前保存的剧情摘要（与自动生成独立）</label><div class="row-sub">首次自动整理一般要积累至少 ${Math.max(0,Math.max(18,Number(ps.recentMessageLimit??34)-4)+Number(ps.summaryTriggerMessages||28))} 条消息（当前尚未总结时）；消息不等于问答轮。原始剧情不会删除。曾经失败的任务将暂停，需手动确认才继续。</div><label class="form-label">自动整理单次最多允许多少次模型请求</label><input id="ctx-auto-rolling-budget" class="field" type="number" min="1" max="20" value="${Number(ps.autoRollingMaxRequests||1)}"><label class="check-row"><input id="ctx-complete-html" type="checkbox" ${ps.outputContract?.completeHtml===true?'checked':''}> 明确要求回复 HTML 标签完整闭合（普通文本不受限制）</label><label class="check-row"><input id="ctx-require-html" type="checkbox" ${ps.outputContract?.requireHtml===true?'checked':''}> 独立 HTML 结构合同：必须包含 HTML 及下面的必需结构（默认关闭）</label><div class="row-sub">缺失结构将保护性拒绝自动入库，不会后台重复调用 API；可通过坏回复诊断和手动代码修复处理。</div><label class="check-row"><input id="ctx-three-part-html" type="checkbox" ${ps.outputContract?.structureMode==='three_part_html_status'?'checked':''}> 三段式 HTML 完整性检查（开头环境栏＋正文＋八个末尾模块；仅当前剧情主动开启）</label><label class="check-row"><input id="ctx-html-strict-values" type="checkbox" ${ps.outputContract?.strictValues===true?'checked':''}> 严格检查 progress 数值（可选）</label><label class="check-row"><input id="ctx-html-strict-template" type="checkbox" ${ps.outputContract?.strictTemplatePath===true?'checked':''}> 严格匹配模板层级（开启后不允许额外包装层；默认关闭）</label><label class="form-label">必需 CSS 选择器（每行或逗号分隔）</label><textarea id="ctx-html-selectors" class="field textarea" rows="2">${escapeHtml(ps.outputContract?.requiredSelectors||'')}</textarea><label class="form-label">标准 HTML 参考消息（手动选择，仅角色回复）</label><select id="ctx-html-template-message" class="field"><option value="">不绑定模板</option>${arr(currentSessionData.messages).filter(m=>m.role==='assistant'&&/[<][A-Za-z]/.test(m.content||'')).map(m=>`<option value="${escapeHtml(m.id)}" ${ps.outputContract?.templateMessageId===m.id?'selected':''}>${escapeHtml((m.content||'').replace(/<[^>]*>/g,' ').trim().slice(0,70)||m.id)}</option>`).join('')}</select><label class="form-label">模板的正文容器 CSS 选择器（唯一插槽，手动代码修复必填）</label><input id="ctx-html-body-slot" class="field" value="${escapeHtml(ps.outputContract?.bodySelector||'')}" placeholder="例如 .story-body"><label class="form-label">状态容器 CSS 选择器（含实时数据时不可自动伪造）</label><input id="ctx-html-status-slot" class="field" value="${escapeHtml(ps.outputContract?.statusSelector||'')}" placeholder="例如 .status-panel"><label class="form-label">允许继承固定文字的静态容器选择器（每行一个；仅授权固定标题/说明，不得包含正文槽或状态栏）</label><textarea id="ctx-html-static-slots" class="field textarea" rows="2">${escapeHtml(ps.outputContract?.staticSelectors||'')}</textarea><label class="form-label">允许自动继承固定 CSS 的规则选择器（每行一个；仅当该规则确实不含动态状态时授权）</label><textarea id="ctx-html-static-css" class="field textarea" rows="2">${escapeHtml(ps.outputContract?.staticCssSelectors||'')}</textarea><label class="form-label">明确属于固定布局的 class / 动画名（用空格或换行分隔；例如 card-wrapper，动态状态类不要填）</label><textarea id="ctx-html-static-classes" class="field textarea" rows="2">${escapeHtml(ps.outputContract?.staticClassTokens||'')}</textarea><label class="form-label">固定 HTML/CSS 注释精确白名单（每行一个，仅填写注释内部文字）</label><textarea id="ctx-html-static-comments" class="field textarea" rows="2">${escapeHtml(ps.outputContract?.staticCommentTexts||'')}</textarea><label class="check-row"><input id="ctx-pinned-on" type="checkbox" ${ps.pinnedFactsEnabled!==false?'checked':''}> 注入 Pinned Facts（固定事实）</label></div><div class="form-full"><label class="form-label">📌 Pinned Facts（固定事实，一行一条）</label><textarea id="ctx-pinned" class="field textarea">${escapeHtml(arr(currentSessionData.pinnedFacts).join('\n'))}</textarea></div><div class="form-full"><label class="form-label">玩家备注</label><textarea id="ctx-usernotes" class="field textarea">${escapeHtml(currentSessionData.userNotes||'')}</textarea></div><div class="form-full"><label class="form-label">AI（人工智能）备注</label><textarea id="ctx-ainotes" class="field textarea">${escapeHtml(currentSessionData.aiNotes||'')}</textarea></div></div></section>
+${contextLayerSettings(ps)}<section class="settings-section"><h3><img src="./assets/mima-gothic-memory.png" class="mima-gothic-ui-icon" alt="" aria-hidden="true" draggable="false"> 长剧情与记忆</h3>
+    <div class="context-window-link" role="status"><strong>当前 API 模型上下文总窗口：${Number(MimaStandalone.getApiConfig()?.contextWindowTokens)>=4096?`${Number(MimaStandalone.getApiConfig().contextWindowTokens).toLocaleString()} Tokens`:'未配置（0 / 未知）'}</strong><span>总窗口未知时，单次剧情输入上限仍然生效。两者都未设置时不按预算移出原文。</span><button type="button" class="ghost-btn" onclick="openSettings('api')">去设置模型实际窗口</button></div><div class="form-grid"><div><label class="form-label">旧滚动记忆保留的近期消息条数</label><input id="ctx-recent" class="field" type="number" min="6" max="100000" step="1" value="${Number(ps.recentMessageLimit??34)}"><div class="row-sub">这是自动整理时保留的近期消息窗口；模型容量允许时仍优先提供完整原始 History。修改后请点击下方保存。</div></div><div><label class="form-label">旧滚动记忆每积累多少条后可自动整理</label><input id="ctx-summary-trigger" class="field" type="number" min="12" max="200" value="${Number(ps.summaryTriggerMessages||28)}"><div class="row-sub">默认 28 条；不删减原始剧情，也不影响手动整理。</div></div><div><label class="form-label">世界书总预算（字符，最多 1,000,000）</label><input id="ctx-wbbudget" class="field" type="number" min="1000" max="1000000" step="1" value="${Number(ps.worldbookBudgetChars??16000)}"><label class="form-label" for="ctx-worldbook-protocol">世界书搜索范围</label><select id="ctx-worldbook-protocol" class="field">${regexWorldbookScopeOptions(ps)}</select><div class="row-sub">这是本轮命中条目允许占用的字符上限，不保证所有条目都触发；实际仍受模型上下文窗口限制。超过窗口会报错，不会暗中删除原始剧情。</div></div><div class="form-full"><label class="form-label">🎭 AIRP 输入语义</label><select id="ctx-airp-mode" class="field"><option value="auto" ${(ps.inputSemanticMode||'raw')==='auto'?'selected':''}>智能自动（主动选择，可能误判）</option><option value="dialogue_first" ${ps.inputSemanticMode==='dialogue_first'?'selected':''}>对话优先：普通文本=台词，括号=动作/心理</option><option value="quote_dialogue" ${ps.inputSemanticMode==='quote_dialogue'?'selected':''}>引号台词：引号=台词，其余普通文本=动作</option><option value="raw" ${(ps.inputSemanticMode||'raw')==='raw'?'selected':''}>原样发送（默认）：关闭语义解析</option></select><div class="row-sub">默认按原文发送；已存消息保留当时的解析模式。选择并保存非原样模式才会对新消息启用语义改写，可能误判。智能自动会兼容两种常见 AIRP：有明确引号时把引号当台词、周围当动作；没有引号时普通文本默认台词，括号永远不是台词。括号中的明确“心想/内心/OS”等会标记为私密想法。</div></div><div class="form-full"><label class="check-row"><input id="ctx-history-html-projection" type="checkbox" ${ps.historyHtmlMode!=='raw'?'checked':''}> 历史剧情 HTML 转纯文本（仅新模型请求和记忆总结，不改存档、渲染或预设）</label><div class="row-sub">保留 HTML 正文/状态栏文字与数值，去除布局标签、CSS 和装饰代码。预设/世界书/玩家输入不转换；按原请求重说保持旧快照。含真正代码示例的剧情可关闭。</div></div><div class="form-full"><label class="check-row"><input id="ctx-summary" type="checkbox" ${ps.autoRollingEnabled===true?'checked':''}> 旧滚动记忆自动整理（旧模式下生效，可能收费）</label><div class="row-sub">首次自动整理一般要积累至少 ${Math.max(0,Math.max(18,Number(ps.recentMessageLimit??34)-4)+Number(ps.summaryTriggerMessages||28))} 条消息（当前尚未总结时）；消息不等于问答轮。原始剧情不会删除。曾经失败的任务将暂停，需手动确认才继续。</div><label class="form-label">自动整理单次最多允许多少次模型请求</label><input id="ctx-auto-rolling-budget" class="field" type="number" min="1" max="20" value="${Number(ps.autoRollingMaxRequests||1)}"><label class="check-row"><input id="ctx-complete-html" type="checkbox" ${ps.outputContract?.completeHtml===true?'checked':''}> 明确要求回复 HTML 标签完整闭合（普通文本不受限制）</label><label class="check-row"><input id="ctx-require-html" type="checkbox" ${ps.outputContract?.requireHtml===true?'checked':''}> 独立 HTML 结构合同：必须包含 HTML 及下面的必需结构（默认关闭）</label><div class="row-sub">缺失结构将保护性拒绝自动入库，不会后台重复调用 API；可通过坏回复诊断和手动代码修复处理。</div><label class="check-row"><input id="ctx-three-part-html" type="checkbox" ${ps.outputContract?.structureMode==='three_part_html_status'?'checked':''}> 三段式 HTML 完整性检查（开头环境栏＋正文＋八个末尾模块；仅当前剧情主动开启）</label><label class="check-row"><input id="ctx-html-strict-values" type="checkbox" ${ps.outputContract?.strictValues===true?'checked':''}> 严格检查 progress 数值（可选）</label><label class="check-row"><input id="ctx-html-strict-template" type="checkbox" ${ps.outputContract?.strictTemplatePath===true?'checked':''}> 严格匹配模板层级（开启后不允许额外包装层；默认关闭）</label><label class="form-label">必需 CSS 选择器（每行或逗号分隔）</label><textarea id="ctx-html-selectors" class="field textarea" rows="2">${escapeHtml(ps.outputContract?.requiredSelectors||'')}</textarea><label class="form-label">标准 HTML 参考消息（手动选择，仅角色回复）</label><select id="ctx-html-template-message" class="field"><option value="">不绑定模板</option>${arr(currentSessionData.messages).filter(m=>m.role==='assistant'&&/[<][A-Za-z]/.test(m.content||'')).map(m=>`<option value="${escapeHtml(m.id)}" ${ps.outputContract?.templateMessageId===m.id?'selected':''}>${escapeHtml((m.content||'').replace(/<[^>]*>/g,' ').trim().slice(0,70)||m.id)}</option>`).join('')}</select><label class="form-label">模板的正文容器 CSS 选择器（唯一插槽，手动代码修复必填）</label><input id="ctx-html-body-slot" class="field" value="${escapeHtml(ps.outputContract?.bodySelector||'')}" placeholder="例如 .story-body"><label class="form-label">状态容器 CSS 选择器（含实时数据时不可自动伪造）</label><input id="ctx-html-status-slot" class="field" value="${escapeHtml(ps.outputContract?.statusSelector||'')}" placeholder="例如 .status-panel"><label class="form-label">允许继承固定文字的静态容器选择器（每行一个；仅授权固定标题/说明，不得包含正文槽或状态栏）</label><textarea id="ctx-html-static-slots" class="field textarea" rows="2">${escapeHtml(ps.outputContract?.staticSelectors||'')}</textarea><label class="form-label">允许自动继承固定 CSS 的规则选择器（每行一个；仅当该规则确实不含动态状态时授权）</label><textarea id="ctx-html-static-css" class="field textarea" rows="2">${escapeHtml(ps.outputContract?.staticCssSelectors||'')}</textarea><label class="form-label">明确属于固定布局的 class / 动画名（用空格或换行分隔；例如 card-wrapper，动态状态类不要填）</label><textarea id="ctx-html-static-classes" class="field textarea" rows="2">${escapeHtml(ps.outputContract?.staticClassTokens||'')}</textarea><label class="form-label">固定 HTML/CSS 注释精确白名单（每行一个，仅填写注释内部文字）</label><textarea id="ctx-html-static-comments" class="field textarea" rows="2">${escapeHtml(ps.outputContract?.staticCommentTexts||'')}</textarea><label class="check-row"><input id="ctx-pinned-on" type="checkbox" ${ps.pinnedFactsEnabled!==false?'checked':''}> 注入 Pinned Facts（固定事实）</label></div><div class="form-full"><label class="form-label">📌 Pinned Facts（固定事实，一行一条）</label><textarea id="ctx-pinned" class="field textarea">${escapeHtml(arr(currentSessionData.pinnedFacts).join('\n'))}</textarea></div><div class="form-full"><label class="form-label">玩家备注</label><textarea id="ctx-usernotes" class="field textarea">${escapeHtml(currentSessionData.userNotes||'')}</textarea></div><div class="form-full"><label class="form-label">AI（人工智能）备注</label><textarea id="ctx-ainotes" class="field textarea">${escapeHtml(currentSessionData.aiNotes||'')}</textarea></div></div></section>
 <div class="toolbar"><button id="ctx-save" class="primary-btn" type="button" onclick="saveContextSettings()">保存长剧情与会话设置</button><span class="row-sub">保存成功后，重新打开此页面仍会显示你设定的数值。</span></div>
 <section class="settings-section"><h3><img src="./assets/mima-gothic-archive.png" class="mima-gothic-ui-icon" alt="" aria-hidden="true" draggable="false"> 本地档案</h3><p class="helper">剧情、角色卡、世界书、预设、正则包保存在当前浏览器 IndexedDB（本地数据库）。分享剧情请选“纯剧情 TXT/JSON”，不含预设与历史请求快照；“原始会话存档”和“完整剧情资料备份”保留生成请求快照等私密上下文，仅用于自己的恢复与迁移。字体、API Key、小手机数据库和兼容库不会被打进这份“剧情资料备份”。</p><div class="toolbar"><button class="primary-btn" onclick="exportStoryTranscript('txt')">⇩ 纯剧情 TXT</button><button class="ghost-btn" onclick="exportStoryTranscript('json')">⇩ 纯剧情 JSON</button><button class="ghost-btn" onclick="exportStoryTranscript('narrative')">⇩ 仅正文 TXT</button><button class="ghost-btn" onclick="exportCurrentSession()">⇩ 原始会话存档（可导回）</button><button class="ghost-btn" onclick="exportWholeLibrary()">⇩ 原生剧情+工坊+壁纸备份</button><button class="ghost-btn" onclick="chooseLibraryImport()">⇧ 导入剧情资料备份</button><button class="danger-btn" onclick="deleteCurrentSession()">删除当前剧情</button></div></section>`}
 async function saveContextSettings(){
@@ -3651,9 +3768,14 @@ async function saveContextSettings(){
       'ctx-html-static-css':2000,'ctx-html-static-comments':4000,'ctx-html-static-classes':4000})){
         const input=qs(field);if(String(input?.value||'').length>max){toast('HTML 合同字段超过 '+max+' 字符，全部设置未保存');input?.focus?.();return null;}
     }
+    const layer={rawPreferred:qs('ctx-layer-raw').checked,mode:qs('ctx-layer-mode').value,mergeMode:qs('ctx-layer-merge').value,model:qs('ctx-layer-model').value.trim()};
+    for(const [k,id,min,max] of [['targetChars','ctx-layer-target',100,250000],['mergeTokens','ctx-layer-threshold',100,100000000],['mergeTargetChars','ctx-layer-merge-target',100,250000],['keepSegments','ctx-layer-keep',0,100],['maxRequests','ctx-layer-max',1,20]]){const value=numeric(id,id,min,max);if(value===null)return null;layer[k]=value;}
+    const priorLayer=MimaStoryMemory.policy(currentSessionData.promptSettings?.storyMemoryPolicy);
+    if((layer.mode==='auto'&&(priorLayer.mode!=='auto'||layer.maxRequests>priorLayer.maxRequests)||layer.mergeMode==='auto'&&(priorLayer.mergeMode!=='auto'||layer.maxRequests>priorLayer.maxRequests))&&!confirm('自动分段/归并会调用记忆模型，每次发送最多自动授权 '+layer.maxRequests+' 次模型请求。确定启用？'))return null;
+    if(priorLayer.mode!=='legacy'&&layer.mode==='legacy'&&!confirm('切回旧滚动摘要策略。分段记忆保留但不再替代原文；旧摘要与原剧情重新生效。确定切换？'))return null;
     const wasAuto=currentSessionData.promptSettings?.autoRollingEnabled===true;
     if(qs('ctx-summary').checked&&!wasAuto&&!window.confirm('启用后会在达到剧情阈值时调用模型，可能收费；每个任务最多使用下面设置的请求次数。失败会停止自动重试。确定启用吗？'))return null;
-    const expected={...(currentSessionData.promptSettings||{}),recentMessageLimit:recent,
+    const expected={...(currentSessionData.promptSettings||{}),storyMemoryPolicy:MimaStoryMemory.policy(layer),recentMessageLimit:recent,
         summaryTriggerMessages:trigger,worldbookBudgetChars:worldBudget,worldbookProtocolRange:qs('ctx-worldbook-protocol')?.value||'all',contextTrimBatchRounds:trimBatch,contextMinRecentRounds:trimKeep,
         inputSemanticMode:mode,inputSemanticExplicit:true,historyHtmlMode:qs('ctx-history-html-projection').checked?'semantic':'raw',summaryEnabled:qs('ctx-summary').checked,autoRollingEnabled:qs('ctx-summary').checked,injectSavedRolling:qs('ctx-inject-saved-rolling').checked,autoRollingMaxRequests:rollingMax,
         pinnedFactsEnabled:qs('ctx-pinned-on').checked};
@@ -3726,6 +3848,53 @@ function memoryFormDraftNumber(id,fallback){
     return Number.isFinite(n)?n:fallback;
 }
 function memoryFormDraftChecked(id,fallback){return memoryFormDraftValue(id,fallback)===true;}
+function layerMemoryPanel(){
+ const s=currentSessionData,p=MimaStoryMemory.policy(s.promptSettings?.storyMemoryPolicy),g=MimaStoryMemory.graph(s),v=MimaStoryMemory.view(s,g);
+ if(p.mode==='legacy'&&!g.nodes.length)return '';
+ const nodeHtml=g.nodes.map(n=>{
+  const active=g.activeNodeIds.includes(n.id),stale=!v.proof(n),label=n.disabled?'已停用':stale?'失效':active?'活动':'归档';
+  const action=(key,label)=>`<button class="ghost-btn" data-layer-action="${key}" data-layer-id="${escapeHtml(n.id)}">${label}</button>`;
+  return `<details class="memory-card"><summary>${label} · ${n.level?'归并 L'+n.level:'一级分段'} · 第 ${n.range.start+1}–${n.range.end} 条 · ${n.text.length} 字</summary><div class="row-sub">${Math.ceil(n.text.length/2.5)} Tokens（估算） · ${escapeHtml(n.verification||'未审核')}</div><textarea class="field textarea" rows="5" data-layer-text="${escapeHtml(n.id)}">${escapeHtml(n.text)}</textarea><div class="toolbar">${action('source','查看原文')}${action('edit','保存编辑')}${active?action('delete','停用摘要'):MimaStoryMemory.canRestore(s,g,n,v)?action('restore','恢复摘要'):''}${active&&n.childIds.length?action('undo','撤销归并'):''}${active&&!stale&&n.level===0?action('replace','重新整理'):''}</div>${n.versions?.length?`<details><summary>编辑历史 · ${n.versions.length} 版</summary>${n.versions.map(v=>`<p class="helper">版本 ${v.revision}</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(v.text)}</pre>`).join('')}</details>`:''}</details>`;
+ }).join('');
+ return `<section class="settings-section" id="layer-memory-panel"><h3>剧情分段记忆</h3><p class="helper">活动记忆约 ${v.tokenEstimate.toLocaleString()} Tokens · 连续覆盖 ${v.frontier} 条原始消息 · ${g.operationReceipts.length} 次已提交任务。失效及归档保留，原文不会删除。</p>${s.contextIntent?`<p class="helper">发送前整理状态：${escapeHtml(s.contextIntent.status)} · 消息已保留。</p><button class="ghost-btn" id="layer-release-intent">核对并释放未结算发送意图</button>`:''}<div class="toolbar"><button class="ghost-btn" id="layer-run-segment" ${p.mode==='legacy'?'disabled':''}>手动整理下一批</button><button class="ghost-btn" id="layer-run-merge" ${p.mode==='legacy'?'disabled':''}>手动归并</button><button class="ghost-btn" id="layer-retry">核对待恢复任务</button></div><p class="helper" id="layer-task-status"></p>${nodeHtml||'<p class="helper">暂无分段；超限时可确认整理，也可以手动整理。</p>'}</section>`;
+}
+function bindLayerMemoryPanel(){
+ const panel=qs('layer-memory-panel');if(!panel)return;
+ panel.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-layer-action]');if(!b)return;const s=currentSessionData,id=s.id,g=MimaStoryMemory.graph(s),node=g.nodes.find(n=>n.id===b.dataset.layerId);if(!node)return;
+  if(b.dataset.layerAction==='replace')return runManualLayer('replace',false,node.id);
+  if(b.dataset.layerAction==='source'){const rows=s.messages,first=rows.findIndex(m=>m.id===node.range.firstId);const d=document.createElement('dialog');d.style.cssText='max-width:90vw;max-height:80vh;overflow:auto;color:inherit;background:Canvas';const pre=document.createElement('pre');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';pre.textContent=first<0||rows[first+node.range.count-1]?.id!==node.range.lastId?'原始范围已不在当前分支，请在历史档案查看。':rows.slice(first,first+node.range.count).map(m=>m.role+'：'+m.content).join('\n\n');const close=document.createElement('button');close.className='ghost-btn';close.textContent='关闭';close.onclick=()=>d.remove();d.append(close,pre);document.body.append(d);d.showModal();return;}
+  if(!confirm('确认修改分段记忆？原始剧情不会删除。'))return;
+  const text=Array.from(panel.querySelectorAll('[data-layer-text]')).find(x=>x.dataset.layerText===node.id)?.value;
+  const r=await fetchStory(`/sessions/${encodeURIComponent(id)}/memory/layers`,'POST',{graphRevision:g.graphRevision,action:b.dataset.layerAction,id:node.id,text});
+  if(!r.success)return toast(r.msg);if(currentSessionId===id){currentSessionData=r.data;renderMemoryTab(qs('settings-content'));scheduleRequestTokenEstimate();}
+ });
+ qs('layer-run-segment').onclick=()=>runManualLayer('segment');
+ qs('layer-run-merge').onclick=()=>runManualLayer('merge');
+ qs('layer-retry').onclick=async()=>{const job=await MimaLocalStore.getMemoryJob(currentSessionId,'story_layers');if(!job)return toast('无分段任务');const el=qs('layer-task-status');if(el)el.textContent=`任务状态 ${job.status} · ${job.stage} · ${job.code||''}`;if(job.status!=='committed'&&(job.status!=='running'||Number(job.leaseUntilEpoch||0)<=Date.now())&&confirm('只有在确认之前请求无法恢复、接受可能再次收费时才重试。确定？'))await runManualLayer(job.options?.operations?.[0]?.type||'segment',true,job.options?.operations?.[0]?.nodeId||null);};
+ if(qs('layer-release-intent'))qs('layer-release-intent').onclick=async()=>{const s=currentSessionData;if(!confirm('确认原发送已中断？释放后可对未回答的玩家消息点击重说；不会自动重付费。'))return;const r=await fetchStory(`/sessions/${encodeURIComponent(s.id)}/context-intent/release`,'POST',{intentId:s.contextIntent.id});if(!r.success)return toast(r.msg);if(s.id===currentSessionId){currentSessionData=r.data;renderMemoryTab(qs('settings-content'));}};
+}
+let manualLayerController=null;
+async function runManualLayer(type,retryUnknown=false,nodeId=null){
+ if(manualLayerController||currentGenerationOwner())return toast('已有任务运行');
+ const s=currentSessionData,id=s.id,p=MimaStoryMemory.policy(s.promptSettings.storyMemoryPolicy),g=MimaStoryMemory.graph(s),v=MimaStoryMemory.view(s,g);
+ const max=MimaStoryMemory.eligibleEnd(s,s.promptSettings.contextMinRecentRounds,[...s.messages].reverse().find(m=>m.role==='assistant')?.id);
+ const batch=type==='merge'?MimaStoryMemory.mergeCandidate(s,p):type==='replace'?v.valid.find(n=>n.id===nodeId&&n.level===0):MimaStoryMemory.nextBatch(s,v.frontier,max,s.promptSettings.contextTrimBatchRounds);
+ if(!batch)return toast('没有满足完整轮次保护及归并条件的范围');
+ const op=type==='merge'?batch:{start:batch.start,end:batch.end,rounds:batch.rounds||MimaStoryMemory.ranges(s).filter(r=>r.round&&r.start>=batch.start&&r.end<=batch.end).length,type,range:MimaStoryMemory.range(s,batch.start,batch.end),...(type==='replace'?{nodeId}:{})};
+ const opts={operations:[op],graphRevision:g.graphRevision,model:p.model||s.manualMemory.settings.memoryModel,temperature:s.manualMemory.settings.summaryTemperature,retryUnknown};
+ const ctl=new AbortController();manualLayerController=ctl;
+ try{
+  const url=`/sessions/${encodeURIComponent(id)}/memory/layers`,preview=await fetchStory(url+'/plan','POST',opts,false,null,ctl.signal);
+  if(!preview.success)return toast(preview.msg||'预览失败');
+  const decision=await MimaContextConfirmation({sessionId:id,plan:{segments:type==='merge'?[]:[op],budget:MimaStandalone.resolveContextBudget(MimaStandalone.getApiConfig(),'story')},signed:preview.data,merge:type==='merge',signal:ctl.signal,manual:true});
+  if(decision==='cancel')return;
+  const status=qs('layer-task-status');if(status){status.textContent='正在整理…';const stop=document.createElement('button');stop.className='ghost-btn';stop.textContent='停止整理';stop.onclick=()=>ctl.abort();status.append(stop);}
+  const result=await fetchStory(url+'/run','POST',{...opts,approvedPlanDigest:preview.data.digest},false,null,ctl.signal);
+  if(!result.success){if(status)status.textContent=result.msg||'整理未完成';return toast(result.msg||'整理未完成');}
+  if(id===currentSessionId){currentSessionData=result.data;renderMemoryTab(qs('settings-content'));scheduleRequestTokenEstimate();}toast('分段记忆已保存');
+ }catch(e){toast(e.message);}finally{manualLayerController=null;if(id===currentSessionId)qs('layer-task-status')?.querySelector('button')?.remove();}
+}
 function renderMemoryTab(box){
     captureMemoryFormDraft(box);
     setupMemoryFormDraftCapture(box);
@@ -3764,6 +3933,7 @@ function renderMemoryTab(box){
 
     <section class="settings-section"><h3><span class="mima-oss-icon mima-oss-icon--star" aria-hidden="true"></span> 旧剧情自动整理（可撤销）</h3><p id="rolling-auto-status" class="helper">正在核对后台状态…</p><p class="helper">${currentSessionData?.promptSettings?.autoRollingEnabled===true?'自动生成已授权；失败后暂停自动收费':'自动生成当前关闭；已有摘要仍可独立选择注入'}。最近保留 ${Number(currentSessionData?.promptSettings?.recentMessageLimit||34)} 条，整理间隔 ${Number(currentSessionData?.promptSettings?.summaryTriggerMessages||28)} 条；首次大约 ${Math.max(18,Number(currentSessionData?.promptSettings?.recentMessageLimit||34)-4)+Number(currentSessionData?.promptSettings?.summaryTriggerMessages||28)} 条消息才触发。完整原始剧情不删除。</p><div class="toolbar"><button type="button" class="ghost-btn" onclick="manualRollingSummary()">查看请求计划并手动整理/恢复</button></div><p class="helper">只影响模型收到的旧剧情摘要，不会删除原始 History。错误摘要可撤销并从第一条重新总结；撤销前的版本暂存供恢复。正在运行的总结任务不能抢占。</p><div class="row-sub">已总结至消息索引 ${Number(currentSessionData?.lastSummarizedIndex||0)}；旧摘要备份 ${Array.isArray(currentSessionData?.rollingArchive)?currentSessionData.rollingArchive.length:0} 份</div><details><summary>查看当前滚动摘要</summary><pre class="memory-review-source">${escapeHtml(currentSessionData?.rollingSummary||currentSessionData?.summary||'(尚未生成)')}</pre></details><div class="toolbar"><button type="button" class="danger-btn" onclick="revokeRollingMemory()" ${memoryGenerating?'disabled':''}>撤销错误滚动摘要（保留原文）</button>${currentSessionData?.rollingArchive?.length?`<button type="button" class="ghost-btn" onclick="restoreRollingMemory()" ${memoryGenerating?'disabled':''}>恢复上一份摘要</button>`:''}</div></section>
     <section class="settings-section"><h3><span class="mima-oss-icon mima-oss-icon--receipt" aria-hidden="true"></span> 事实记忆</h3><p class="helper">将选定范围内的剧情一次送入模型，完整归类人物、事件、对话和关系变化；分组跨度影响事实分类和整份目标容量，不等于 API 请求次数。超过模型窗口才规划多阶段请求，并在收费前显示请求次数。原文 History 保持不变。</p><div class="form-grid"><div><label class="form-label">每 X 轮归为一组（不拆请求）</label><input id="fact-memory-chunk" class="field" type="number" min="1" max="200" value="${memoryFormDraftNumber('fact-memory-chunk',mem.settings.factChunkRounds)}"></div><div><label class="form-label">每组参考字数（整份随组数递增）</label><input id="fact-memory-target" class="field" type="number" min="80" max="12000" step="20" value="${memoryFormDraftNumber('fact-memory-target',mem.settings.factTargetChars)}"></div><div><label class="form-label">总结范围</label><select id="fact-memory-scope" class="field" onchange="syncFactMemoryScope()"><option value="recent" ${memoryFormDraftValue('fact-memory-scope',mem.settings.factScope)==='recent'?'selected':''}>只总结最近 X 轮</option><option value="all" ${memoryFormDraftValue('fact-memory-scope',mem.settings.factScope)==='all'?'selected':''}>从头到尾全部总结</option></select></div><div id="fact-memory-recent-wrap"><label class="form-label">最近多少轮</label><input id="fact-memory-recent" class="field" type="number" min="1" max="100000" value="${memoryFormDraftNumber('fact-memory-recent',mem.settings.factRecentRounds)}"></div><div class="form-full" id="fact-memory-replace-wrap"><label class="check-row"><input id="fact-memory-replace" type="checkbox" ${memoryFormDraftChecked('fact-memory-replace',false)?'checked':''}> 从头到尾完成后，用新事实记忆整体顶掉旧事实记忆</label><div class="row-sub">只在“从头到尾”模式生效。生成过程中如果 API 失败，旧记忆不会被提前删除。</div></div></div><div class="toolbar"><button class="primary-btn memory-action" onclick="generateFactMemories()" ${memoryGenerating?'disabled':''}>🧠 开始事实总结</button>${facts.length?'<button class="danger-btn" onclick="clearAllFactMemories()" '+(memoryGenerating?'disabled':'')+'>清空全部事实记忆</button>':''}</div><div class="memory-card"><h4>🧩 AI 二次合并事实记忆</h4><p class="helper">勾选下方需要合并的事实记忆（可一次合并 100 条以上），生成候选后手动检查或修改；确认前旧记忆完全不变。</p><label class="form-label">合并后目标字数（软目标，保留细节优先）</label><input class="field" type="number" id="memory-merge-target" min="100" max="250000" value="6000"><div class="toolbar"><button type="button" class="primary-btn" onclick="previewFactMemoryMerge()" ${memoryGenerating||facts.length<2?'disabled':''}>AI 合并已选记忆（仅预览）</button><button type="button" class="ghost-btn" onclick="toggleMergeFactSelection(true)">全选</button><button type="button" class="ghost-btn" onclick="toggleMergeFactSelection(false)">取消全选</button>${facts.length?'<button type="button" class="ghost-btn" onclick="undoFactMemoryMerge()">撤销上一次合并</button>':''}</div></div>${preview}<div class="memory-list">${factCards}</div></section>`;
+    box.insertAdjacentHTML('afterbegin',layerMemoryPanel());bindLayerMemoryPanel();
     box.dataset.memoryFormSessionId=currentSessionId||'';
     syncFactMemoryScope();
     paintMemoryProgress();
@@ -3774,6 +3944,7 @@ function renderMemoryTab(box){
       restoreFactMergeDraft(currentSessionId).catch(e=>console.error('Durable merge draft read:',e));
 }
 async function refreshAutoRollingStatus(){
+    if(currentSessionData?.promptSettings?.storyMemoryPolicy?.mode!=='legacy'){const el=qs('rolling-auto-status');if(el)el.textContent='分层模式已启用；旧滚动摘要是历史存档，撤销/恢复旧摘要不改变活动分段图；请在上方管理分段。';return;}
     const el=qs('rolling-auto-status'),s=currentSessionData;if(!el||!s)return;
     const msgCount=(s.messages||[]).length,ps=s.promptSettings||{},safe=Math.max(18,Number(ps.recentMessageLimit||34)-4),trigger=Number(ps.summaryTriggerMessages||28);
     const pending=Math.max(0,msgCount-safe-Math.max(0,Number(s.lastSummarizedIndex)||0));
@@ -3856,6 +4027,7 @@ function handleMemoryProgress(payload={}){
 }
 // Read-only owner diagnostics; never duplicate prompt text, API keys or the canonical history.
 async function manualRollingSummary(){
+    if(currentSessionData?.promptSettings?.storyMemoryPolicy?.mode!=='legacy')return runManualLayer('segment');
     if(!currentSessionId||memoryGenerating)return toast('请先选择空闲的剧情');
     const sessionId=currentSessionId,options={temperature:getMemoryTemperature()};
     const plan=await fetchStory(`/sessions/${encodeURIComponent(sessionId)}/memory/rolling/plan`,'POST',options);
@@ -4149,7 +4321,7 @@ async function runMemorySummary(kind,sessionId,options){
         const first=plan.stages.slice(0,12).map(x=>x.stage).join(', ');
         const warning=plan.unknownCapacityWarning?'模型实际窗口未声明；无法保证这一次完整输入被网关接受。\n':'';
         const split=plan.requiresSplit?'所选全文超过已配置模型窗口；已规划必要的分段与合并，每次会重复选中的参考信息。\n':'';
-        const approved=confirm(`记忆任务付费前计划（不保证实际费用）\n${warning}${split}预计 API 请求：${plan.requestCount} 次\n输入估算：${plan.estimatedTotalInputTokens} tokens\n输出最大预算估算：${plan.estimatedOutputTokens} tokens\n每次重复参考约：${plan.referenceTokensPerRequest} tokens\n阶段：${first}${plan.requestCount>12?' …':''}\n\n确认才会开始请求；取消不花费本轮 API。`);
+        const approved=confirm(`记忆任务付费前计划（不保证实际费用）\n${warning}${split}预计 API 请求：${plan.requestCount} 次\n输入估算：${plan.estimatedTotalInputTokens} tokens\n${describeMemoryOutput(plan)}\n每次重复参考约：${plan.referenceTokensPerRequest} tokens\n阶段：${first}${plan.requestCount>12?' …':''}\n\n确认才会开始请求；取消不花费本轮 API。`);
         if(!approved){toast('已取消记忆生成，未请求模型。');return;}
         options={...options,approvedPlanDigest:plan.digest};
         const endpoint=`/sessions/${encodeURIComponent(sessionId)}/memory/${kind==='core'?'core':'facts'}`;
@@ -6899,7 +7071,12 @@ function renderApiTab(box){
     <div class="form-full"><label class="form-label">Model（模型）</label><div class="model-picker-stack"><div class="inline-field-row"><select id="api-model-select" class="field" onchange="syncApiModelSelect()"><option value="">先点“拉取模型”，然后从这里展开选择</option>${c.model?`<option value="${escapeHtml(c.model)}" selected>${escapeHtml(c.model)} · 当前</option>`:''}</select><button class="ghost-btn" onclick="loadApiModels()">拉取模型</button></div><input id="api-model" class="field" oninput="apiIdentityDraftChanged()" placeholder="也可以手动填写模型名" value="${escapeHtml(c.model||'')}"><div class="row-sub">iPhone / iPad（苹果移动设备）会使用原生下拉选择器；选择后会自动同步到下方模型名输入框。</div></div></div>
     <div class="form-full"><label class="form-label">Temperature（温度） <span id="api-temp-value" class="value-pill">${temp.toFixed(2)}</span></label><div class="temperature-row"><input id="api-temp-range" class="temp-range" type="range" min="0.1" max="2" step="0.05" value="${temp}" oninput="syncTemperature('range')"><input id="api-temperature" class="field temp-number" type="number" min="0.1" max="2" step="0.05" value="${temp}" oninput="syncTemperature('number')"></div><div class="row-sub">数值越高通常越发散，越低通常越稳定。具体有效范围以模型/中转站为准。</div></div>
     <div class="form-full"><label class="form-label">Top-p（核采样） <span id="api-top-p-value" class="value-pill">${Number(c.topP??1).toFixed(2)}</span></label><div class="temperature-row"><input id="api-top-p-range" class="temp-range" type="range" min="0" max="1" step="0.01" value="${Number(c.topP??1)}" oninput="syncTopP('range')"><input id="api-top-p" class="field temp-number" type="number" min="0" max="1" step="0.01" value="${Number(c.topP??1)}" oninput="syncTopP('number')"></div><label class="check-row"><input id="api-send-top-p" type="checkbox" ${c.sendTopP===true?'checked':''}> 发送 top_p 参数</label><div class="row-sub">默认不发送。勾选后向兼容 OpenAI Chat Completions 的接口附加 top_p；具体模型不支持时会直接提示 API 错误，不修改其它采样参数。</div></div>
-    <div><label class="form-label">模型上下文窗口（Tokens，0=未知，不假设硬上限）</label><input id="api-context-window" class="field" type="number" min="0" value="${Number(c.contextWindowTokens||0)}"><div class="row-sub">这是整个输入+输出共享的上下文容量，不等于下方 Max Tokens（只控制输出）。填写服务商确认的容量后会进行预算检查和按需有凭据地规划剧情；留 0 表示容量未知，仍发送完整剧情，由服务商决定能否接收。不用虚构的 32K 限制拦截请求，也不会删除本地 History。</div></div><div><label class="form-label">最大输出 Tokens（0=不发送）</label><select id="api-output-mode" class="field" onchange="apiIdentityDraftChanged()"><option value="global" ${c.outputLimitMode!=='model'?'selected':''}>全局输出上限（沿用旧设置）</option><option value="model" ${c.outputLimitMode==='model'?'selected':''}>按模型和接口单独设置</option></select><input id="api-max-tokens" class="field" type="number" min="0" max="100000000" step="1" value="${Number(c.maxTokens||0)}"><div class="row-sub">切换模型时显示对应的输出上限。独立模式中，新模型默认 0（不发送），不会借用其它模型的限制；旧全局值仍保留，切回全局即可使用。</div></div>
+    <div><label class="form-label">模型上下文窗口（Tokens，0=未知，不假设硬上限）</label><input id="api-context-window" class="field" type="number" min="0" value="${Number(c.contextWindowTokens||0)}"><div class="row-sub">这是整个输入+输出共享的上下文容量，不等于下方 Max Tokens（只控制输出）。填写服务商确认的容量后会进行预算检查和按需有凭据地规划剧情；留 0 表示总窗未知，仍会应用已设置的独立输入上限。不用虚构的 32K 限制拦截请求，也不会删除本地 History。</div></div><div><label class="form-label">预算计算策略</label><select class="field" id="api-budget-strategy"><option value="legacy" ${c.contextBudgetProfile.strategy==='legacy'?'selected':''}>沿用旧 85% 规则</option><option value="shared" ${c.contextBudgetProfile.strategy==='shared'?'selected':''}>总窗减输出及安全余量</option></select></div>
+    <div><label class="form-label">单次剧情输入上限（0=不额外限制）</label><input class="field" id="api-input-limit" type="number" min="0" max="100000000" value="${c.contextBudgetProfile.inputLimit}"><div class="row-sub">只限制单次剧情输入；25 万是输入专属时填 250000，总窗口未知填 0。</div></div>
+    <div><label class="form-label">记忆模型输入上限（0=不额外限制）</label><input class="field" id="api-memory-input-limit" type="number" min="0" max="100000000" value="${c.contextBudgetProfile.memoryInputLimit}"></div>
+    <div><label class="form-label">总窗安全预留（%）</label><input class="field" id="api-reserve-percent" type="number" min="0" max="99" value="${c.contextBudgetProfile.reservePercent}"></div>
+    <div><label class="form-label">未限制输出时预留 Tokens</label><input class="field" id="api-default-output-reserve" type="number" min="1" max="100000000" value="${c.contextBudgetProfile.defaultOutput}"></div>
+    <div class="form-full"><button class="ghost-btn" onclick="openSettings('context')">上下文与记忆策略</button><div class="row-sub">预算是离线估算，不是服务商的真实分词结果。</div></div><div><label class="form-label">最大输出 Tokens（0=不发送）</label><select id="api-output-mode" class="field" onchange="apiIdentityDraftChanged()"><option value="global" ${c.outputLimitMode!=='model'?'selected':''}>全局输出上限（沿用旧设置）</option><option value="model" ${c.outputLimitMode==='model'?'selected':''}>按模型和接口单独设置</option></select><input id="api-max-tokens" class="field" type="number" min="0" max="100000000" step="1" value="${Number(c.maxTokens||0)}"><div class="row-sub">切换模型时显示对应的输出上限。独立模式中，新模型默认 0（不发送），不会借用其它模型的限制；旧全局值仍保留，切回全局即可使用。</div></div>
     <div class="form-full"><label class="form-label">续写接口方式</label><select id="api-continuation-mode" class="field"><option value="assistant_tail" ${c.continuationMode!=='deepseek_prefix'?'selected':''}>普通 Chat：生成后续 assistant 段落</option><option value="deepseek_prefix" ${c.continuationMode==='deepseek_prefix'?'selected':''}>已确认支持 DeepSeek prefix 的端点</option></select><div class="row-sub">普通 Chat 保留真实 assistant 尾文，不保证原文前缀补全。prefix 模式仅适用于支持该字段的端点；部分模型要求请求以 user 结束，可能不支持无伪玩家消息的续写。失败会保留原文，不自动换端点或追加指令。</div><label class="check-row"><input id="api-prefix-suffix" type="checkbox" ${c.prefixReturnsSuffix===true?'checked':''}> 前缀接口仅回新后缀（仅在接口确实如此时选择；默认按完整前缀响应校验）</label></div>
     <div class="form-full"><h4><span class="mima-oss-icon mima-oss-icon--brain" aria-hidden="true"></span> Thinking（模型思考显示）</h4><div class="row-sub">普通剧情不自动插入任何角色表达、思考或创作方式提示词，包括旧版保存的“角色意识／纯正文”配置。你的预设、面具与世界书原文保持不变。若服务商返回 Thinking 文本或摘要，咪嘛馆会与剧情正文分开保存。</div>
     <label class="form-label">推理强度（只在服务商支持时发送）</label><select id="api-reasoning-effort" class="field"><option value="inherit" ${!c.reasoningEffort||c.reasoningEffort==='inherit'?'selected':''}>默认（不传额外参数）</option><option value="high" ${c.reasoningEffort==='high'?'selected':''}>High</option><option value="medium" ${c.reasoningEffort==='medium'?'selected':''}>Medium</option><option value="low" ${c.reasoningEffort==='low'?'selected':''}>Low</option></select>
@@ -6917,6 +7094,8 @@ function apiIdentityDraftChanged(){
     const identity=MimaStandalone.apiCapacityIdentity(draft);
     const known=Number(c.modelCapacityProfiles?.[identity]);
     const field=qs('api-context-window');if(field)field.value=Number.isSafeInteger(known)&&known>=4096?String(known):'0';
+    const p=MimaContextBudget.profile(c.modelContextBudgetProfiles?.[identity]);
+    for(const [id,value] of [['api-budget-strategy',p.strategy],['api-input-limit',p.inputLimit],['api-memory-input-limit',p.memoryInputLimit],['api-reserve-percent',p.reservePercent],['api-default-output-reserve',p.defaultOutput]])if(qs(id))qs(id).value=String(value);
     const mode=qs('api-output-mode')?.value==='model'?'model':'global';
     const cap=mode==='model'?Number(c.modelOutputProfiles?.[identity]??0):Number(c.globalMaxTokens??c.maxTokens??0);
     const output=qs('api-max-tokens');if(output)output.value=String(cap);
@@ -6928,7 +7107,7 @@ function syncApiModelSelect(){const sel=qs('api-model-select'),input=qs('api-mod
 function syncTemperature(source){const range=qs('api-temp-range'),num=qs('api-temperature'),pill=qs('api-temp-value');let v=Number(source==='range'?range?.value:num?.value);if(!Number.isFinite(v))v=.85;v=Math.max(.1,Math.min(2,v));if(range&&source!=='range')range.value=v;if(num&&source!=='number')num.value=v.toFixed(2);if(pill)pill.textContent=v.toFixed(2)}
 function syncTopP(source){const range=qs('api-top-p-range'),num=qs('api-top-p'),pill=qs('api-top-p-value');const raw=source==='range'?range?.value:num?.value;const v=Number(raw);if(!Number.isFinite(v)||v<0||v>1)return;if(range&&source!=='range')range.value=String(v);if(num&&source!=='number')num.value=v.toFixed(2);if(pill)pill.textContent=v.toFixed(2)}
 function populateApiModelSelect(models){const sel=qs('api-model-select');if(!sel)return;const current=qs('api-model')?.value.trim()||'';sel.innerHTML='<option value="">请选择 Model（模型）</option>'+models.map(x=>`<option value="${escapeHtml(x)}" ${x===current?'selected':''}>${escapeHtml(x)}</option>`).join('');if(current&&!models.includes(current)){const opt=document.createElement('option');opt.value=current;opt.textContent=`${current} · 手动`;opt.selected=true;sel.appendChild(opt)}}
-function collectApiForm(){const temp=Math.max(.1,Math.min(2,Number(qs('api-temperature')?.value||.85)));return{apiBase:qs('api-base').value.trim(),apiKey:qs('api-key').value.trim(),model:qs('api-model').value.trim(),chatEndpoint:qs('api-chat-endpoint').value.trim(),modelsEndpoint:qs('api-models-endpoint').value.trim(),extraHeaders:qs('api-extra-headers').value.trim(),sendTemperature:qs('api-send-temp').checked,temperature:temp,sendTopP:qs('api-send-top-p')?.checked===true,topP:Number(qs('api-top-p')?.value),stream:qs('api-stream').checked,maxTokens:Number(qs('api-max-tokens').value||0),outputLimitMode:qs('api-output-mode')?.value==='model'?'model':'global',outputLimitExplicit:true,contextWindowTokens:Number(qs('api-context-window')?.value||0),continuationMode:qs('api-continuation-mode')?.value||'assistant_tail',prefixReturnsSuffix:qs('api-prefix-suffix')?.checked===true,thinkingMode:'normal',showThinking:qs('api-show-thinking')?.checked!==false,reasoningEffort:qs('api-reasoning-effort')?.value||'inherit',requestGeminiThoughts:qs('api-request-gemini-thoughts')?.checked===true}}
+function collectApiForm(){const temp=Math.max(.1,Math.min(2,Number(qs('api-temperature')?.value||.85)));return{apiBase:qs('api-base').value.trim(),apiKey:qs('api-key').value.trim(),model:qs('api-model').value.trim(),chatEndpoint:qs('api-chat-endpoint').value.trim(),modelsEndpoint:qs('api-models-endpoint').value.trim(),extraHeaders:qs('api-extra-headers').value.trim(),sendTemperature:qs('api-send-temp').checked,temperature:temp,sendTopP:qs('api-send-top-p')?.checked===true,topP:Number(qs('api-top-p')?.value),stream:qs('api-stream').checked,maxTokens:Number(qs('api-max-tokens').value||0),outputLimitMode:qs('api-output-mode')?.value==='model'?'model':'global',outputLimitExplicit:true,contextWindowTokens:Number(qs('api-context-window')?.value||0),contextBudgetExplicit:true,contextBudgetProfile:MimaContextBudget.profile({strategy:qs('api-budget-strategy').value,inputLimit:qs('api-input-limit').value,memoryInputLimit:qs('api-memory-input-limit').value,reservePercent:qs('api-reserve-percent').value,defaultOutput:qs('api-default-output-reserve').value}),continuationMode:qs('api-continuation-mode')?.value||'assistant_tail',prefixReturnsSuffix:qs('api-prefix-suffix')?.checked===true,thinkingMode:'normal',showThinking:qs('api-show-thinking')?.checked!==false,reasoningEffort:qs('api-reasoning-effort')?.value||'inherit',requestGeminiThoughts:qs('api-request-gemini-thoughts')?.checked===true}}
 function saveApiSettings(){
     try{
         // Invalid numbers must not be silently clamped or saved as defaults.
@@ -6937,7 +7116,12 @@ function saveApiSettings(){
         const maxTokens=validatedSettingNumber('api-max-tokens','最大输出 Tokens',0,100000000,true,true);
         const topP=validatedSettingNumber('api-top-p','Top-p 核采样',0,1,false);
         if(temp===null||windowSize===null||maxTokens===null||topP===null)return false;
+        for(const [id,label,min,max] of [['api-input-limit','单次剧情输入上限',0,100000000],['api-memory-input-limit','记忆输入上限',0,100000000],['api-reserve-percent','安全预留',0,99],['api-default-output-reserve','默认输出预留',1,100000000]]){
+            if(validatedSettingNumber(id,label,min,max,true,false)===null)return false;
+        }
         const c=collectApiForm();
+        MimaStandalone.resolveContextBudget(c,'story');
+        MimaStandalone.resolveContextBudget(c,'memory');
         if(c.extraHeaders)JSON.parse(c.extraHeaders);
         MimaStandalone.saveApiConfig({...c,capacityExplicit:true});
         scheduleRequestTokenEstimate();
@@ -6957,7 +7141,7 @@ async function testApiConnection(){if(!saveApiSettings())return;const status=qs(
 function describeApiError(e){const message=e?.message||e?.msg||(typeof e==='string'?e:'未知 API 错误');const code=e?.code||(/Failed to fetch|NetworkError|Load failed|CORS/i.test(message)?'E_API_NETWORK_CORS':'E_API_UNKNOWN');const status=Number(e?.status)||0;let hint=e?.hint||'';if(!hint&&code==='E_API_NETWORK_CORS')hint='浏览器 Fetch 在拿不到响应时无法可靠区分 CORS、网络断线、证书错误或“网关错误响应缺少 CORS 头”。如果同一配置一会成功一会失败，更像中转/CDN 节点抖动，而不是你的剧情数据坏了。';if(!hint&&code==='E_STREAM_INTERRUPTED')hint='流式连接已建立后中断。不要自动重复计费；可点击“仅重试本轮”手动重试，玩家消息不会重复写入。';if(!hint&&code==='E_API_REFUSAL_CONTENT')hint='模型把拒绝文本当普通回复返回；正文已拦截且不会进入角色历史或旧版本。可手动重试，不会自动重复计费。';if(!hint)hint='请检查 API（接口）地址、密钥、模型名、参数兼容性以及中转站状态。';return{message,code,status,hint,details:e?.details||'',partialDraft:typeof e?.partialDraft==='string'?e.partialDraft.slice(0,24000):''}}
 function friendlyApiError(e){const i=describeApiError(e);return `${i.code}${i.status?` · HTTP（状态码） ${i.status}`:''} · ${i.message}\n可能原因：${i.hint}`}
 function chooseApiImport(){qs('api-config-file-input').value='';qs('api-config-file-input').click()}
-async function importApiConfigFile(file){if(!file)return;try{const raw=JSON.parse(await file.text()),src=raw.data||raw;const temperature=Number(src.temperature??localStorage.getItem(TEMP_KEY)??.85);MimaStandalone.replaceApiConfigSnapshot({apiBase:src.apiBase||src.baseUrl||src.base_url||'',outputLimitMode:src.outputLimitMode==='model'?'model':'global',globalMaxTokens:src.globalMaxTokens??src.maxTokens??0,modelOutputProfiles:src.modelOutputProfiles||{},modelCapacityProfiles:src.modelCapacityProfiles||{},contextWindowIdentity:src.contextWindowIdentity||'',outputLimitExplicit:true,apiKey:src.apiKey||src.api_key||src.key||'',model:src.model||'',chatEndpoint:src.chatEndpoint||'',modelsEndpoint:src.modelsEndpoint||'',extraHeaders:typeof src.extraHeaders==='string'?src.extraHeaders:src.extraHeaders?JSON.stringify(src.extraHeaders):'',sendTemperature:src.sendTemperature!==false,temperature,sendTopP:src.sendTopP===true,topP:src.topP??src.top_p??1,stream:!!(src.stream??src.streaming),...(Object.prototype.hasOwnProperty.call(src,'maxTokens')?{maxTokens:src.maxTokens}:{}),contextWindowTokens:Number(src.contextWindowTokens??src.context_window??0),capacityExplicit:true,continuationMode:src.continuationMode==='deepseek_prefix'?'deepseek_prefix':'assistant_tail',prefixReturnsSuffix:src.prefixReturnsSuffix===true,thinkingMode:src.thinkingMode||'normal',showThinking:src.showThinking!==false,reasoningEffort:src.reasoningEffort||'inherit',requestGeminiThoughts:src.requestGeminiThoughts===true});localStorage.setItem(TEMP_KEY,String(temperature));renderApiTab(qs('settings-content'));toast('API（接口）配置已导入到当前浏览器')}catch(e){toast(`API（接口）配置导入失败：${e.message}`)}}
+async function importApiConfigFile(file){if(!file)return;try{const raw=JSON.parse(await file.text()),src=raw.data||raw;const temperature=Number(src.temperature??localStorage.getItem(TEMP_KEY)??.85);MimaStandalone.replaceApiConfigSnapshot({apiBase:src.apiBase||src.baseUrl||src.base_url||'',outputLimitMode:src.outputLimitMode==='model'?'model':'global',globalMaxTokens:src.globalMaxTokens??src.maxTokens??0,modelOutputProfiles:src.modelOutputProfiles||{},modelCapacityProfiles:src.modelCapacityProfiles||{},modelContextBudgetProfiles:src.modelContextBudgetProfiles||{},contextWindowIdentity:src.contextWindowIdentity||'',outputLimitExplicit:true,apiKey:src.apiKey||src.api_key||src.key||'',model:src.model||'',chatEndpoint:src.chatEndpoint||'',modelsEndpoint:src.modelsEndpoint||'',extraHeaders:typeof src.extraHeaders==='string'?src.extraHeaders:src.extraHeaders?JSON.stringify(src.extraHeaders):'',sendTemperature:src.sendTemperature!==false,temperature,sendTopP:src.sendTopP===true,topP:src.topP??src.top_p??1,stream:!!(src.stream??src.streaming),...(Object.prototype.hasOwnProperty.call(src,'maxTokens')?{maxTokens:src.maxTokens}:{}),contextWindowTokens:Number(src.contextWindowTokens??src.context_window??0),capacityExplicit:true,continuationMode:src.continuationMode==='deepseek_prefix'?'deepseek_prefix':'assistant_tail',prefixReturnsSuffix:src.prefixReturnsSuffix===true,thinkingMode:src.thinkingMode||'normal',showThinking:src.showThinking!==false,reasoningEffort:src.reasoningEffort||'inherit',requestGeminiThoughts:src.requestGeminiThoughts===true});localStorage.setItem(TEMP_KEY,String(temperature));renderApiTab(qs('settings-content'));toast('API（接口）配置已导入到当前浏览器')}catch(e){toast(`API（接口）配置导入失败：${e.message}`)}}
 
 function renderPureRequestControls(box){
  const ps=currentSessionData?.promptSettings||{},section=document.createElement('section');section.className='settings-section';
@@ -7915,10 +8099,10 @@ function setupEditorButtons(deleteFn,saveFn){
  if(owner?.type==='regex-pack'&&MimaRegexEditor.isLoading(owner)){save.disabled=del.disabled=true;MimaRegexEditor.ready(owner).then(result=>{if(editorState===owner&&result.status==='READY'&&!pending&&!deleting){save.disabled=false;del.disabled=false;}});}
  if(deleteFn)del.onclick=async()=>{
   if(pending||deleting||editorState!==owner||owner.__editorSavePending)return;
-  deleting=true;owner.__editorDeletePending=true;del.disabled=true;save.disabled=true;
+  deleting=true;owner.__editorDeletePending=true;del.disabled=true;save.disabled=true;const oldLabel=del.textContent;del.textContent='正在处理…';
   try{await deleteFn();}
   catch(error){console.error('E_EDITOR_DELETE',error);if(editorState===owner)editorSaveStatus('删除未确认：'+String(error?.message||error),'error');}
-  finally{deleting=false;owner.__editorDeletePending=false;if(editorState===owner){del.disabled=false;save.disabled=false;}}
+  finally{deleting=false;owner.__editorDeletePending=false;if(editorState===owner){del.textContent=oldLabel;del.disabled=false;save.disabled=false;}}
  };
  save.onclick=async()=>{
   if(pending||deleting||owner.__editorDeletePending||editorState!==owner)return;
@@ -8933,7 +9117,7 @@ function showGenerationError(err,action=currentGenerationAction,fromRestore=fals
     recover?.classList.toggle('hidden',!capacityBlocked);
     if(status)status.textContent=info.code==='E_CONTEXT_WINDOW_REQUIRED'
       ?'当前保存的模型上下文窗口为 0／未知；其他裁剪与 Max Tokens 设置不会替代它。已暂停且没有发出模型请求。'
-      :info.code==='E_CONTEXT_MEMORY_COVERAGE'?'已知窗口但缺少滚动摘要来源覆盖；必须先整理记忆，不能强制丢弃旧剧情。'
+      :info.code==='E_CONTEXT_MEMORY_COVERAGE'?'当前输入超过预算，需要先整理有来源的旧剧情。'
       :'模型容量或受保护的最近轮数不满足本轮预算；可核实服务商窗口后免费重新预检。';
     if(input)input.value=Number(MimaStandalone.getApiConfig()?.contextWindowTokens)>=4096?String(MimaStandalone.getApiConfig().contextWindowTokens):'';
     qs('generation-resume-unanswered')?.classList.add('hidden');
@@ -9253,6 +9437,8 @@ async function triggerChat(text,actionType='send',generationOptions={}){
                 toast('生成已停止，主人消息已保留。');
                 finishGenerationProgress(owner,true);
                 await reconcileCanonicalGenerationSession(targetSessionId);
+            }else if(res.code==='E_CONTEXT_ORGANIZED_ONLY'){
+                toast('整理已保存，未发送剧情模型。点击重说可继续。');finishGenerationProgress(owner,true);await reconcileCanonicalGenerationSession(targetSessionId);
             }else if(res.success){
                 clearSubmittedDraft(owner);
                 currentSessionData=res.data;updateGenerationTaskViewerShortcut();

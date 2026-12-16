@@ -24,7 +24,7 @@
     },
     {
       "path": "app.js",
-      "sha256": "9066f755ebbcb933049f38f20e4e02cbd91c6e6888b6ce4dc3a7edb76e6c3ffb"
+      "sha256": "eb135e5f6abd73179c64be1138e856c4f14bc6173a9c2e3ab5f844341f0b5644"
     },
     {
       "path": "apple-touch-icon.png",
@@ -407,6 +407,10 @@
       "sha256": "bf1e2fa28a4651ddfd6cf2b5d2587f1e64573019568042ea6e7242fee98b2c88"
     },
     {
+      "path": "context-budget.js",
+      "sha256": "b05cab5cfb6b044a8cb8afe87438ac1f76082ed2e07ec4591c3a665e3963642e"
+    },
+    {
       "path": "css-resources.js",
       "sha256": "75057808c389800e2ee6bb8bd6e6a66c0d6eec4dae8566715c9f1e2aab17ae81"
     },
@@ -480,7 +484,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "e8bfcf618b548339c5dff8d614aaf81c27578b9652809993f9947587d3236e85"
+      "sha256": "35f06329ad32377a866af1306d3dcb07e0480890b197a17632fc77ec2307c795"
     },
     {
       "path": "license-policy.json",
@@ -496,7 +500,7 @@
     },
     {
       "path": "local-store.js",
-      "sha256": "af5a3793a7d84fe16dbfe5cd5d00ad9b5445c4d63bb7d18ac7e2f2b0f53fb5a0"
+      "sha256": "76665896b2971aa3feb86dea581d30388447c52c69873d3e4985743b64427dd1"
     },
     {
       "path": "memory-worldbook-refs.js",
@@ -640,7 +644,7 @@
     },
     {
       "path": "release.json",
-      "sha256": "ed1ea28c70eeb2c4568114bd2197d2671e374f731dee58e0d65fa7baf15314b8"
+      "sha256": "a5cbf0d428eea6072249c36293848dbc7c0219e8a57e6c8eaebcfc6923d22ded"
     },
     {
       "path": "request-hash-worker.js",
@@ -676,11 +680,15 @@
     },
     {
       "path": "standalone-core.js",
-      "sha256": "6d7a80f5217f45b86603b97c727fcc94586d35a624952c598cefa520657a4a76"
+      "sha256": "88c911d8164e355b253c1385006e6f1d33123167dbb5b607b9b97297877815c1"
     },
     {
       "path": "story-display.js",
       "sha256": "cf1796e047187e8cce11119d9f197e28673f03560a8ea6a02abd2ca406f44ae7"
+    },
+    {
+      "path": "story-memory.js",
+      "sha256": "665b34eeb9d5abca9c9931f93ed119392c3016387dd241fa99b9e1f86330d4b8"
     },
     {
       "path": "story-play-tools.css",
@@ -716,7 +724,7 @@
     },
     {
       "path": "theme-canvas.js",
-      "sha256": "220b5376ddcebba81c61a957e9fd5b012a69aacd1106c5de6585947fbac50e2d"
+      "sha256": "42d6b41ae3e5bf1d1992684b65201b74125045c19acada232d08e0480d8859ec"
     },
     {
       "path": "theme-engine.js",
@@ -728,7 +736,7 @@
     },
     {
       "path": "ui-density.js",
-      "sha256": "14b46b021e0613c943e54841e707521504b0f4f318163a573fff84c679911459"
+      "sha256": "37c93336267f39e10b1bf31bbc772296f0a40dfd2a97d5ba978b19c11e2318ae"
     },
     {
       "path": "ui-drafts.js",
@@ -744,7 +752,7 @@
     },
     {
       "path": "ui-layout.js",
-      "sha256": "34e9c703243fd2d2c30678842a54b691256a71d7246a44422503b2390cb6ba76"
+      "sha256": "5f5b440b7459404973e83640eaa39aa0e88385949feb9feb897b62388a5304de"
     },
     {
       "path": "ui-upgrade.css",
@@ -812,7 +820,7 @@
     },
     {
       "path": "workspace-ui.css",
-      "sha256": "d6ef156ab32a039bf6e469d5f6e0442b6c1e105b230a6f569960c084d8ab0c6f"
+      "sha256": "733c4053dd68ea855f565d4fc8685d338df049ae75ea7bd4f2a797ac132f7272"
     },
     {
       "path": "worldbook-match-worker.js",

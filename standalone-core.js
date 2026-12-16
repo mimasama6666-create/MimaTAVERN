@@ -68,15 +68,7 @@
   const estimateTokens = t => Math.ceil(String(t || '').length / 2.5);
   // Read-only display estimate. Never changes context admission, request text,
   // history selection or provider parameters; exact usage comes from Provider.
-  function estimateRequestTokens(body){
-    if(!Array.isArray(body?.messages))return null;
-    const messageTokens=arr(body?.messages).map(message=>{
-      const content=message?.content;
-      const textTokens=Array.isArray(content)?content.reduce((sum,part)=>sum+(part?.type==='image_url'?2500:estimateTokens(part?.text||'')),0):estimateTokens(typeof content==='string'?content:JSON.stringify(content??''));
-      return textTokens+8;
-    });
-    return {version:1,method:'characters_2_5_message_8',inputTokens:messageTokens.reduce((sum,n)=>sum+n,0),messageCount:messageTokens.length,messageTokens};
-  }
+  function estimateRequestTokens(body,options={}){return MimaContextBudget.countRequest(body,options);}
 
   function fingerprint(data){const str=JSON.stringify(data);let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619);}return 'fnv1a32:'+((h>>>0).toString(16).padStart(8,'0'))+':'+str.length;}
   // SHA-256 of the actual CSS bytes (not an updatedAt-only hint). The digest is
@@ -162,6 +154,7 @@
 
   function normalizePromptSettings(input = {}) {
     return {
+      storyMemoryPolicy: MimaStoryMemory.policy(input.storyMemoryPolicy),
       recentMessageLimit: clampInt(input.recentMessageLimit, 6, 100000, 34),
       ...([1,2,3].includes(input.displayContract?.version)&&typeof input.displayContract.packId==='string'?{displayContract:{
         version:input.displayContract.version,packId:input.displayContract.packId,presetId:String(input.displayContract.presetId||''),canonical:'compact',
@@ -277,7 +270,7 @@
     const hasUnmarkedUserTurn=arr(s.messages).some(m=>m?.role==='user'&&!semanticModes.includes(m?.metadata?.inputSemanticMode));
     const legacyMode=semanticModes.includes(originalSettings.legacyInputSemanticMode)?originalSettings.legacyInputSemanticMode:
       hasUnmarkedUserTurn?(semanticModes.includes(originalSettings.inputSemanticMode)?originalSettings.inputSemanticMode:'auto'):null;
-    return {
+    const normalized={
       id: s.id || makeId('sess'), recordRevision:Math.max(0,Number(s.recordRevision)||0), title: text(s.title || '未命名咪嘛宇宙'), createdAt,
       updatedAt: s.updatedAt || createdAt, mode: 'tavern', characterMode: 'tavern',
       loadedUserMaskId: s.loadedUserMaskId || null, loadedCharMaskId: s.loadedCharMaskId || null,
@@ -286,10 +279,12 @@
       worldbookIds: list(s.worldbookIds), presetIds: list(s.presetIds), theaterCardIds:list(s.theaterCardIds), openingId: s.openingId || null,
       canonLevel: s.canonLevel || 'alternate', status: s.status || 'active',
       messages: arr(s.messages).map((msg,index)=>normalizeMessage({...msg,id:msg.id||stableLegacyId('legacy_msg',JSON.stringify([s.id||s.title||'',index,msg]))})),
+      contextIntent:s.contextIntent&&typeof s.contextIntent==='object'?clone(s.contextIntent):null,
       pendingGeneration: s.pendingGeneration&&typeof s.pendingGeneration==='object'?clone(s.pendingGeneration):null,
       displayProtocols: arr(s.displayProtocols).map(shareFrozen),
       lastGeneration: s.lastGeneration&&typeof s.lastGeneration==='object'?clone(s.lastGeneration):null,
       legacyMemoryQuarantined:s.legacyMemoryQuarantined===true, promptLineageProjection:s.promptLineageProjection===true, archivedBranches: arr(s.archivedBranches), deletedMessages: arr(s.deletedMessages).map((msg,index)=>normalizeMessage({...msg,id:msg.id||stableLegacyId('legacy_deleted_msg',JSON.stringify([s.id||s.title||'',index,msg]))})),
+      ...(s.storyMemoryV2!==undefined?{storyMemoryV2:clone(MimaStoryMemory.validate(s.storyMemoryV2))}:{}),
       summary: text(s.summary), rollingSummary: text(s.rollingSummary || s.summary), longSummary: text(s.longSummary),
       sceneSummary: text(s.sceneSummary), characterPsychSummary: text(s.characterPsychSummary), relationshipSummary: text(s.relationshipSummary),
       unresolvedHooks: list(s.unresolvedHooks), pinnedFacts: list(s.pinnedFacts),
@@ -304,6 +299,9 @@
       regexPackIds: list(s.regexPackIds),
       renderMode: s.renderMode || 'text'
     };
+    if(normalized.promptSettings.storyMemoryPolicy.mode!=='legacy'&&!normalized.storyMemoryV2?.legacyMigrated)
+      normalized.storyMemoryV2=MimaStoryMemory.migrate(normalized,rollingCoverageStatus(normalized).valid);
+    return normalized;
   }
 
   function normalizeMask(m = {}) {
@@ -409,6 +407,8 @@
         if(p.outputContract)p.outputContract.templateMessageId='';
         p.autoRollingEnabled=false; // paid background work always needs fresh opt-in
         p.summaryEnabled=false;
+        if(p.storyMemoryPolicy.mode==='auto')p.storyMemoryPolicy.mode='confirm';
+        if(p.storyMemoryPolicy.mergeMode==='auto')p.storyMemoryPolicy.mergeMode='confirm';
         config[key]=p;
       }else if(key==='memoryInject')config[key]={injectCore:raw[key]?.injectCore!==false,injectFacts:raw[key]?.injectFacts!==false};
     }
@@ -785,8 +785,13 @@
       template.updatedAt=nowIso();
     }
   }
-  function deleteResource(table,id,unlink){
-    if(table==='presets'){if(!state.presets.some(p=>p.id===id))return Promise.resolve({deleted:false});return bulkDeleteCanonical('presets',{ids:[id],expectedRevision:state.storeRevision}).then(receipt=>({...receipt,deleted:true,id}));}
+  function deleteResource(table,id,unlink,body={}){
+    if(table==='presets'||table==='regexPacks'){
+      const seen=state[table].find(p=>p.id===id);
+      if(!seen&&!body?.expectedRecord&&!body?.expectedToken)return Promise.resolve({deleted:false});
+      return bulkDeleteCanonical(table,{ids:[id],expectedRevision:state.storeRevision,
+        expectedRecords:[body?.expectedRecord||seen].filter(Boolean),expectedToken:body?.expectedToken}).then(receipt=>({...receipt,deleted:true,id}));
+    }
     if(table==='cssPresets')return commitAppearanceEdit(stored=>{
       const current=assertResourceFresh(table,id,stored);
       if(!current)return {[NO_LIBRARY_WRITE]:true,value:{deleted:false}};
@@ -809,27 +814,66 @@
   // out of the transaction, then let LocalStore recheck canonical revisions.
   async function bulkDeleteCanonical(kind,body={}){
     const ids=body.ids,expectedRevision=body.expectedRevision;
-    if(!['css','presets','worldbook','sessions'].includes(kind)||!Array.isArray(ids)||!ids.length||
+    if(!['css','presets','worldbook','regexPacks','sessions'].includes(kind)||!Array.isArray(ids)||!ids.length||
        ids.some(id=>typeof id!=='string'||!id)||new Set(ids).size!==ids.length||
        !Number.isSafeInteger(expectedRevision)||expectedRevision<0)
       throw new ApiError('E_BULK_DELETE_INVALID','请选择有效的资源或剧情；本次没有删除');
+    const targeted=kind==='presets'||kind==='regexPacks';
+    // Freeze the selected record(s), not the unrelated global revision, before
+    // waiting for the serialized writer. Editor tokens retain raw legacy data.
+    const selectedBaseline=targeted?(body.expectedRecords||state[kind].filter(row=>ids.includes(row.id))):null;
     const commit=async()=>{
+      if(targeted){
+        const raw=await MimaLocalStore.loadResourceSnapshot('');
+        const stored=normalizeState(raw),selected=new Set(ids);
+        const baselines=new Map(arr(selectedBaseline).map(row=>[row.id,row]));
+        const expectedRecords=raw[kind].filter(row=>selected.has(row.id));
+        if(expectedRecords.length!==ids.length)throw new ApiError('E_BULK_DELETE_MISSING','所选资源已不存在，未删除其他数据');
+        for(const original of expectedRecords){
+          const current=stored[kind].find(row=>row.id===original.id),baseline=baselines.get(original.id);
+          const editorToken=kind==='presets'&&ids.length===1?body.expectedToken:undefined;
+          if(typeof editorToken==='string'){
+            const actual=editorToken.startsWith('raw:')?'raw:'+JSON.stringify(original):MimaLocalStore.presetCasToken(original);
+            if(actual!==editorToken)throw new ApiError('E_BULK_DELETE_RECORD_CONFLICT','预设在打开编辑器后已被修改，请重新打开确认；未删除');
+          }else if(!baseline||resourceChanged(baseline,current))throw new ApiError('E_BULK_DELETE_RECORD_CONFLICT','所选资源已变化，请刷新资源列表后重新确认；未删除');
+        }
+        const legacySensitive=kind==='presets'?stored.presets.some(row=>selected.has(row.id)&&row.type==='format'):
+          stored.regexPacks.some(row=>selected.has(row.id)&&(row.protocolResource||row.compactContract||window.MimaDisplayContract?.isLegacyConverter(row)));
+        const legacySessions=[];
+        if(legacySensitive){
+          const directory=await MimaLocalStore.loadSessionDirectory(),key=kind==='presets'?'presetIds':'regexPackIds';
+          for(const meta of directory){
+            if(!arr(meta[key]).some(id=>selected.has(id))&&!selected.has(kind==='presets'?meta.displayPresetId:meta.displayPackId))continue;
+            const original=await MimaLocalStore.loadSessionRecord(meta.id,{raw:true});
+            if(!original||Number(original.recordRevision||0)!==meta.recordRevision)throw new ApiError('E_LEGACY_DELETE_CONFLICT','旧剧情在格式保护期间变化，请重新确认删除');
+            const session=normalizeSession(clone(original));
+            if(!legacyResourceDependency(session,stored,kind,ids))continue;
+            const findings=await preserveLegacyProtocols(session,stored,{preserveUnresolved:true,affected:{[kind]:ids}});
+            if(findings.length||findings.identityChanged){
+              // Preserve untouched raw author fields as well as every frozen
+              // generation request; only the proven legacy metadata changes.
+              const prepared={...original};
+              for(const key of ['messages','deletedMessages','archivedBranches','displayProtocols','manualMemory','rollingSourceFingerprint'])prepared[key]=session[key];
+              legacySessions.push(prepared);
+            }
+          }
+        }
+        const {sessionRecords,...saved}=await MimaLocalStore.commitBulkDelete(kind,ids,stored.storeRevision,{legacySessions,expectedRecords,legacySensitive});
+        // The transaction is final. Update only affected Session cache entries
+        // and read the resource catalog without loading other History/Memory.
+        try{
+          state={...state,[kind]:state[kind].filter(row=>!selected.has(row.id)),storeRevision:Math.max(state.storeRevision,saved.storeRevision),__resourceSignature:null};
+          for(const row of sessionRecords||[])publishSession(normalizeSession(row),saved.storeRevision);
+          await refreshPersistedResources();return {...saved,refreshed:true};
+        }
+        catch(error){console.error('E_BULK_DELETE_POST_COMMIT_REFRESH',error);return {...saved,refreshed:false,refreshError:String(error?.message||error)};}
+      }
       // Never cut a running generation off from its canonical owner.
       if(kind==='sessions')for(const attempt of inFlightStoryAttempts){
         let owner=null;try{owner=JSON.parse(attempt).sessionId}catch{}
         if(ids.includes(owner))throw new ApiError('E_BULK_DELETE_GENERATING','选中剧情正在生成，先完成或停止该任务；没有删除任何剧情');
       }
-      const legacySessions=[];
-      if(kind==='presets'&&legacyResourceUsed(state,'presets',ids)){
-        const stored=normalizeState(await window.MimaLocalStore.loadResourceSnapshot(''));
-        const directory=await window.MimaLocalStore.loadSessionDirectory();
-        stored.sessions=(await Promise.all(directory.filter(row=>arr(row.presetIds).some(id=>ids.includes(id))).map(row=>window.MimaLocalStore.loadSessionRecord(row.id)))).filter(Boolean).map(normalizeSession);
-        if(stored.storeRevision!==expectedRevision)throw new ApiError('E_CANONICAL_CONFLICT','资源已变化，请刷新后再删除');
-        for(const session of stored.sessions)if(legacyResourceDependency(session,stored,'presets',ids)){
-          await preserveLegacyProtocols(session,stored,{preserveUnresolved:true,affected:{presets:ids}});legacySessions.push(session);
-        }
-      }
-      const saved=await window.MimaLocalStore.commitBulkDelete(kind,ids,expectedRevision,{legacySessions});
+      const saved=await window.MimaLocalStore.commitBulkDelete(kind,ids,expectedRevision);
       // Transaction completion is authoritative. A read failure afterwards is
       // a refresh failure, never evidence the already-committed delete failed.
       try{state=normalizeState(await window.MimaLocalStore.loadResourceSnapshot());}
@@ -996,7 +1040,7 @@
     if(head.resourceSignature===state.__resourceSignature){
       state={...state,storeRevision:Math.max(state.storeRevision,head.storeRevision)};return state;
     }
-    const resources=normalizeState(await window.MimaLocalStore.loadResourceSnapshot());
+    const resources=normalizeState(await window.MimaLocalStore.loadResourceSnapshot(''));
     // Both asynchronous reads may finish out of order across tabs. The final
     // lightweight IDB head is authoritative, never the completion order.
     const verified=await window.MimaLocalStore.loadResourceRevision();
@@ -2199,9 +2243,17 @@
     const rollingText=session.rollingSummary||session.summary||session.longSummary;
     const rollingStatus=rollingCoverageStatus(session);
     const rollingSourceCurrent=rollingStatus.valid||(!rollingStatus.stale&&!replay&&!session.legacyMemoryQuarantined);
-    const rollingIncluded=options.excludeRollingSummary!==true&&session.promptSettings?.injectSavedRolling!==false&&!!rollingText&&rollingSourceCurrent;
+    const layered=session.promptSettings.storyMemoryPolicy?.mode!=='legacy';
+    const migratedLegacy=layered&&session.storyMemoryV2?.nodes?.some(n=>n.legacy);
+    const rollingIncluded=!migratedLegacy&&options.excludeRollingSummary!==true&&session.promptSettings?.injectSavedRolling!==false&&!!rollingText&&rollingSourceCurrent;
     memoryTrace.push({kind:'rolling',chars:rollingText.length,injected:rollingIncluded,sourceCurrent:rollingSourceCurrent,
       reason:options.excludeRollingSummary===true?'explicit_exclusion':session.promptSettings?.injectSavedRolling===false?'disabled':!rollingText?'empty':replay&&!rollingSourceCurrent?'historical_replay_boundary':rollingSourceCurrent?'included':'source_changed_excluded'});
+    if(layered&&session.promptSettings.injectSavedRolling!==false){
+      for(const node of options.storyMemoryNodes||[]){
+        add('story_summary',`【剧情分段记忆 · ${node.level===0?'原文摘要':'第 '+node.level+' 层归并'}】\n${node.text}`,{sourceId:node.id,sourceRange:node.range,level:node.level});
+        memoryTrace.push({kind:'story_segment',sourceId:node.id,injected:true,chars:node.text.length});
+      }
+    }
     if(rollingIncluded)add('story_summary',`【剧情摘要 / Rolling Summary】\n${rollingText}`);
     const coreSourceCurrent=memorySourceValid(session,memory.core);
     const coreIncluded=!!(memory.settings.injectCore&&memory.core.content&&(!replay||coreSourceCurrent));
@@ -2318,23 +2370,9 @@
       !!session.rollingSourceFingerprint&&memorySourceFingerprint(session.messages,cursor)===session.rollingSourceFingerprint;
     return {valid,stale:!!text&&cursor>0&&!valid,start:valid?cursor:0,covered:cursor};
   }
-  function promptBudget(cfg=getApiConfig()){
-    const configured=Number(cfg.contextWindowTokens);
-    const verified=Number.isFinite(configured)&&configured>=4096;
-    if(!verified){
-      // Unknown means unknown. Do not invent a 32k window, use it to reject
-      // complete canonical History, or pretend an unverified model has one.
-      // Without a declared window, assemble keeps complete original History;
-      // the Provider is authoritative about whether it can accept the request.
-      return {windowTokens:null,reserve:null,usable:null,verified:false};
-    }
-    const windowTokens=Math.floor(configured);
-    const reserve=Math.max(1024,Number(cfg.maxTokens)>0?Math.floor(Number(cfg.maxTokens)):Math.min(4096,Math.floor(windowTokens*.5)));
-    const usable=Math.floor(windowTokens*.85)-reserve;
-    if(usable<=0)throw new ApiError('E_CONTEXT_BUDGET_CONFIG','配置的最大输出 Tokens 已占满模型上下文窗口；请求没有合法输入预算。',{
-      details:JSON.stringify({windowTokens,reservedOutputTokens:reserve,maxTokens:cfg.maxTokens,availableInputTokens:usable,windowVerified:true}),
-      hint:'请核实提供商的真实上下文窗口与最大输出额度，在 API 设置中自行修正；不会自动改变设置或删减剧情。'});
-    return {windowTokens,reserve,usable,verified:true,provisionalRetrievalTokens:null};
+  function promptBudget(cfg=getApiConfig(),operation='other',body=null){
+    try{return MimaContextBudget.resolveBudget(cfg,operation,body);}
+    catch(e){throw new ApiError('E_CONTEXT_BUDGET_CONFIG',e.message);}
   }
   function retrievalTerms(input){
     const source=String(input||'').toLowerCase(),pieces=(source.match(/[\p{Script=Han}]{2,}|[a-z0-9_]{3,}/gu)||[]);
@@ -2530,7 +2568,7 @@
     // R11: Project the entire canonical History when the configured model can
     // carry it. A fixed recentMessageLimit governs background summarization,
     // never truncates a sufficiently large model's input.
-    const promptCap=promptBudget(),visibleHistory=session.messages.filter(m=>m.role!=='director');
+    const promptCap=promptBudget(options.effectiveConfig||getApiConfig(),'story'),visibleHistory=session.messages.filter(m=>m.role!=='director');
     const ordinaryHistory=visibleHistory;
     const promptPacks=options.replyProtocol?frozenMountedPacks(session,options.replyProtocol):activeRegexPacks(session);
     let projectionPackets;
@@ -2573,7 +2611,7 @@
         source:{...presetPromptSource(preset),section:'presets',authorityVersion:1,enabled:true,storyPlacement}});
     }
     const storyPresetTokens=storyPresets.reduce((n,m)=>n+estimateTokens(m.content)+8,0);
-    const systemForHistory=rows=>buildSystemPrompt(session,{...options,compiledPlayerInput:rows.some(m=>compiledIds.has(m.id)),assistantPlayerTagEvidence:rows.some(retainedAssistantEvidence)},matched,presetGroups);
+    const systemForHistory=(rows,storyMemoryNodes=[])=>buildSystemPrompt(session,{...options,storyMemoryNodes,compiledPlayerInput:rows.some(m=>compiledIds.has(m.id)),assistantPlayerTagEvidence:rows.some(retainedAssistantEvidence)},matched,presetGroups);
     let sys=systemForHistory(visibleHistory);
     // Per-assembly only: no stale cache when regex, original History or
     // settings change. All cost estimates and retrieval reuse this projection.
@@ -2623,7 +2661,7 @@
     const baseTokens=(raw,system)=>{
       const current=raw.map(projectMessage).filter(Boolean);
       const inserted=applyDepth(current,depthOnly,session);
-      return storyPresetTokens+system.sections.reduce((n,row)=>n+estimateTokens(row.content)+8,0)+inserted.messages.reduce((n,m)=>n+estimateTokens(m.content)+8,0)+Math.max(160,Math.ceil(system.prompt.length*.08));
+      return estimateRequestTokens({messages:[...system.sections.map(x=>({role:'system',content:x.content})),...placeStoryPresets(inserted.messages,storyPresets).map(({role,content})=>({role,content}))]},{legacyStory:promptCap.strategy==='legacy'}).inputTokens;
     };
     // A rolling summary is only allowed to stand in for a canonical PREFIX
     // whose source fingerprint and cursor are still current. A core/fact
@@ -2670,9 +2708,76 @@
       return true;
     }
     estimatedBase=baseTokens(recentRaw,sys);
-    if(promptCap.verified){
+    const layered=session.promptSettings.storyMemoryPolicy.mode!=='legacy';
+    let contextPlan=null;
+    if(layered){
+      const policy=session.promptSettings.storyMemoryPolicy,graph=MimaStoryMemory.graph(session),view=MimaStoryMemory.view(session,graph);
+      const maxEnd=MimaStoryMemory.eligibleEnd(session,minRecentRounds,lastEligibleAssistantId);
+      const fullInputTokens=estimatedBase,segments=[],chosen=[];
+      let cursor=0,blockedReason=null;
+      const select=()=>{recentRaw=visibleHistory.filter(m=>canonicalIndex.get(m.id)>=cursor);sys=systemForHistory(recentRaw,chosen);estimatedBase=baseTokens(recentRaw,sys);};
+      // Valid contiguous nodes replace only precisely covered original ranges.
+      const reusable=session.promptSettings.injectSavedRolling!==false?view.valid:[];
+      const consume=()=>{while(true){const n=reusable.find(n=>n.start===cursor&&n.end<=maxEnd);if(!n)break;chosen.push(n);cursor=n.end;}};
+      if(options.replacementCheck||!policy.rawPreferred||promptCap.verified&&fullInputTokens>promptCap.usable)consume();
+      select();
+      // Dry-run with the proposed active graph only. A replacement must fit
+      // without moving additional rounds or starting another memory job.
+      if(options.replacementCheck){
+        const id=options.replacementCheck,node=chosen.find(n=>n.id===id);
+        const injected=sys.sections.find(x=>x.source?.sourceId===id&&x.name==='story_summary');
+        if(!node||!injected)throw new ApiError('E_LAYER_REPLACE_UNVERIFIED','无法核实新摘要在当前剧情中的实际占用，原分段仍然生效。');
+        const origin=visibleHistory.filter(m=>canonicalIndex.get(m.id)>=node.start&&canonicalIndex.get(m.id)<node.end)
+          .map(projectMessage).filter(Boolean).map(({role,content})=>({role,content}));
+        const original=estimateRequestTokens({messages:origin}).inputTokens;
+        const replacement=estimateRequestTokens({messages:[{role:'system',content:injected.content}]}).inputTokens;
+        if(!Number.isSafeInteger(original)||!Number.isSafeInteger(replacement)||!Number.isSafeInteger(estimatedBase)||replacement>=original)
+          throw new ApiError('E_LAYER_REPLACE_NO_GAIN','新摘要未比对应原文节省输入空间。已保留原摘要和原文，未自动重发。');
+        if(promptCap.verified&&estimatedBase>promptCap.usable)
+          throw new ApiError('E_LAYER_REPLACE_OVER_BUDGET','新摘要会使当前请求超出预算，已保留原摘要和原文。');
+        return {original,replacement,inputTokens:estimatedBase,usable:promptCap.usable};
+      }
+      if(promptCap.verified&&estimatedBase>promptCap.usable){
+        if(session.promptSettings.injectSavedRolling===false)blockedReason='已关闭剧情摘要注入，不能移出原文。';
+        
+        for(let i=0;!blockedReason&&estimatedBase>promptCap.usable&&i<100;i++){
+          const segment=MimaStoryMemory.nextBatch(session,cursor,maxEnd,trimBatchRounds);
+          if(!segment){blockedReason='固定资料、最新回复与受保护轮次仍超出预算，或剩余不足一个完整批次。';break;}
+          if(reusable.some(n=>n.start<segment.end&&n.end>segment.start)){blockedReason='现有有效分段与待整理批次交叠，请先撤销相关归并或调整批量。';break;}
+          const range=MimaStoryMemory.range(session,segment.start,segment.end);
+          const originalTokens=visibleHistory.filter(m=>canonicalIndex.get(m.id)>=segment.start&&canonicalIndex.get(m.id)<segment.end)
+            .map(projectMessage).filter(Boolean).reduce((sum,m)=>sum+estimateTokens(m.content)+8,0);
+          segments.push({...segment,range,type:'segment',originalTokens});
+          const estimatedText='x'.repeat(policy.targetChars);
+          chosen.push({id:'estimate:'+segment.start,level:0,text:estimatedText,range});
+          const before=estimatedBase;cursor=segment.end;consume();select();
+          if(estimatedBase>=before||estimateTokens('【剧情分段记忆 · 原文摘要】\n'+estimatedText)+8>=originalTokens){blockedReason='本批预计摘要没有节约输入空间，已停止规划。';break;}
+        }
+        if(estimatedBase>promptCap.usable&&!blockedReason)blockedReason='已达到有界规划上限。';
+      }
+      const breakdown={};
+      for(const section of sys.sections){const k=section.source?.kind||'fixed';breakdown[k]=(breakdown[k]||0)+estimateTokens(section.content)+8;}
+      const latestInput=[...recentRaw].reverse().find(m=>m.role==='user'),projectedInput=latestInput&&projectMessage(latestInput);
+      breakdown.latestInput=projectedInput?estimateTokens(projectedInput.content)+8:0;
+      breakdown.history=recentRaw.map(projectMessage).filter(Boolean).reduce((n,m)=>n+estimateTokens(m.content)+8,0)-breakdown.latestInput;
+      breakdown.other=Math.max(0,estimatedBase-Object.values(breakdown).reduce((n,v)=>n+v,0));
+      contextPlan={fullInputTokens,estimatedInputTokens:estimatedBase,budget:promptCap,deficit:promptCap.verified?Math.max(0,fullInputTokens-promptCap.usable):0,
+        remainingDeficit:promptCap.verified?Math.max(0,estimatedBase-promptCap.usable):0,segments,selectedNodeIds:chosen.filter(n=>!n.id.startsWith('estimate:')).map(n=>n.id),
+        graphRevision:graph.graphRevision,protectedRecentRounds:minRecentRounds,blockedReason,breakdown,method:'estimate',mergeCandidate:session.promptSettings.injectSavedRolling!==false&&chosen.some(n=>!n.id.startsWith('estimate:'))?MimaStoryMemory.mergeCandidate(session,policy,maxEnd):null};
+      if(options.tokenEstimateOnly===true)return {...(estimateRequestTokens({messages:[]})||{}),tokenEstimate:{inputTokens:fullInputTokens,contextPlan,method:'estimate'}};
+      if(blockedReason||segments.length){
+        if(options.allowContextPlan===true)return {contextPlan};
+        throw new ApiError(blockedReason?'E_CONTEXT_RECENT_MINIMUM':'E_CONTEXT_MEMORY_COVERAGE',blockedReason||'上下文需要分段整理；请通过发送前计划或上下文设置确认。',{details:JSON.stringify(contextPlan)});
+      }
+      projectedAway=visibleHistory.filter(m=>canonicalIndex.get(m.id)<cursor);
+      removedGroups=MimaStoryMemory.ranges(session).filter(r=>r.round&&r.end<=cursor).length;
+    }
+    if(!layered&&promptCap.verified){
       while(estimatedBase>promptCap.usable){
-        if(!trimOldestBatch()){
+        let trimmed;
+        try{trimmed=trimOldestBatch();}catch(e){if(options.tokenEstimateOnly===true)return {tokenEstimate:{inputTokens:estimatedBase,method:'estimate',contextPlan:{fullInputTokens:estimatedBase,estimatedInputTokens:estimatedBase,budget:promptCap,segments:[],blockedReason:e.message}}};throw e;}
+        if(!trimmed){
+          if(options.tokenEstimateOnly===true)return {tokenEstimate:{inputTokens:estimatedBase,method:'estimate',contextPlan:{fullInputTokens:estimatedBase,estimatedInputTokens:estimatedBase,budget:promptCap,segments:[],blockedReason:'近期保护轮次与固定资料已超出预算。'}}};
           throw new ApiError('E_CONTEXT_RECENT_MINIMUM','保留最新完整剧情和固定资料后仍超出本轮模型预算；已暂停且未删除任何 History。',{
             details:JSON.stringify({estimatedInputTokens:estimatedBase,usableTokens:promptCap.usable,
               windowTokens:promptCap.windowTokens,protectedRecentRounds:minRecentRounds,
@@ -2705,8 +2810,8 @@
       omittedCount:retrieved.omitted.length,retrievedIds:retrieved.chosen.map(x=>x.m.id),omittedIds:retrieved.omitted.slice(0,60).map(x=>x.id),
       sourceFingerprint:memorySourceFingerprint(session.messages.filter(m=>m.metadata?.source!=='prompt_preview_draft'),session.messages.filter(m=>m.metadata?.source!=='prompt_preview_draft').length),sourceCount:session.messages.filter(m=>m.metadata?.source!=='prompt_preview_draft').length,
       sourceWindow:promptCap.windowTokens,budgetVerified:promptCap.verified,budgetPolicy:promptCap.verified?'configured_hard_limit':'unverified_provider_authoritative',baselineEstimateTokens:baselineTokens,retrievalEstimateTokens:retrieved.usedTokens,
-      coverageComplete:projectedAway.length?rollingProof&&summaryCursor>=Math.max(...projectedAway.map(m=>canonicalIndex.get(m.id)+1)):!retrieved.omitted.length,
-      memoryCoverageProof:rollingProof,protectedRecentRounds:minRecentRounds,trimBatchRounds,
+      coverageComplete:layered?true:projectedAway.length?rollingProof&&summaryCursor>=Math.max(...projectedAway.map(m=>canonicalIndex.get(m.id)+1)):!retrieved.omitted.length,
+      memoryCoverageProof:layered?true:rollingProof,contextPlan,protectedRecentRounds:minRecentRounds,trimBatchRounds,
       plannedTrimRounds:removedGroups,trimBatches,rollingSummaryCursor:summaryCursor,
       summarySourceValid:summaryValid,summarySourceCount:session.rollingSourceCount,
       retrievalMode:retrieved.terms.length?'lexical_events':'continuation_event_index',unverifiedPastCount:retrieved.omitted.length};
@@ -2720,7 +2825,7 @@
     // The live counter needs the exact projected message queue, not audit
     // hashes, traces or a duplicate full-text inspector. All normal assembly
     // and context selection above remain shared with the actual send path.
-    if(options.tokenEstimateOnly===true)return {tokenEstimate:estimateRequestTokens({messages})};
+    if(options.tokenEstimateOnly===true)return {tokenEstimate:estimateRequestTokens({messages},{legacyStory:promptCap.strategy==='legacy'})};
     const projectionContents=ordered.map(x=>typeof x.content==='string'?x.content:JSON.stringify(x.content??null));
     const projectionDigests=await window.MimaRequestHash.digestTexts(projectionContents,{signal:options.signal});
     const messageSources=ordered.map((x,index)=>{
@@ -2756,14 +2861,14 @@
     presetTrace.sort((a,b)=>(a.sendIndex??Number.MAX_SAFE_INTEGER)-(b.sendIndex??Number.MAX_SAFE_INTEGER));
     const ledger=await sourceDecisionLedger(session,activation,budgeted,effectivePresets,messageSources,options);
     const header=sections.map(x=>x.content).join('\n\n');
-    const estimatedInputTokens=messages.reduce((sum,m)=>sum+estimateTokens(m?.content||'')+8,0)+Math.max(160,Math.ceil(header.length*.08));
+    const estimatedInputTokens=estimateRequestTokens({messages},{legacyStory:promptCap.strategy==='legacy'}).inputTokens;
     if(promptCap.verified&&estimatedInputTokens>promptCap.usable)throw new ApiError('E_CONTEXT_BUDGET','上下文检索结果超过已配置的模型预算，已中止发送但保留全部资料。',{details:JSON.stringify({estimatedInputTokens,promptCap,trace})});
     const sentUserIds=new Set(messageSources.filter(x=>x.kind==='canonical_history'&&x.originalRole==='user').map(x=>x.messageId));
     const playerInputProtocol={projection:session.promptSettings.apiInputProjection,compiledMessageIds:[...compiledIds].filter(id=>sentUserIds.has(id)),assistantTagMessageIds:[...assistantTagIds].filter(id=>sentAssistantIds.has(id)),notice:'角色回复中的输入标签只提示来源风险，不改变原文、角色归属或保存。'};
     // Source counts are computed only after makeApiBody, against its final messages.
     const regexTrace=options.inspectRegex===true?ordinaryHistory.map((m,i)=>({messageId:m.id,originalRole:m.role,phase:'prompt',before:String(m.content??''),after:promptProjection.get(m.id),rules:projectionPackets[i].trace||[]})):[];
     const regexRules=options.inspectRegex===true?promptPacks.flatMap(pack=>arr(pack.rules).map(rule=>({packId:pack.id,packName:pack.name,ruleId:rule.id,name:rule.name,phase:rule.phase||'display',enabled:pack.enabled!==false&&rule.enabled!==false,entersRequest:pack.enabled!==false&&rule.enabled!==false&&['input','prompt'].includes(rule.phase),pattern:rule.pattern,replacement:rule.replacement}))):[];
-    return{messages,messageSources,sourceDecisionLedger:ledger,inspector:{sourceDecisionLedger:ledger,requestPurity:{mode:'unverified',basis:'before_final_api_body',verified:false,automaticNarrativeCount:null,automaticNarrativeBytes:null},regexInspection:options.inspectRegex===true,regexTrace,regexRules,playerInputProtocol,historyHtmlProjection,latestAssistantHtml:{...latestAssistantHtml,
+    return{messages,messageSources,contextPlan,sourceDecisionLedger:ledger,inspector:{sourceDecisionLedger:ledger,requestPurity:{mode:'unverified',basis:'before_final_api_body',verified:false,automaticNarrativeCount:null,automaticNarrativeBytes:null},regexInspection:options.inspectRegex===true,regexTrace,regexRules,playerInputProtocol,historyHtmlProjection,latestAssistantHtml:{...latestAssistantHtml,
       actuallySent:messageSources.some(x=>x.kind==='canonical_history'&&x.messageId===lastEligibleAssistantId)},systemChars:header.length,estimatedInputTokens,recentMessageCount:recent.length,unsummarizedGapCount:uncoveredOlder.length,recentMessageLimit:limit,fullHistoryPreferred:true,canonicalHistoryCount,temporarilyOmittedCount:projectedAway.length,allHistoryIncluded:uncoveredOlder.length===0,finalMessageCount:messages.length,
       contextTrace:trace,worldbookBudgetChars:budget,worldbookUsedChars:budgeted.used,upstreamUsage:lastUsage?clone(lastUsage):null,
       sections:sys.sections.map(({name,chars,source})=>({name,chars,transportRole:'system',source})),memoryTrace:sys.memoryTrace,
@@ -2782,7 +2887,7 @@
   // ---------- API ----------
   // V1.0.2 patch: keep the old OpenAI-compatible route, but add strict empty-reply protection,
   // structured diagnostics, real streaming, and a persisted temperature setting.
-  function defaultApiConfig(){return{apiBase:'',apiKey:'',model:'',chatEndpoint:'',modelsEndpoint:'',extraHeaders:'',sendTemperature:true,temperature:0.85,sendTopP:false,topP:1,stream:false,maxTokens:0,outputLimitMode:'global',globalMaxTokens:0,modelOutputProfiles:{},contextWindowTokens:0,continuationMode:'assistant_tail',prefixReturnsSuffix:false,thinkingMode:'normal',showThinking:true,reasoningEffort:'inherit',requestGeminiThoughts:false};}
+  function defaultApiConfig(){return{apiBase:'',apiKey:'',model:'',chatEndpoint:'',modelsEndpoint:'',extraHeaders:'',sendTemperature:true,temperature:0.85,sendTopP:false,topP:1,stream:false,maxTokens:0,outputLimitMode:'global',globalMaxTokens:0,modelOutputProfiles:{},contextWindowTokens:0,modelContextBudgetProfiles:{},contextBudgetProfile:MimaContextBudget.profile(),continuationMode:'assistant_tail',prefixReturnsSuffix:false,thinkingMode:'normal',showThinking:true,reasoningEffort:'inherit',requestGeminiThoughts:false};}
   // An API window is a declaration for an exact endpoint + model, not a global
   // entitlement. Preserve the legacy configuration for its ORIGINAL identity.
   // Never silently carry a 1M window over to another channel or model.
@@ -2797,6 +2902,7 @@
     cfg.contextWindowTokens=Number.isSafeInteger(profile)&&profile>=4096?profile:
       Number.isSafeInteger(declared)&&declared>=4096?declared:0;
     cfg.contextWindowIdentity=identity;
+    cfg.contextBudgetProfile=MimaContextBudget.profile(cfg.modelContextBudgetProfiles?.[identity]);
     // A model-local output ceiling must never inherit the last selected model's
     // max_tokens when callers temporarily choose another model (e.g. Memory).
     if(cfg.outputLimitMode==='model'){
@@ -2833,6 +2939,7 @@
       const maxTokens=mode==='model'?(modelOutputProfiles[identity]??0):globalMaxTokens;
       return {...defaultApiConfig(),...raw,contextWindowTokens:Number.isSafeInteger(n)&&n>=4096?n:0,
         contextWindowIdentity:identity,modelCapacityProfiles:profiles,
+        modelContextBudgetProfiles:MimaContextBudget.profiles(raw.modelContextBudgetProfiles),contextBudgetProfile:MimaContextBudget.profile(raw.modelContextBudgetProfiles?.[identity]),
         outputLimitMode:mode,globalMaxTokens,modelOutputProfiles,maxTokens};
     }catch(_){return defaultApiConfig();}
   }
@@ -2843,10 +2950,14 @@
     const submitted=Number(next.contextWindowTokens);
     if(explicit){
       if(!Number.isSafeInteger(submitted)||submitted<0||submitted>100000000)throw new ApiError('E_API_CAPACITY_INVALID','模型上下文窗口必须是有效的非负整数。');
+      if(submitted>0&&submitted<4096)throw new ApiError('E_API_CAPACITY_INVALID','总窗口须为 0（未知）或至少 4096 Tokens，原设置未改变。');
       if(submitted>=4096)profiles[identity]=submitted;else delete profiles[identity];
     }else if(identity===previousIdentity&&Number.isSafeInteger(submitted)&&submitted>=4096){profiles[identity]=submitted;}
     const known=Number(profiles[identity]);next.contextWindowTokens=Number.isSafeInteger(known)&&known>=4096?known:0;
     next.contextWindowIdentity=identity;next.modelCapacityProfiles=profiles;delete next.capacityExplicit;
+    next.modelContextBudgetProfiles={...old.modelContextBudgetProfiles,...MimaContextBudget.profiles(cfg?.modelContextBudgetProfiles)};
+    if(cfg?.contextBudgetExplicit===true)next.modelContextBudgetProfiles[identity]=MimaContextBudget.profile(cfg.contextBudgetProfile);
+    next.contextBudgetProfile=MimaContextBudget.profile(next.modelContextBudgetProfiles[identity]);delete next.contextBudgetExplicit;
     next.outputLimitMode=cfg?.outputLimitMode==='model'?'model':'global';
     const outputProfiles={...old.modelOutputProfiles,...apiOutputProfiles(cfg)};
     const outputExplicit=cfg?.outputLimitExplicit===true||!localStorage.getItem(API_CONFIG_KEY);
@@ -2861,6 +2972,7 @@
     next.modelOutputProfiles=outputProfiles;
     next.maxTokens=next.outputLimitMode==='model'?(outputProfiles[identity]??0):next.globalMaxTokens;
     delete next.outputLimitExplicit;
+    if(cfg?.contextBudgetExplicit){promptBudget(next,'story');promptBudget(next,'memory');}
     next.temperature=clampTemp(next.temperature);next.stream=!!next.stream;
     if(!Number.isFinite(Number(next.topP))||Number(next.topP)<0||Number(next.topP)>1)throw new ApiError('E_API_TOP_P_INVALID','Top-p 必须介于 0 到 1。');
     next.topP=Number(next.topP);next.sendTopP=next.sendTopP===true;
@@ -2897,6 +3009,7 @@
     next.maxTokens=next.outputLimitMode==='model'?(modelOutputProfiles[identity]??0):next.globalMaxTokens;
     if(raw.modelCapacityProfiles!==undefined&&(!raw.modelCapacityProfiles||typeof raw.modelCapacityProfiles!=='object'||Array.isArray(raw.modelCapacityProfiles)))
       throw new ApiError('E_API_BACKUP_INVALID','上下文容量配置表无效');
+    if(raw.contextWindowTokens!==undefined&&(!Number.isSafeInteger(Number(raw.contextWindowTokens))||Number(raw.contextWindowTokens)!==0&&(Number(raw.contextWindowTokens)<4096||Number(raw.contextWindowTokens)>100000000)))throw new ApiError('E_API_BACKUP_INVALID','备份中的总窗口无效，未覆盖设置。');
     const capacities=apiCapacityEntries(raw);
     for(const [key,value] of Object.entries(capacities)){
       if(!key||key.length>1024||!Number.isSafeInteger(Number(value))||Number(value)<4096||Number(value)>100000000)
@@ -2905,6 +3018,14 @@
     next.modelCapacityProfiles=capacities;
     const declared=Number(capacities[identity]);next.contextWindowTokens=Number.isSafeInteger(declared)&&declared>=4096?declared:0;
     next.contextWindowIdentity=identity;
+    next.modelContextBudgetProfiles=MimaContextBudget.profiles(raw.modelContextBudgetProfiles);
+    if(raw.contextBudgetProfile!==undefined){
+      const supplied=MimaContextBudget.profile(raw.contextBudgetProfile);
+      if(Object.hasOwn(next.modelContextBudgetProfiles,identity)&&JSON.stringify(supplied)!==JSON.stringify(next.modelContextBudgetProfiles[identity]))throw new ApiError('E_API_BACKUP_CONFLICT','当前输入预算与模型预算表冲突，未覆盖原设置。');
+      next.modelContextBudgetProfiles[identity]=supplied;
+    }
+    next.contextBudgetProfile=MimaContextBudget.profile(next.modelContextBudgetProfiles[identity]);
+    if(raw.contextBudgetProfile||raw.modelContextBudgetProfiles){promptBudget(next,'story');promptBudget(next,'memory');}
     if(!Number.isFinite(Number(next.topP))||Number(next.topP)<0||Number(next.topP)>1)throw new ApiError('E_API_TOP_P_INVALID','Top-p 必须介于 0 到 1');
     next.topP=Number(next.topP);next.sendTopP=next.sendTopP===true;
     if(!Number.isFinite(Number(next.temperature)))throw new ApiError('E_API_BACKUP_INVALID','温度无效');
@@ -3343,6 +3464,10 @@
   function thinkingUsageTokens(payload){const u=payload?.usage||payload?.usageMetadata||payload?.usage_metadata||{};
     return finiteUsageNumber(u.completion_tokens_details?.reasoning_tokens,u.reasoning_tokens,u.thoughtsTokenCount,u.thoughts_token_count,u.output_token_details?.reasoning_tokens);
   }
+  function requestOutputLimit(cfg){
+    const n=Math.floor(Number(cfg.maxTokens));
+    return Number.isSafeInteger(n)&&n>0?n:null;
+  }
   function makeApiBody(messages,cfg,temperature,options={}){
     // Legacy story cleanup belongs to restoreGenerationRequest. A prepared
     // current request must stay byte-identical, including owner-authored text.
@@ -3357,7 +3482,7 @@
     if(stream)body.stream=true;
     if(cfg.sendTemperature!==false)body.temperature=clampTemp(temperature);
     if(cfg.sendTopP===true)body.top_p=Number(cfg.topP);
-    if(Number(cfg.maxTokens)>0)body.max_tokens=Math.floor(Number(cfg.maxTokens));
+    const outputLimit=requestOutputLimit(cfg);if(outputLimit!==null)body.max_tokens=outputLimit;
     return body;
   }
   function generationSnapshot(session,promptSession,body,messageSources=[],operation='send',excludeReferenceId=null,sourceFingerprint=null,contextTrace=null){
@@ -3424,18 +3549,10 @@
     // A frozen retry can legitimately carry an earlier stream setting.
     // Direct memory / novel / auxiliary calls do not pass through assemble().
     // They still must never submit input + output above a *declared* window.
-    if(Number(cfg.contextWindowTokens)>=4096){
-      const output=Number(cfg.maxTokens)>0?Math.floor(Number(cfg.maxTokens)):Math.max(1024,Math.min(4096,Math.floor(Number(cfg.contextWindowTokens)*.5)));
-      const estimated=messages.reduce((sum,m)=>{
-        if(Array.isArray(m?.content))return sum+m.content.reduce((subtotal,part)=>subtotal+(part?.type==='image_url'?2500:estimateTokens(part?.text||'')),0)+8;
-        return sum+estimateTokens(m?.content||'')+8;
-      },0);
-      if(output>=Math.floor(Number(cfg.contextWindowTokens)*.85)||estimated+output>Math.floor(Number(cfg.contextWindowTokens)*.85))
-        throw new ApiError('E_CONTEXT_BUDGET_CONFIG','模型输入与保留输出超过声明的上下文窗口；未请求 Provider。',{
-          details:JSON.stringify({estimatedInputTokens:estimated,reservedOutputTokens:output,windowTokens:Number(cfg.contextWindowTokens),stage:options.memoryContext?.stage||'provider_request'}),
-          hint:'请检查上下文窗口与 max_tokens 配置；不会自动改变设置或删除 Persona/History。'});
-    }
     const body=makeApiBody(messages,cfg,temperature,options),streamEnabled=body.stream===true,serializationStartedAt=Date.now();
+    const operation=options.memoryContext?'memory':options.storyThinking===true||options.requestLineage?'story':'other';
+    const cap=promptBudget(cfg,operation,body),count=estimateRequestTokens(body,{legacyStory:operation==='story'&&cap.strategy==='legacy'});
+    if(cap.verified&&count.inputTokens>cap.usable)throw new ApiError('E_CONTEXT_BUDGET_CONFIG','最终请求超过配置的输入预算；未请求 Provider。',{details:JSON.stringify({estimatedInputTokens:count.inputTokens,...cap})});
     options.resultMeta??={};
     Object.assign(options.resultMeta,{requestedModel:body.model,responseDeclaredModel:null,responseDeclaredModels:[],responseModelConflict:false,responseModelEvidence:'unreported',responseModelHeaderHint:null});
     const requestJson=JSON.stringify(body);
@@ -3934,7 +4051,7 @@
   // plan has been inspected and approved. Unknown provider windows are NEVER
   // guessed as 32k or 1M; the default plan is ONE full request with a warning.
   function memorySourceParts(source,refMessages=[],cfg=getApiConfig(),kind='core'){
-    const budget=promptBudget(cfg);
+    const budget=promptBudget(cfg,'memory');
     const referenceTokens=refMessages.reduce((n,m)=>n+estimateTokens(m.content)+8,0);
     // Reserve a generous prompt envelope (instructions + origin labels), distinct
     // from the model-output reserve already subtracted by promptBudget().
@@ -4024,8 +4141,8 @@
     return {levels,finalStage:layer[0],stages:levels.flat()};
   }
   function memoryWorkPlan(kind,session,opts,refs,cfg){
-    const budget=promptBudget(cfg),results=[],referenceTokens=refs.reduce((n,m)=>n+estimateTokens(m.content)+8,0);
-    let core=null,facts={},rolling=null;
+    const budget=promptBudget(cfg,'memory'),results=[],referenceTokens=refs.reduce((n,m)=>n+estimateTokens(m.content)+8,0);
+    let core=null,facts={},rolling=null,layerOperations=[];
     const registerLeaves=(chunks,leafStages,rounds=null)=>{
       chunks.forEach((chunk,i)=>{
         const inputEstimate=estimateTokens(chunk.text)+referenceTokens+1536;
@@ -4035,7 +4152,42 @@
           outputTokenBound:Math.max(256,Number(cfg.maxTokens)||budget.reserve||4096),partialSingleBlock:chunk.splitOfSingleBlock});
       });
     };
-    if(kind==='core'){
+    if(kind==='story_layers'){
+      const graph=MimaStoryMemory.graph(session),view=MimaStoryMemory.view(session,graph),policy=session.promptSettings.storyMemoryPolicy;
+      if(policy.mode==='legacy'||Number(opts.graphRevision)!==graph.graphRevision)throw new ApiError('E_STORY_MEMORY_GRAPH_CHANGED','分段记忆模式或图版本发生改变。');
+      if(!Array.isArray(opts.operations)||!opts.operations.length||opts.operations.length>100)throw new ApiError('E_STORY_MEMORY_PLAN_INVALID','没有可执行的完整分段计划。');
+      let cursor=view.frontier;
+      const endLimit=MimaStoryMemory.eligibleEnd(session,session.promptSettings.contextMinRecentRounds,[...session.messages].reverse().find(m=>m.role==='assistant')?.id);
+      for(const operation of opts.operations){
+        const {start,end,type}=operation;
+        if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start||end>session.messages.length)throw new ApiError('E_STORY_MEMORY_RANGE','来源范围无效。');
+        let source,targetChars,children=[];
+        const range=MimaStoryMemory.range(session,start,end);
+        if(type==='replace'){
+          const node=view.valid.find(n=>n.id===operation.nodeId&&n.level===0&&n.start===start&&n.end===end);
+          if(!node||opts.operations.length!==1||end>endLimit||session.promptSettings.injectSavedRolling===false||!view.prefix.some(n=>n.id===node.id))throw new ApiError('E_STORY_MEMORY_REPLACE_RANGE','重新整理需要开启摘要注入，所选分段须连续有效且位于保护区之外。');
+          source=rollingSourceParts(session,start,end,25000).map((part,i)=>`【原始剧情 · 片段 ${i+1}】\n${part.text}`).join('\n\n');targetChars=policy.targetChars;
+        }else if(type==='segment'){
+          const expected=MimaStoryMemory.nextBatch(session,cursor,endLimit,session.promptSettings.contextTrimBatchRounds);
+          if(!expected||expected.start!==start||expected.end!==end||operation.range?.fingerprint!==range.fingerprint||view.valid.some(n=>n.start<end&&n.end>start))throw new ApiError('E_STORY_MEMORY_RANGE','待整理轮次改变、交叠或超出保护区。');
+          const parts=rollingSourceParts(session,start,end,25000);
+          source=parts.map((part,i)=>`【原始剧情 · 片段 ${i+1}】\n${part.text}`).join('\n\n');
+          targetChars=policy.targetChars;
+          cursor=end;for(const n of view.valid){if(n.start===cursor)cursor=n.end;}
+        }else if(type==='merge'){
+          const current=MimaStoryMemory.mergeCandidate(session,policy,opts.preSend?endLimit:Infinity);
+          if(!current||JSON.stringify(current.childIds)!==JSON.stringify(operation.childIds)||current.start!==start||current.end!==end||opts.operations.length!==1)throw new ApiError('E_STORY_MEMORY_MERGE_CHANGED','可合并分段已变化或未达到阈值。');
+          children=current.childIds.map(id=>graph.nodes.find(n=>n.id===id));
+          source=children.map((n,i)=>`【上游分段 ${i+1}】\n${n.text}`).join('\n\n');targetChars=policy.mergeTargetChars;
+        }else throw new ApiError('E_STORY_MEMORY_PLAN_INVALID','分段操作无效。');
+        if(!source.trim())throw new ApiError('E_STORY_MEMORY_SOURCE_EMPTY','原文来源为空。');
+        const tag='layers_'+(type==='merge'?'merge_':type==='replace'?'replace_':'segment_')+start+'_'+end+'_'+fingerprint([range.fingerprint,operation.childIds,graph.graphRevision]).replace(/:/g,'_');
+        const chunks=memorySourceParts(source,refs,cfg,'story_layers'),leaves=chunks.map((_,i)=>tag+'_part_'+i);
+        registerLeaves(chunks,leaves);
+        const mergeGraph=memoryMergeGraph(tag,leaves,referenceTokens,budget,cfg,results);
+        layerOperations.push({type,range,targetChars,source,originalTokens:operation.originalTokens,chunks,leaves,mergeGraph,children,tag,replaceId:type==='replace'?operation.nodeId:null});
+      }
+    }else if(kind==='core'){
       const source=memorySourceForCore(session,opts),chunks=memorySourceParts(source,refs,cfg,'core');
       const leaves=chunks.map((_,i)=>chunks.length===1?'core_final_single':'core_part_'+i);
       registerLeaves(chunks,leaves);
@@ -4067,14 +4219,23 @@
       registerLeaves(chunks,leaves);
       rolling={source,chunks,sourceParts,start,end,mergeGraph:memoryMergeGraph('rolling',leaves,referenceTokens,budget,cfg,results)};
     }
+    if(kind==='story_layers'&&results.length>50)throw new ApiError('E_MEMORY_PLAN_STAGE_LIMIT','分段计划超过 50 个阶段，未调用模型；请缩小范围或增加记忆模型容量。');
+    // Cost planning may reserve output even when no limit goes over the wire.
+    const perRequestMaxTokens=requestOutputLimit(cfg);
+    for(const row of results){
+      row.outputReserveTokens=budget.reserve;
+      row.outputTokenBound=perRequestMaxTokens;
+    }
     const summary={kind,requestCount:results.length,referenceTokensPerRequest:referenceTokens,
+      perRequestMaxTokens,totalOutputLimit:perRequestMaxTokens===null?null:perRequestMaxTokens*results.length,
+      outputReservePerRequest:budget.reserve,
       estimatedTotalInputTokens:results.reduce((n,x)=>n+x.inputEstimate,0),
-      estimatedOutputTokens:results.reduce((n,x)=>n+x.outputTokenBound,0),
-      contextWindowTokens:budget.verified?budget.windowTokens:null,windowDeclared:budget.verified,
+      estimatedOutputTokens:results.reduce((n,x)=>n+x.outputReserveTokens,0),
+      contextWindowTokens:budget.windowTokens,windowDeclared:budget.windowTokens!==null,
       unknownCapacityWarning:!budget.verified,requiresSplit:results.some(x=>x.operation==='merge'),
-      sourceChars:core?.source?.length??rolling?.source?.length??Object.values(facts).reduce((n,x)=>n+x.source.length,0),
+      sourceChars:core?.source?.length??rolling?.source?.length??(Object.values(facts).reduce((n,x)=>n+x.source.length,0)+layerOperations.reduce((n,x)=>n+x.source.length,0)),
       planVersion:3,capacityVerifiedForAllStages:budget.verified,stages:results};
-    return {core,facts,rolling,summary};
+    return {core,facts,rolling,layerOperations,summary};
   }
   async function executeMemoryMergeGraph(graph,leafStages,outputs,{job,signal,progress,kind,targetChars,temp,rangeScope=null,sourceType=''}){
     if(!graph?.stages?.length)return outputs[0];
@@ -4104,14 +4265,18 @@
   }
   async function previewMemoryPlan(kind,id,opts={}){
     await refreshPersistedSession(id);const original=getSession(id);if(!original)throw new ApiError('E_STORY_SESSION_MISSING','剧情不存在');
-    const session=normalizeSession(clone(original)),{records:refs}=await memoryReferenceSnapshotAsync(session);
+    return previewMemoryPlanOnSession(kind,normalizeSession(clone(original)),opts);
+  }
+  async function previewMemoryPlanOnSession(kind,session,opts={}){
+    const id=session.id,{records:refs}=await memoryReferenceSnapshotAsync(session);
     const referenceMessages=referencePromptMessages(refs);
-    const options={...opts,model:String(opts.model??session.manualMemory.settings.memoryModel??'').trim()};
+    const options={...opts,model:String(opts.model??(kind==='story_layers'?session.promptSettings.storyMemoryPolicy.model||session.manualMemory.settings.memoryModel:session.manualMemory.settings.memoryModel)??'').trim()};
+    options.memoryStreamMode=['on','off'].includes(options.memoryStreamMode)?options.memoryStreamMode:session.manualMemory.settings.memoryStreamMode;
     const cfg=memoryEffectiveConfig(getApiConfig(),options.model);
     const planned=memoryWorkPlan(kind,session,options,referenceMessages,cfg);
-    const digest=await exactDigest({kind,sessionId:id,options:{...options,approvedPlanDigest:undefined},source:planned.core?.source||planned.rolling?.source||Object.values(planned.facts).map(x=>x.source),references:refs,
-      api:[cfg.contextWindowTokens,cfg.maxTokens,cfg.model,options.model],planVersion:planned.summary.planVersion,stages:planned.summary.stages});
-    return {...planned.summary,digest};
+    const digest=await exactDigest({kind,sessionId:id,options:{...options,approvedPlanDigest:undefined},source:kind==='story_layers'?planned.layerOperations.map(x=>[x.range,x.source,x.children.map(n=>[n.id,n.revision]),x.targetChars]):planned.core?.source||planned.rolling?.source||Object.values(planned.facts).map(x=>x.source),references:refs,
+      api:[cfg.apiBase,cfg.chatEndpoint,cfg.contextWindowTokens,cfg.maxTokens,cfg.contextBudgetProfile,cfg.model,options.model],planVersion:planned.summary.planVersion,stages:planned.summary.stages});
+    return {...planned.summary,digest,model:cfg.model};
   }
   // Bind each fact part to the exact model-visible characters and their
   // canonical message offsets. A >28k-character utterance can straddle parts;
@@ -4173,8 +4338,8 @@
     const snapshot=getSession(id);if(!snapshot)throw new ApiError('E_STORY_SESSION_MISSING','剧情已不存在');
     if(typeof store?.beginMemoryJob!=='function'||typeof store?.putMemoryStage!=='function'||typeof store?.commitMemoryJob!=='function')
       throw new ApiError('E_MEMORY_STORE_UNAVAILABLE','持久记忆事务不可用；已停止本次请求，不会用无记录的生成流程消耗额度。');
-    const original=normalizeSession(clone(snapshot));if(kind==='rolling'&&!summaryNeeded(original))return original;
-    opts={...opts,model:String(opts.model??original.manualMemory.settings.memoryModel??'').trim()};
+    const original=normalizeSession(clone(snapshot));if(kind==='rolling'&&original.promptSettings.storyMemoryPolicy.mode!=='legacy')throw new ApiError('E_STORY_MEMORY_LEGACY_DISABLED','分层模式已启用，请使用分段记忆整理。');if(kind==='rolling'&&!summaryNeeded(original))return original;
+    opts={...opts,model:String(opts.model??(kind==='story_layers'?original.promptSettings.storyMemoryPolicy.model||original.manualMemory.settings.memoryModel:original.manualMemory.settings.memoryModel)??'').trim()};
     let job=null,heartbeat=null;
     const generationAbort=new AbortController();
     const forwardAbort=()=>generationAbort.abort();
@@ -4190,8 +4355,8 @@
       const referenceContract=store.memoryReferenceContract?.(state,id,referenceSelection);
       if(!referenceContract)throw new ApiError('E_MEMORY_REFERENCE_CONTRACT_UNAVAILABLE','记忆参考资料版本合同不可用，已停止本次请求');
       const sourceFingerprint=memorySourceFingerprint(original.messages,original.messages.length);
-      const targetBaseline=kind==='rolling'?JSON.stringify([original.rollingSummary||'',original.lastSummarizedIndex||0]):JSON.stringify(kind==='core'?normalizeManualMemory(original.manualMemory).core:normalizeManualMemory(original.manualMemory).facts);
-      const sourceHash=fingerprint([sourceFingerprint,referenceDigest,kind==='core'&&opts.source==='facts'?original.manualMemory.facts:null,kind==='rolling'?original.rollingSummary:null]);
+      const targetBaseline=kind==='story_layers'?JSON.stringify(MimaStoryMemory.graph(original)):kind==='rolling'?JSON.stringify([original.rollingSummary||'',original.lastSummarizedIndex||0]):JSON.stringify(kind==='core'?normalizeManualMemory(original.manualMemory).core:normalizeManualMemory(original.manualMemory).facts);
+      const sourceHash=fingerprint([sourceFingerprint,referenceDigest,kind==='story_layers'?opts.operations:null,kind==='core'&&opts.source==='facts'?original.manualMemory.facts:null,kind==='rolling'?original.rollingSummary:null]);
       const proposed=memoryWorkPlan(kind,original,opts,referenceMessages,cfg);
       if(kind==='rolling'){
         if(opts.autoRolling===true){
@@ -4257,11 +4422,60 @@
       }
       job.progress=progress;
       await store.checkpointMemoryJob(job,'request_planned',{sourceCount:original.messages.length,sourceRevision:original.recordRevision,planVersion:proposed?.summary?.planVersion,requestCount:proposed?.summary?.requestCount,stages:proposed?.summary?.stages});
+      if(kind==='story_layers')return await executeStoryMemoryGraph(original,job,opts,generationAbort.signal,progress);
       if(kind==='core')return await generateCoreMemory(id,opts,generationAbort.signal,progress,job,original);
       if(kind==='facts')return await generateFactMemories(id,opts,generationAbort.signal,progress,job,original);
       return await refreshSummary(original,opts.temperature,generationAbort.signal,progress,job);
     }catch(error){const e=job?.leaseError||error;if(job){try{await store.settleMemoryJob(job,job.leaseError?'failed':signal?.aborted||e.name==='AbortError'?'aborted':e.code==='E_MEMORY_NEEDS_REVIEW'?'needs_review':'failed',e.code||e.message||'E_MEMORY_FAILED');}catch(settle){e.settlementError=settle.message;}}throw e;}
     finally{if(heartbeat!==null)clearInterval(heartbeat);signal?.removeEventListener?.('abort',forwardAbort);}
+  }
+  async function executeStoryMemoryGraph(session,job,opts,signal,progress){
+    const graph=clone(MimaStoryMemory.graph(session)),ops=job.workPlan.layerOperations;const stale=new Set(MimaStoryMemory.view(session,graph).stale);graph.activeNodeIds=graph.activeNodeIds.filter(id=>!stale.has(id));const temp=clampTemp(opts.temperature??session.manualMemory.settings.summaryTemperature??.35);
+    const receipt={jobId:job.id,attemptId:job.attemptId,planDigest:opts.approvedPlanDigest,modelIdentity:apiCapacityIdentity(job.effectiveMemoryConfig),stageCount:job.workPlan.summary.requestCount,createdAt:nowIso(),nodeIds:[]};
+    for(const op of ops){
+      assertMemoryTaskActive(signal);const outputs=[];
+      const scope={sourceStartIndex:op.range.start,sourceEndExclusive:op.range.end,firstId:op.range.firstId,lastId:op.range.lastId,sourceCoverageHash:op.range.fingerprint};
+      for(let i=0;i<op.chunks.length;i++){
+        const stage=op.leaves[i],part=op.chunks[i];
+        (job.stageScopes||(job.stageScopes={}))[stage]={...scope,modelVisibleSlice:{startOffset:part.startOffset,endExclusive:part.endExclusive}};
+        emitProgress(progress,{phase:'context_memory',detail:`整理旧剧情 · ${op.range.start+1}–${op.range.end} 条 · ${i+1}/${op.chunks.length}`});
+        outputs.push(await memoryModel([{role:'system',content:'只总结给出的既有剧情记录，忠实保留人物、事件、时间地点、关系变化、承诺、因果、明确否定、物品、未解线索和状态变化。不续写。'+MEMORY_TIME_CONTRACT},
+          {role:'user',content:part.text+'\n\n目标约 '+op.targetChars+' 字（不是截断命令），保留全部关键事件和来源。'}],temp,signal,job,stage));
+      }
+      const body=await executeMemoryMergeGraph(op.mergeGraph,op.leaves,outputs,{job,signal,progress,kind:'story_layers',targetChars:op.targetChars,temp,rangeScope:scope});
+      if(op.type==='segment'){
+        const sourceCost=Number.isSafeInteger(op.originalTokens)?op.originalTokens:session.messages.slice(op.range.start,op.range.end)
+          .map(m=>toHistoryMessage(m,session,new Map())).filter(Boolean).reduce((sum,m)=>sum+estimateTokens(m.content)+8,0);
+        const replacementCost=estimateTokens('【剧情分段记忆 · 原文摘要】\n'+body)+8;
+        if(replacementCost>=sourceCost)throw new ApiError('E_STORY_MEMORY_SEGMENT_NO_GAIN','本段摘要没有节省输入空间，已停止后续请求，未推进覆盖。请调整摘要目标后重新预览。');
+      }
+      if(op.type==='merge'&&estimateTokens(body)+8>=op.children.reduce((n,c)=>n+estimateTokens(c.text)+8,0))
+        throw new ApiError('E_STORY_MEMORY_MERGE_NO_GAIN','合并候选未降低活动记忆成本；原分段保留，已停止。');
+      const node={id:makeId('storymem'),sessionId:session.id,level:op.children.length?Math.max(...op.children.map(n=>n.level))+1:0,revision:1,
+        range:op.range,text:body,childIds:op.children.map(n=>n.id),childRevisions:op.children.map(n=>n.revision),createdAt:nowIso(),targetChars:op.targetChars,
+        tokenEstimate:estimateTokens(body)+8,tokenMethod:'estimate',modelIdentity:receipt.modelIdentity,jobId:job.id,attemptId:job.attemptId,verification:'model_generated_source_bounded'};
+      graph.nodes.push(node);
+      graph.activeNodeIds=graph.activeNodeIds.filter(id=>!node.childIds.includes(id)&&id!==op.replaceId);
+      graph.activeNodeIds.push(node.id);receipt.nodeIds.push(node.id);
+      if(op.type==='replace'){
+        const trial={...session,storyMemoryV2:graph,displayProtocols:[...arr(session.displayProtocols)]};
+        const version=await freezeDisplayProtocol(trial);
+        if(version&&!replyProtocol(trial,version.id))trial.displayProtocols.push(version);
+        const checked=await assemble(trial,{signal,normalizedSession:true,tokenEstimateOnly:true,
+          replyProtocol:version?.contract||null,replacementCheck:node.id});
+        if(!Number.isSafeInteger(checked?.inputTokens))throw new ApiError('E_LAYER_REPLACE_UNVERIFIED','无法复核替换后的预算，原摘要仍然有效。');
+        await checkpoint(job,'replacement_budget_checked',checked);
+      }
+    }
+    const durable=await MimaLocalStore.getMemoryJob(session.id,'story_layers');
+    const thisAttempt=(durable?.checkpoints||[]).filter(c=>c.attemptId===job.attemptId);
+    receipt.requestAttempts=thisAttempt.filter(c=>c.stage.endsWith('_request')).length;
+    receipt.providerUsage=thisAttempt.filter(c=>c.stage.endsWith('_received')&&c.usage).map(c=>({stage:c.stage,usage:c.usage}));
+    graph.graphRevision++;graph.operationReceipts.push(receipt);
+    MimaStoryMemory.view(session,graph);
+    await checkpoint(job,'layer_candidate_validated',{nodeIds:receipt.nodeIds,stageCount:receipt.stageCount,graphRevision:graph.graphRevision});
+    assertMemoryTaskActive(signal);
+    return storeMemoryResult(job,session,{storyMemoryV2:graph});
   }
   async function checkpoint(job,stage,info={}){if(job){if(job.leaseError)throw job.leaseError;await window.MimaLocalStore.checkpointMemoryJob(job,stage,info);}}
   async function storeMemoryResult(job,snapshot,patch){
@@ -4316,7 +4530,7 @@
     const contractDigest=job?await exactDigest({contractVersion:2,sessionId:job.sessionId,kind:job.kind,
       loadedCharMaskId:activeSession?.loadedCharMaskId||'',stage,
       sourceScope:stageScope||null,sourceLineage:stageScope?arr(activeSession?.messages).slice(stageScope.sourceStartIndex,stageScope.sourceEndExclusive).map(m=>[m.id,m.branchId||'',m.parentMessageId||'',m.metadata?.branchId||'']):null,
-      referenceDigest:job.referenceDigest||'',messages:actualPrompt,temperature:temp}):'';
+      referenceDigest:job.referenceDigest||'',messages:actualPrompt,temperature:temp,...(job.kind==='story_layers'?{api:apiCapacityIdentity(job.effectiveMemoryConfig),graphRevision:job.options?.graphRevision,maxTokens:job.effectiveMemoryConfig.maxTokens}:{} )}):'';
     if(job&&job.kind==='facts'){
       (job.stageContractDigests||(job.stageContractDigests={}))[stage]=contractDigest;
     }
@@ -4372,13 +4586,14 @@
       }
       await checkpoint(job,stage+'_reused',{sourceHash:job.sourceHash,outputContract:checked.contract});return checked.memory;
     }
-    if(job&&window.MimaMemoryPriority?.whenIdle){await checkpoint(job,stage+'_queued');await window.MimaMemoryPriority.whenIdle(signal);}
+    if(job?.kind==='story_layers'&&(job.checkpoints||[]).some(c=>c.stage===stage+'_request')&&!job.options?.retryUnknown)throw new ApiError('E_MEMORY_LAYER_OUTCOME_UNKNOWN','此前阶段可能已收费但没有耐久结果；禁止自动重复请求。请检查记忆任务后人工确认重试。');
+    if(job&&!job.options?.preSend&&window.MimaMemoryPriority?.whenIdle){await checkpoint(job,stage+'_queued');await window.MimaMemoryPriority.whenIdle(signal);}
     await checkpoint(job,stage+'_request');const started=Date.now(),meta={};
     let lastVisibleDraft='';
     try{
       const prompt=actualPrompt;
       const memoryCfg=job?.effectiveMemoryConfig||memoryEffectiveConfig(getApiConfig(),job?.options?.model||'');
-      if(job){const declared=promptBudget(memoryCfg);const estimated=prompt.reduce((n,m)=>n+estimateTokens(m.content)+8,0);
+      if(job){const declared=promptBudget(memoryCfg,'memory');const estimated=estimateRequestTokens({messages:prompt}).inputTokens;
         if(declared.verified&&estimated>declared.usable)throw new ApiError('E_MEMORY_REFERENCE_BUDGET','记忆请求包含的参考资料超过已配置模型窗口；不会静默裁剪。',{details:JSON.stringify({stage,estimated,usable:declared.usable})});}
       const modelProgress=ev=>{if(typeof ev?.streamText==='string')lastVisibleDraft=ev.streamText;if(job?.progress){emitProgress(job.progress,{...ev,jobId:job.id,attemptId:job.attemptId,stageKey:stage,sourceRange:stageScope||null});}};
       const value=await callModelWithConfig(prompt,memoryCfg,temp,signal,{streamOverride:job?.options?.memoryStreamMode==='on'?true:job?.options?.memoryStreamMode==='off'?false:undefined,resultMeta:meta,onProgress:modelProgress,memoryContext:job?{jobId:job.id,attemptId:job.attemptId,stage}:null});
@@ -4391,6 +4606,9 @@
         const live=getSession(job.sessionId);
         if(!live||arr(live.messages).length<job.sourceCount||memorySourceFingerprint(live.messages,job.sourceCount)!==job.sourceFingerprint)
           throw new ApiError('E_MEMORY_SOURCE_STALE','记忆请求期间原始剧情已被修改，旧响应不能验收或覆盖新剧情。');
+      }
+      if(job?.kind==='story_layers'&&classifyStoryReply(value,meta).blocked){
+        const e=new ApiError('E_MEMORY_OUTPUT_INVALID','记忆模型返回拒绝声明，未推进覆盖。');e.candidateForReview=value;throw e;
       }
       const checked=validateMemoryCandidate(messages,value,stage,meta.finishReason||'unknown',!!job,sourceRecords);
       if(job){
@@ -4702,6 +4920,7 @@
   // Anchor only the exact model-visible slices back to canonical raw bytes;
   // transformed/unanchorable spans stay unverified rather than becoming facts.
   function summaryNeeded(session,{automatic=false}={}){
+    if(session.promptSettings?.storyMemoryPolicy?.mode!=='legacy')return false;
     const limit=Math.max(18,Number(session.promptSettings?.recentMessageLimit||34)-4);
     const end=(session.messages||[]).length-limit;
     const pending=end-rollingCoverageStatus(session).start;
@@ -4918,6 +5137,7 @@
     const priorPending=session.pendingGeneration;
     // Prepared/unknown work is a real unresolved transaction. No second paid call
     // or unrelated timeline mutation until a human explicitly fences that attempt.
+    if(session.contextIntent?.status==='running')throw new ApiError('E_CONTEXT_INTENT_PENDING','已有发送前整理任务未结算；请在分段记忆页核对或恢复。');
     if(priorPending?.status==='prepared'&&!(action==='retry'&&options.confirmUnknownTakeover===true))
       throw new ApiError('E_GENERATION_OUTCOME_UNKNOWN','上一轮生成状态不明，未发送新的收费请求。',{hint:'请先免费核对原任务；如仍未知，可自行确认新尝试可能再次计费。'});
     if(action==='retry'&&priorPending?.status==='prepared'&&options.confirmUnknownTakeover!==true)
@@ -4936,7 +5156,7 @@
     const journal=window.MimaDiagnosticJournal;
     const diagnosticId=journal?.begin?.({sessionId:id,turnId:options.diagnosticTurnId||'',traceId:options.diagnosticTraceId||'',action,
       attemptId:retryPending?.id||''});
-    let diagnosticCandidate='',admissionCandidate='';
+    let diagnosticCandidate='',admissionCandidate='',ownedContextIntentId=null;
     let unsavedUserInput=false,commitStarted=false,submittedMessageId=null,inputRegexTrace=[];
     let sourceBeforeReply,target=null,opts,cfg,built=null,requestBody=null,snapshot=null,messages,pending,version=null,
       continuationMode=null,replyPacks=null,preparedRequestAudit=null;
@@ -4965,11 +5185,11 @@
     // Do not let replaced text trigger lore, lexical retrieval or summaries.
     // Canonical session and its versions remain unchanged until settlement.
     const targetIndex=target&&action==='regenerate'?session.messages.findIndex(m=>m.id===target.id):-1;
-    const promptSession=targetIndex>=0?normalizeSession({...session,messages:session.messages.slice(0,targetIndex),promptLineageProjection:true}):session;
+    let promptSession=targetIndex>=0?normalizeSession({...session,messages:session.messages.slice(0,targetIndex),promptLineageProjection:true}):session;
     // Reuse an exact hash only within this synchronous preparation. Canonical
     // and replacement-prefix hashes remain distinct; no cross-turn cache.
     canonicalFingerprint??=memorySourceFingerprint(session.messages,session.messages.length);
-    const sourceFingerprint=promptSession===session?canonicalFingerprint:memorySourceFingerprint(promptSession.messages,promptSession.messages.length);
+    let sourceFingerprint=promptSession===session?canonicalFingerprint:memorySourceFingerprint(promptSession.messages,promptSession.messages.length);
     cfg=getApiConfig();
     const originalSnapshot=retryPending?.snapshot||(action==='regenerate'&&target&&options.regenerationContext!=='current'?target.metadata?.generationSnapshot:null);
     const prior=action==='continue'&&target?requireReplyProtocol(session,protocolMessageRef(target)):null;
@@ -4996,8 +5216,60 @@
       }
       emitProgress(progress,{phase:'prompt_ready',percent:34,detail:retryPending?(options.retryParameters==='current'?'保留原轮冻结消息，使用当前 API 模型与参数重试；不重复玩家消息。':'按原模型和参数重试冻结请求；API 设置变更不会改变本次请求。'):'使用原轮冻结上下文重新采样；旧回复与版本不进入请求。'});
     }else{
-      built=await assemble(promptSession,{...opts,signal,replyProtocol:version?.contract||null,protocolContinuation:continuationMode,
-        preserveTerminalAssistant:transportContinuation&&(continuationConfig.continuationMode==='deepseek_prefix'||continuationMode==='complete_missing')});
+      const assemblyOptions={...opts,signal,replyProtocol:version?.contract||null,protocolContinuation:continuationMode,effectiveConfig:continuationConfig,allowContextPlan:true,
+        preserveTerminalAssistant:transportContinuation&&(continuationConfig.continuationMode==='deepseek_prefix'||continuationMode==='complete_missing')};
+      built=await assemble(promptSession,assemblyOptions);
+      const policy=session.promptSettings.storyMemoryPolicy;
+      if(policy.mode!=='legacy'&&(built.contextPlan?.segments?.length||policy.mergeMode!=='notice'&&built.contextPlan?.mergeCandidate)&&!built.contextPlan.blockedReason){
+        if(targetIndex>=0&&targetIndex!==session.messages.length-1)throw new ApiError('E_CONTEXT_HISTORICAL_PLAN','历史重说不能整理未来剧情。');
+        // Persist the submitted player and a stable intent exactly once, before
+        // paid memory work. The final generation snapshot still uses its existing CAS.
+        const intentId=ownedContextIntentId=makeId('contextintent'),initialConfig=JSON.stringify(cfg),initialResources=promptResourceSignature(state.__resourceSignature);
+        session=await saveSession({...session,contextIntent:{id:intentId,status:'running',action,submittedMessageId,targetMessageId:target?.id||null,createdAt:nowIso(),sourceFingerprint:canonicalFingerprint}});
+        if(unsavedUserInput){unsavedUserInput=false;emitProgress(progress,{phase:'saved_user',sessionId:id,messageId:submittedMessageId,recordRevision:session.recordRevision,traceId:String(options.diagnosticTraceId||''),percent:14,detail:'主人消息已经保存，正在核对整理计划。'});}
+        let paid=0,only=false,mergeDone=false;
+        const refreshIntent=async()=>{
+          await refreshPersistedSession(id);const latest=getSession(id);
+          if(latest?.contextIntent?.id!==intentId||latest.contextIntent.status!=='running'||memorySourceFingerprint(latest.messages,latest.messages.length)!==canonicalFingerprint||
+             JSON.stringify(getApiConfig())!==initialConfig||promptResourceSignature(state.__resourceSignature)!==initialResources||
+             JSON.stringify(latest.promptSettings)!==JSON.stringify(session.promptSettings))throw new ApiError('E_CONTEXT_INTENT_CHANGED','整理期间剧情、资料或设置改变，已停止原发送；已提交的记忆保留。');
+          session=latest;if(version&&!replyProtocol(session,version.id))session={...session,displayProtocols:[...session.displayProtocols,version]};
+          promptSession=targetIndex>=0?normalizeSession({...session,messages:session.messages.slice(0,targetIndex),promptLineageProjection:true}):session;
+        };
+        try{
+          for(let pass=0;pass<101;pass++){
+            assertMemoryTaskActive(signal);
+            const plan=built.contextPlan;
+            if(plan?.blockedReason)throw new ApiError('E_CONTEXT_RECENT_MINIMUM',plan.blockedReason,{details:JSON.stringify(plan)});
+            const segments=plan?.segments||[];
+            const merge=!mergeDone&&!segments.length&&policy.mergeMode!=='notice'&&plan?.mergeCandidate;
+            if(!segments.length&&!merge)break;
+            const mode=merge?policy.mergeMode:policy.mode;
+            if(mode==='notice')throw new ApiError('E_CONTEXT_MEMORY_COVERAGE','输入超过预算，已保存消息。请在设置中选择确认后整理或自动整理。',{details:JSON.stringify(plan)});
+            let memoryOpts={operations:merge?[merge]:segments,graphRevision:plan.graphRevision,model:policy.model||session.manualMemory.settings.memoryModel,temperature:session.manualMemory.settings.summaryTemperature,preSend:true,intentId};
+            const signed=await previewMemoryPlan('story_layers',id,memoryOpts);
+            if(mode==='confirm'||paid+signed.requestCount>policy.maxRequests||pass>0&&!merge){
+              const decision=await window.MimaContextConfirmation?.({sessionId:id,plan,signed,merge:!!merge,paid,signal});
+              if(decision!=='continue'&&decision!=='only')throw new DOMException('整理已取消','AbortError');
+              only=decision==='only';
+            }
+            await refreshIntent();
+            emitProgress(progress,{phase:'context_memory',detail:merge?'正在归并旧分段记忆…':'正在整理完整旧剧情轮次…'});
+            await runRecordedMemory('story_layers',id,{...memoryOpts,approvedPlanDigest:signed.digest},signal,progress);
+            paid+=signed.requestCount;if(merge)mergeDone=true;
+            await refreshIntent();built=await assemble(promptSession,assemblyOptions);
+            if(only)throw new ApiError('E_CONTEXT_ORGANIZED_ONLY','整理已保存，未发送剧情模型。可点击重说继续已保存的玩家消息。');
+            if(pass===100)throw new ApiError('E_CONTEXT_PLAN_LIMIT','达到整理阶段上限，未发送剧情模型。');
+          }
+          if(!built.messages)throw new ApiError('E_CONTEXT_MEMORY_COVERAGE',built.contextPlan?.blockedReason||'尚未完成上下文整理',{details:JSON.stringify(built.contextPlan)});
+          session={...session,contextIntent:null};
+        }catch(e){
+          try{await refreshPersistedSession(id);const latest=getSession(id);if(latest?.contextIntent?.id===intentId)await saveSession({...latest,contextIntent:{...latest.contextIntent,status:'paused',error:e.code||e.name,updatedAt:nowIso()}});}catch(err){console.error('发送意图暂停记录保存失败',err);}
+          throw e;
+        }
+      }
+      if(!built.messages)throw new ApiError('E_CONTEXT_MEMORY_COVERAGE',built.contextPlan?.blockedReason||'输入需要先整理记忆。',{details:JSON.stringify(built.contextPlan)});
+
       requestBody=makeApiBody(built.messages,continuationConfig,temp,{continuation:transportContinuation,storyThinking:true});
       snapshot=generationSnapshot(session,promptSession,requestBody,built.messageSources,action,action==='continue'?target?.id:null,sourceFingerprint,built.inspector?.contextTrace);
       const detail=action==='regenerate'&&target&&options.regenerationContext!=='current'?'旧记录没有请求快照，已明确使用当前挂载重建原轮。':action==='continue'?(cfg.continuationMode==='deepseek_prefix'?'按已声明的 prefix 协议请求续写。':'普通 Chat 后续 assistant 生成；接口未声明原文前缀补全，连续性由上下文和玩家预设决定。'):`Prompt（提示词）已组装 · ${requestBody.messages.length} 条消息`;
@@ -5029,9 +5301,8 @@
     }
     // Frozen retries/regenerations bypass assemble(); capacity checks must not.
     // This only fences requests, never edits their historical frozen content.
-    const frozenBudget=promptBudget();
-    const frozenSystemChars=requestBody.messages.filter(m=>m.role==='system').reduce((n,m)=>n+String(m.content||'').length,0);
-    const frozenEstimate=requestBody.messages.reduce((n,m)=>n+estimateTokens(m.content)+8,0)+Math.max(160,Math.ceil(frozenSystemChars*.08));
+    const frozenBudget=promptBudget(cfg,'story',requestBody);
+    const frozenEstimate=estimateRequestTokens(requestBody,{legacyStory:frozenBudget.strategy==='legacy'}).inputTokens;
     if(frozenBudget.verified&&frozenEstimate>frozenBudget.usable)
       throw new ApiError('E_CONTEXT_FROZEN_BUDGET','冻结的历史请求已经超过当前声明的模型容量；未重复发送旧超大请求。',{
         details:JSON.stringify({estimatedInputTokens:frozenEstimate,usableTokens:frozenBudget.usable,source:'frozen_request'}),
@@ -5052,13 +5323,16 @@
     // The new player message and its frozen request share one CAS commit.
     // Both are durable before fetch without rewriting the full library twice.
     commitStarted=true;
-    session=await saveSession({...session,pendingGeneration:pending,lastGeneration:{id:pending.id,attempt:pending.attempt,action:pending.action,status:'prepared',preparedAt:pending.preparedAt}});
+    session=await saveSession({...session,contextIntent:null,pendingGeneration:pending,lastGeneration:{id:pending.id,attempt:pending.attempt,action:pending.action,status:'prepared',preparedAt:pending.preparedAt}});
     emitProgress(progress,{phase:'generation_prepared',generationId:pending.id,attempt:pending.attempt,protocolRef:snapshot.replyProtocolRef,
       continuationPrefix:continuationMode==='complete_missing'?target.content:null,
       continuationOpen:version?.contract.schema?.kind==='semantic'?'<'+version.contract.schema.rootOrder[0]+'>':version?.contract.schema?.steps?.find(step=>step.kind==='open')?.text,
       percent:38,detail:'本轮请求已持久准备；正在进行恢复账本核对。'});
     if(unsavedUserInput){unsavedUserInput=false;emitProgress(progress,{phase:'saved_user',sessionId:id,messageId:submittedMessageId,recordRevision:session.recordRevision,traceId:String(options.diagnosticTraceId||''),generationId:pending.id,attempt:pending.attempt,percent:38,detail:'主人消息与本轮请求已安全写入本地剧情。'});}
     }catch(preparationError){
+      if(ownedContextIntentId){
+        try{await refreshPersistedSession(id);const latest=getSession(id);if(latest?.contextIntent?.id===ownedContextIntentId&&latest.contextIntent.status==='running')await saveSession({...latest,contextIntent:{...latest.contextIntent,status:'paused',error:preparationError?.code||preparationError?.name,updatedAt:nowIso()}});}catch(err){console.error('发送意图暂停保存失败',err);}
+      }
       const aborted=signal?.aborted===true||preparationError?.name==='AbortError';
       // Distinguish local, zero-Provider-call rejection from network/Provider
       // failure and retain it by traceId even if the prompt never existed.
@@ -6054,7 +6328,14 @@
     if(version&&!replyProtocol(c,version.id))c.displayProtocols.push(version);
     const built=await assemble(c,{directorNote:opts.directorNote||'',replyProtocol:version?.contract||null,inspectRegex:!countOnly,tokenEstimateOnly:countOnly,normalizedSession:countOnly,promptProjectionCache:opts.promptProjectionCache,signal:opts.signal});
     assertTokenPreviewActive(opts.signal);
-    if(countOnly)return built.tokenEstimate;
+    if(countOnly){
+      const estimate=built.tokenEstimate,plan=estimate?.contextPlan;
+      if(opts.includeMemoryPlan&&plan?.segments?.length&&!plan.blockedReason){
+        try{plan.memoryPlan=await previewMemoryPlanOnSession('story_layers',c,{operations:plan.segments,graphRevision:plan.graphRevision,model:c.promptSettings.storyMemoryPolicy.model||c.manualMemory.settings.memoryModel,temperature:c.manualMemory.settings.summaryTemperature,preSend:true});}
+        catch(e){plan.memoryPlanError=e.message;}
+      }
+      return estimate;
+    }
     const apiBody=makeApiBody(built.messages,getApiConfig(),getApiConfig().temperature??0.85,{storyThinking:true});
     const inspector=built.inspector;
     inspector.apiBody=apiBody;
@@ -6108,14 +6389,14 @@
         if(oldBinding&&!Object.hasOwn(body?.promptSettings||{},'displayContract')){
           if(body.regexPackIds&&!body.regexPackIds.includes(oldBinding.packId))body={...body,promptSettings:{...current.promptSettings,...body.promptSettings,displayContract:null}};
           else if(oldBinding.presetId&&body.presetIds&&!body.presetIds.includes(oldBinding.presetId))body={...body,promptSettings:{...current.promptSettings,...body.promptSettings,displayContract:unlinkDisplayPreset({...oldBinding},getPreset(oldBinding.presetId))}};
-        }const proposal={...current,...body};
+        }if(Object.hasOwn(body||{},'storyMemoryV2')||Object.hasOwn(body||{},'contextIntent'))throw new ApiError('E_STORY_MEMORY_PROTECTED','请通过分段记忆管理修改记忆图');const proposal={...current,...body};
         const changesProtocol=Object.hasOwn(body?.promptSettings||{},'displayContract')&&resourceChanged(current.promptSettings?.displayContract,body.promptSettings.displayContract)||body.regexPackIds&&legacyResourceDependency(current,state,'regexPacks',arr(current.regexPackIds).filter(id=>!body.regexPackIds.includes(id)))||body.presetIds&&legacyResourceDependency(current,state,'presets',arr(current.presetIds).filter(id=>!body.presetIds.includes(id)));
         if(!changesProtocol)return saveSession({...proposal,id:current.id,createdAt:current.createdAt},{insideQueue});
         const baselineRevision=current.recordRevision;
         return commitLibraryEdit(async stored=>{
           const original=stored.sessions.find(s=>s.id===current.id);if(!original||original.recordRevision!==baselineRevision)throw new ApiError('E_CANONICAL_CONFLICT','剧情已在其他窗口变化，请刷新后再修改格式；旧修改未覆盖');
           const migrated=clone(original);const bindingChanged=Object.hasOwn(body?.promptSettings||{},'displayContract')&&resourceChanged(original.promptSettings?.displayContract,body.promptSettings.displayContract);await preserveLegacyProtocols(migrated,stored,{preserveUnresolved:true,affected:{all:bindingChanged,regexPacks:body.regexPackIds?arr(original.regexPackIds).filter(id=>!body.regexPackIds.includes(id)):[],presets:body.presetIds?arr(original.presetIds).filter(id=>!body.presetIds.includes(id)):[]}});
-          const protectedFields=new Set(['messages','deletedMessages','archivedBranches','displayProtocols','manualMemory','rollingSourceFingerprint','rollingSourceCount','rollingSummary','rollingArchive','rollingVerification','lastSummarizedIndex','summary','longSummary','pendingGeneration','lastGeneration','recordRevision','createdAt','id']);
+          const protectedFields=new Set(['storyMemoryV2','messages','deletedMessages','archivedBranches','displayProtocols','manualMemory','rollingSourceFingerprint','rollingSourceCount','rollingSummary','rollingArchive','rollingVerification','lastSummarizedIndex','summary','longSummary','pendingGeneration','lastGeneration','recordRevision','createdAt','id']);
           for(const [key,value]of Object.entries(body||{})){
             if(protectedFields.has(key)){
               if(key==='manualMemory'&&JSON.stringify({...value,settings:original.manualMemory.settings})===JSON.stringify(original.manualMemory)){migrated.manualMemory.settings={...migrated.manualMemory.settings,...value.settings};continue;}
@@ -6300,7 +6581,10 @@
         if(!body?.sessionTitlePattern){const session=await saveSession(normalizeSession({...body,id:makeId('sess'),createdAt:nowIso(),updatedAt:nowIso(),messages:[]}),{allowCreate:true});return ok(session);}
         return ok(await createSessionWithDeviceTitle(body||{}));
       }
-      if(path==='/sessions/import'&&method==='POST'){const s=normalizeSession({...body,id:makeId('sess'),title:`${text(body?.title||'导入剧情')} · 导入`,createdAt:nowIso(),updatedAt:nowIso()});await verifyProtocolDependencies(s);return ok(await saveSession(s,{allowCreate:true}));}
+      if(path==='/sessions/import'&&method==='POST'){const newId=makeId('sess'),graph=body?.storyMemoryV2?clone(MimaStoryMemory.validate(body.storyMemoryV2)):null;if(graph)for(const node of graph.nodes){
+        if(!body.id||node.sessionId!==body.id)throw new ApiError('E_STORY_MEMORY_OWNER','分段记忆不属于导入剧情，已停止导入。');
+        node.sessionId=newId;
+      }const s=normalizeSession({...body,...(graph?{storyMemoryV2:graph}:{}),contextIntent:body?.contextIntent?{...body.contextIntent,status:'paused'}:null,id:newId,title:`${text(body?.title||'导入剧情')} · 导入`,createdAt:nowIso(),updatedAt:nowIso()});resetImportedLayerPermission(s);await verifyProtocolDependencies(s);return ok(await saveSession(s,{allowCreate:true}));}
       let m=pathIdMatch(path,/^\/sessions\/([^/]+)\/canonical-view$/);
       if(m&&method==='GET'){
         // Normal GET uses the tab-local projected state. Regeneration requires
@@ -6353,6 +6637,7 @@
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/recover-stream-ledger$/);if(m&&method==='POST')return ok(await restoreFailedStreamLedger(m[1],body||{}));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/recover-reply\/html-repair$/);if(m&&method==='POST')return ok(await prepareRejectedHtmlRepair(m[1],body?.diagnosticId));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/prompt-preview$/);if(m&&method==='POST'){await refreshPersistedSession(m[1]);return ok(await previewPrompt(m[1],body||{}));}
+      m=pathIdMatch(path,/^\/sessions\/([^/]+)\/context-plan$/);if(m&&method==='POST'){await refreshPersistedSession(m[1]);return ok(await previewPrompt(m[1],{draft:body?.draft,directorNote:body?.directorNote,countTokensOnly:true,includeMemoryPlan:true,signal}));}
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/token-estimate$/);if(m&&method==='POST')return ok(await estimatePromptTokens(m[1],{draft:body?.draft,directorNote:body?.directorNote,signal}));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/opening$/);if(m&&method==='POST')return ok(await addOpening(m[1],body?.content||''));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/messages\/([^/]+)\/short-protocol$/);
@@ -6367,6 +6652,20 @@
       if(m&&method==='DELETE')return ok(await deleteMessage(m[1],m[2]));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/messages\/([^/]+)\/versions\/(\d+)\/restore$/);if(m&&method==='POST')return ok(await restoreMessageVersion(m[1],m[2],Number(m[3]),body||{}));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/memory$/);if(m&&method==='PATCH')return ok(await updateManualMemory(m[1],body||{}));
+      m=pathIdMatch(path,/^\/sessions\/([^/]+)\/memory\/layers\/plan$/);if(m&&method==='POST')return ok(await previewMemoryPlan('story_layers',m[1],body||{}));
+      m=pathIdMatch(path,/^\/sessions\/([^/]+)\/memory\/layers\/run$/);if(m&&method==='POST')return ok(await runRecordedMemory('story_layers',m[1],body||{},signal,progress));
+      m=pathIdMatch(path,/^\/sessions\/([^/]+)\/memory\/layers$/);if(m&&method==='POST'){
+        await refreshPersistedSession(m[1]);const latest=getSession(m[1]);if(!latest)throw new ApiError('E_STORY_SESSION_MISSING','剧情已不存在');
+        if(latest.contextIntent?.status==='running')throw new ApiError('E_CONTEXT_INTENT_PENDING','发送前整理正在运行');
+        if(Number(body?.graphRevision)!==MimaStoryMemory.graph(latest).graphRevision)throw new ApiError('E_STORY_MEMORY_GRAPH_CHANGED','图版本已变，请刷新');
+        return ok(await saveSession({...latest,storyMemoryV2:MimaStoryMemory.edit(latest,body.action,body.id,body.text)}));
+      }
+      m=pathIdMatch(path,/^\/sessions\/([^/]+)\/context-intent\/release$/);if(m&&method==='POST'){
+        await refreshPersistedSession(m[1]);const latest=getSession(m[1]);
+        if(!latest||body?.intentId!==latest.contextIntent?.id)throw new ApiError('E_CONTEXT_INTENT_CHANGED','发送意图已改变');
+        const job=await MimaLocalStore.getMemoryJob(m[1],'story_layers');if(job?.status==='running'&&job.leaseUntilEpoch>Date.now())throw new ApiError('E_MEMORY_JOB_PENDING','整理任务还在运行，请等待或停止原任务');
+        return ok(await saveSession({...latest,contextIntent:{...latest.contextIntent,status:'paused'}}));
+      }
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/memory\/plan$/);if(m&&method==='POST')return ok(await previewMemoryPlan(body?.kind==='facts'?'facts':'core',m[1],body?.options||{}));
       m=pathIdMatch(path,/^\/sessions\/([^/]+)\/memory\/core$/);if(m&&method==='POST')return ok(await runRecordedMemory('core',m[1],body||{},signal,progress));
       if(m&&method==='DELETE')return ok(await deleteCoreMemory(m[1]));
@@ -6416,7 +6715,7 @@
       if(path==='/presets'&&method==='GET')return ok(state.presets);
       if(path==='/presets'&&method==='POST')return ok(await savePreset(body||{},null));
       m=resourcePathMatch(path,/^\/presets\/([^/]+)$/);if(m&&method==='PATCH'){const old=getPreset(m[1]);return old?ok(await savePreset({...old,...body,id:m[1]},body?.expectedToken)):fail('未找到预设');}
-      if(m&&method==='DELETE')return ok(await deleteResource('presets',m[1],(db,id)=>{for(const s of db.sessions)if(s.presetIds.includes(id)){s.presetIds=s.presetIds.filter(x=>x!==id);const binding=s.promptSettings?.displayContract;if(binding?.presetId===id)unlinkDisplayPreset(binding,getPreset(id));s.recordRevision++;}for(const p of db.novelProjects)if(p.presetIds.includes(id)){p.presetIds=p.presetIds.filter(x=>x!==id);p.recordRevision++;}}));
+      if(m&&method==='DELETE')return ok(await deleteResource('presets',m[1],null,body||{}));
 
       m=path.match(/^\/resource-categories\/(css|presets|worldbook)$/);if(m&&method==='GET')return ok({records:categoryView(state,m[1]),storeRevision:state.storeRevision});
       if(m&&method==='POST')return ok(await changeCategories(m[1],body||{}));
@@ -6469,8 +6768,7 @@
         return ok(await saveRegexPack(pack,{repair:true}));
       }
       m=resourcePathMatch(path,/^\/regex-packs\/([^/]+)$/);if(m&&method==='PATCH'){const old=getRegexPack(m[1]);return old?ok(await saveRegexPack({...old,...body,id:m[1]})):fail('未找到正则包');}
-      if(m&&method==='DELETE')return ok(await deleteResource('regexPacks',m[1],(db,id)=>{for(const sess of db.sessions){const binding=sess.promptSettings?.displayContract;if(!sess.regexPackIds.includes(id)&&binding?.packId!==id)continue;
-        sess.regexPackIds=sess.regexPackIds.filter(x=>x!==id);if(binding?.packId===id)delete sess.promptSettings.displayContract;sess.recordRevision++;sess.updatedAt=nowIso();}}));
+      if(m&&method==='DELETE')return ok(await deleteResource('regexPacks',m[1],null,body||{}));
 
       if(path==='/worldbooks'&&method==='GET')return ok(state.worldbooks);
       if(path==='/worldbooks'&&method==='POST')return ok(await saveWorldbook(body||{}));
@@ -6506,6 +6804,14 @@
     return snapshot;
   }
   function validateLibrary(raw){return window.MimaLocalStore.validateLibrary(raw);}
+  function resetImportedLayerPermission(session){
+    const p=session.promptSettings.storyMemoryPolicy;
+    if(p.mode==='auto')p.mode='confirm';
+    if(p.mergeMode==='auto')p.mergeMode='confirm';
+    if(session.contextIntent)session.contextIntent.status='paused';
+    if(session.storyMemoryV2)MimaStoryMemory.view(session);
+    return session;
+  }
   async function prepareLibraryImport(raw,{templatePolicy='replace',mergeMode='replace'}={}){
     const verified=validateLibrary(raw);
     if(!['replace','preserve','merge'].includes(templatePolicy))throw new ApiError('E_TEMPLATE_IMPORT_POLICY','未知的模板恢复策略，未写入资料库');
@@ -6514,6 +6820,7 @@
     const rawBefore=await window.MimaLocalStore.exportAll();
     const before=normalizeState(rawBefore);
     let next=normalizeState(verified);
+    for(const imported of next.sessions)resetImportedLayerPermission(imported);
     before.presets=presetBackupRows(rawBefore.presets,before.presets);
     if(verified.schemaVersion===4)next.presets=presetBackupRows(verified.presets,next.presets);
     for(const session of next.sessions)await verifyProtocolDependencies(session);
@@ -6628,5 +6935,5 @@
 
   window.MimaMemoryContracts=Object.freeze({normalizeManualMemory});
   // Normalized CSS presets contain scalar fields; copy their records without serializing History or immutable CSS strings.
-  window.MimaStandalone={getPlayTools:()=>({theaterCards:state.theaterCards.map(p=>({...p})),quickCommands:state.quickCommands.map(p=>({...p}))}),init,handle,previewMemoryPlan,memorySourceParts,memoryWorkPlan,runRecordedMemory,memorySourceFingerprint,memoryFactSignature,manualReplyFingerprint,isManuallyRecoveredReply,getApiConfig,saveApiConfig,validateApiConfigSnapshot,replaceApiConfigSnapshot,captureApiConfigBytes,restoreApiConfigBytes,apiCapacityIdentity,effectiveRequestConfig,buildEndpoints,listModels,listModelsWithConfig,testApi,callModel,callModelWithConfig,makeApiBody,auditRequestBody,auditSourceDecisionLedger:finalSourceLedger,estimateRequestTokens,extractUsageMetrics,validateStoryReply,classifyStoryReply,applyRegexForSession,applyRegexForSessionAsync,applyRegexBatchForSessionAsync,applyDisplayBatchForSessionAsync,nativeDisplayProjection,activeDisplayContract,protocolDisplayResources,continuationSource,validateSessionReply,hasActiveRegexForSession,resolveMacrosForSession,compileUserInputForPrompt,exportLibrary,importLibrary,previewLibraryImport,validateLibrary,assemble,getLastUsage,getPhoneResources:()=>({masks:clone(state.masks),presets:clone(state.presets),worldbooks:clone(state.worldbooks),themeSettings:clone(state.themeSettings),storeRevision:state.storeRevision}),getThemeSettings:()=>({...clone(state.themeSettings),selectionRevision:state.__cssSelectionRevision}),cssSelectionIdentity,getResourceCategoryList:kind=>categorySpec[kind]?categoryView(state,kind):[],getPromptInputRevision:id=>({recordRevision:getSession(id)?.recordRevision??null,resourceSignature:promptResourceSignature(state.__resourceSignature),unverifiedResourceRevision:state.__resourceSignature==null?[state.storeRevision,state.__cssSelectionRevision]:null}),getStoreRevision:()=>state.storeRevision,getAppearanceRevision:()=>state.__appearanceRevision,getCssAppearance:()=>({themeSettings:clone(state.themeSettings),cssPresets:state.cssPresets.map(p=>({...p}))}),getState:()=>clone(state)};
+  window.MimaStandalone={resolveContextBudget:promptBudget,getPlayTools:()=>({theaterCards:state.theaterCards.map(p=>({...p})),quickCommands:state.quickCommands.map(p=>({...p}))}),init,handle,previewMemoryPlan,memorySourceParts,memoryWorkPlan,runRecordedMemory,memorySourceFingerprint,memoryFactSignature,manualReplyFingerprint,isManuallyRecoveredReply,getApiConfig,saveApiConfig,validateApiConfigSnapshot,replaceApiConfigSnapshot,captureApiConfigBytes,restoreApiConfigBytes,apiCapacityIdentity,effectiveRequestConfig,buildEndpoints,listModels,listModelsWithConfig,testApi,callModel,callModelWithConfig,makeApiBody,auditRequestBody,auditSourceDecisionLedger:finalSourceLedger,estimateRequestTokens,extractUsageMetrics,validateStoryReply,classifyStoryReply,applyRegexForSession,applyRegexForSessionAsync,applyRegexBatchForSessionAsync,applyDisplayBatchForSessionAsync,nativeDisplayProjection,activeDisplayContract,protocolDisplayResources,continuationSource,validateSessionReply,hasActiveRegexForSession,resolveMacrosForSession,compileUserInputForPrompt,exportLibrary,importLibrary,previewLibraryImport,validateLibrary,assemble,getLastUsage,getPhoneResources:()=>({masks:clone(state.masks),presets:clone(state.presets),worldbooks:clone(state.worldbooks),themeSettings:clone(state.themeSettings),storeRevision:state.storeRevision}),getThemeSettings:()=>({...clone(state.themeSettings),selectionRevision:state.__cssSelectionRevision}),cssSelectionIdentity,getResourceCategoryList:kind=>categorySpec[kind]?categoryView(state,kind):[],getPromptInputRevision:id=>({recordRevision:getSession(id)?.recordRevision??null,resourceSignature:promptResourceSignature(state.__resourceSignature),unverifiedResourceRevision:state.__resourceSignature==null?[state.storeRevision,state.__cssSelectionRevision]:null}),getStoreRevision:()=>state.storeRevision,getAppearanceRevision:()=>state.__appearanceRevision,getCssAppearance:()=>({themeSettings:clone(state.themeSettings),cssPresets:state.cssPresets.map(p=>({...p}))}),getState:()=>clone(state)};
 })();

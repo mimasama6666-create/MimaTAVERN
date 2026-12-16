@@ -1,13 +1,14 @@
 {
   "application": "MimaTAVERN",
-  "revision": "R51-R22-V12-REPAIR18",
-  "date": "2026-12-14",
-  "source_base": "R51-R22-V12-REPAIR17 Production",
-  "production_base_sha256": "f99bec6bd736d98fb1b5d81c30433ba17560d0b8a901628f2ae835675647cb8f",
+  "revision": "R51-R22-V12-REPAIR22",
+  "date": "2026-12-16",
+  "source_base": "R51-R22-V12-REPAIR21 ContextMemory candidate",
+  "production_base_sha256": "7454bf77393f3cec6ce310b77421c34fcd9594c42bfb8e5f1361eebea3c79058",
   "verified_repair12_production_sha256": "5864f34332356b56f493c70659e1a44db4d7a9bb6325148fccb65fef3fa0b762",
   "repository_tooling_base_sha256": "d82e285b59fa298d8a94e32cbec230eb50081eb3a92ea319fc03eb5863f40b74",
   "user_resources": "explicit import only",
   "presentation_reference": "REPAIR17 scroll, density projection, background ownership and scaling preserved; viewport geometry and presentation sampling settle together",
-  "validation_status": "Targeted Chromium production modules: same V40 55-row fixture A/B at two history sizes, diagnostic off and on, dynamic author CSS, editor/composer, expanded input and zoom. Actual iOS heat, intermittent paint, native keyboard offset and accessory remain open.",
-  "diagnostic_overlay": "Existing opt-in diagnostic; source-class counters only, no continuous sampling when off"
+  "validation_status": "WebKitGTK UI and IndexedDB verified with a local simulated provider. No physical iOS or live provider tests.",
+  "diagnostic_overlay": "Existing opt-in diagnostic; source-class counters only, no continuous sampling when off",
+  "context_memory": "Unified estimated budget, source-validated layered memory graph, coordinated send and existing journal/CAS; existing history retained."
 }

@@ -710,7 +710,7 @@
     return {id:s.id,title:s.title,mode:s.mode,canonLevel:s.canonLevel,status:s.status,
       createdAt:s.createdAt,updatedAt:s.updatedAt,messageCount:Array.isArray(s.messages)?s.messages.length:0,
       recordRevision:Number(s.recordRevision)||0,customCssSelectionRevision:Number(s.customCssSelectionRevision)||0,customCssId:s.customCssId||null,customCssEnabled:s.customCssEnabled!==false,presetIds:s.presetIds||[],worldbookIds:s.worldbookIds||[],
-      regexPackIds:s.regexPackIds||[],loadedUserMaskId:s.loadedUserMaskId||null,loadedCharMaskId:s.loadedCharMaskId||null};
+      regexPackIds:s.regexPackIds||[],summaryPresetIds:s.manualMemory?.settings?.summaryContext?.presetIds||[],displayPresetId:s.promptSettings?.displayContract?.presetId||null,displayPackId:s.promptSettings?.displayContract?.packId||null,loadedUserMaskId:s.loadedUserMaskId||null,loadedCharMaskId:s.loadedCharMaskId||null};
   }
   function verifiedSessionHead(head,baseRev=null){
     if(!head||head.version!==1||!Number.isSafeInteger(head.baseRevision)||
@@ -881,7 +881,7 @@
     })().catch(e=>{partitionPromise=null;throw e;});
     return partitionPromise;
   }
-  async function loadSessionRecord(id,{withRevision=false}={}){
+  async function loadSessionRecord(id,{withRevision=false,raw=false}={}){
     await ensureSessionPartition();if(typeof id!=='string'||!id)throw Error('E_SESSION_ID_INVALID');
     const db=await openDb();return new Promise((resolve,reject)=>{
       const tx=db.transaction(STORE,'readonly'),kv=tx.objectStore(STORE),h=kv.get(SESSION_HEAD_KEY),r=kv.get(SESSION_PREFIX+id),a=kv.get(APPEARANCE_META_KEY),b=kv.get(BASE_REVISION_KEY),p=kv.get(PRESETS_KEY),t=kv.get(TEMPLATE_META_KEY),c=kv.get(CSS_SELECTION_KEY);
@@ -900,7 +900,7 @@
         if(!s||s.id!==id||Number(s.recordRevision||0)!==head.directory[index].recordRevision)
           throw Error('E_SESSION_PARTITION_RECORD_MISSING');
         const deleted=new Set(assertAppearanceMeta(a.result,head.baseRevision).deletedCssIds);
-        const projected=deleted.has(s.customCssId)?{...s,customCssId:null,customCssEnabled:false,
+        const projected=!raw&&deleted.has(s.customCssId)?{...s,customCssId:null,customCssEnabled:false,
           recordRevision:(Number(s.recordRevision)||0)+1}:s;
         result=withRevision?{session:projected,storeRevision:globalRevisionLight(b.result.revision,a.result,p.result,t.result,head),baseRevision:head.baseRevision,
           resourceSignature:resourceSignature(b.result.revision,a.result.storeRevision,p.result.storeRevision,t.result.storeRevision,verifiedCssSelection(c.result).selectionRevision)}:projected;
@@ -1141,14 +1141,20 @@
   // Resource changes touch independent overlays and *only* Session records whose
   // compact directory rows actually reference a removed ID. No History scan and
   // no sequence of non-atomic single DELETE requests.
-  async function commitBulkDelete(kind,ids,expectedRevision,{legacySessions=[]}={}){
+  async function commitBulkDelete(kind,ids,expectedRevision,{legacySessions=[],expectedRecords=null,legacySensitive=false}={}){
     const migrated=new Map(legacySessions.map(row=>[row.id,row]));
-    if(!['css','presets','worldbook','sessions'].includes(kind)||!Array.isArray(ids)||!ids.length||
+    if(!['css','presets','worldbook','regexPacks','sessions'].includes(kind)||!Array.isArray(ids)||!ids.length||
        ids.some(id=>typeof id!=='string'||!id)||new Set(ids).size!==ids.length||
        !Number.isSafeInteger(expectedRevision)||expectedRevision<0)
       throw Error('E_BULK_DELETE_INVALID: 选择无效，原件未变更');
     await ensureCssMigrated();
     const selected=new Set(ids),db=await openDb();
+    const targeted=kind==='presets'||kind==='regexPacks';
+    const expected=expectedRecords===null?null:new Map(expectedRecords.map(row=>[row.id,row]));
+    const refKey=kind==='presets'?'presetIds':kind==='regexPacks'?'regexPackIds':'worldbookIds';
+    const usesRow=row=>kind==='css'?selected.has(row.customCssId):kind==='sessions'?false:
+      (Array.isArray(row[refKey])&&row[refKey].some(id=>selected.has(id)))||
+      (kind==='presets'&&(selected.has(row.displayPresetId)||(Array.isArray(row.summaryPresetIds)&&row.summaryPresetIds.some(id=>selected.has(id)))))||(kind==='regexPacks'&&selected.has(row.displayPackId));
     return new Promise((resolve,reject)=>{
       const tx=db.transaction(STORE,'readwrite'),kv=tx.objectStore(STORE),data=new Map();
       let pending=0,issue=null,receipt=null,writing=false;
@@ -1168,11 +1174,7 @@
         head:SESSION_HEAD_KEY,organization:ORG_KEY,sessionIds:SESSION_IDS_KEY};
       for(const [tag,key] of Object.entries(snapshot))read(key,tag,tag==='head'?head=>{
         const rows=verifiedSessionHead(head).directory;
-        const needed=kind==='sessions'?ids:rows.filter(row=>{
-          if(kind==='css')return selected.has(row.customCssId);
-          const refs=kind==='presets'?row.presetIds:row.worldbookIds;
-          return Array.isArray(refs)&&refs.some(id=>selected.has(id));
-        }).map(row=>row.id);
+        const needed=kind==='sessions'?ids:rows.filter(usesRow).map(row=>row.id);
         for(const id of needed)read(SESSION_PREFIX+id,'session:'+id);
       }:tag==='presets'&&kind==='presets'?head=>{
         for(const id of assertPresetsOverlay(head).changes.filter(id=>selected.has(id)))
@@ -1197,11 +1199,15 @@
            JSON.stringify(data.get('sessionIds'))!==JSON.stringify(head.ids))
           throw Error('E_BULK_DELETE_DIRECTORY_CONFLICT');
         const rev=globalRevisionLight(oldBaseRev,oldMeta,preset,oldTemplateMeta,head);
-        if(rev!==expectedRevision)
+        // Ordinary resource unlinking only depends on the selected record and
+        // latest referenced Sessions. Legacy history proof, however, must retain
+        // the preflight CAS across all dependencies; never reuse stale proof.
+        if((!targeted||!expected||legacySensitive)&&rev!==expectedRevision)
           throw Error('E_BULK_DELETE_CONFLICT: 资料库或剧情已在其他窗口更新，整批取消，请刷新选择');
         const catalog=kind==='sessions'?head.ids:
           kind==='css'?validCssCatalog(data.get('cssCatalog')).entries.map(x=>x.id):
           kind==='worldbook'?base.worldbooks.map(x=>x.id):
+          kind==='regexPacks'?base.regexPacks.map(x=>x.id):
           [...new Set([...base.presets.map(x=>x.id),...preset.changes])];
         if(ids.some(id=>!catalog.includes(id)))
           throw Error('E_BULK_DELETE_MISSING: 选中的记录已变化，整批未删除');
@@ -1209,12 +1215,20 @@
           const row=data.get('preset:'+id);
           if(!row||row.id!==id||typeof row.content!=='string')throw Error('E_BULK_DELETE_PRESET_FRAGMENT_INVALID');
         }
-        const stamp=new Date().toISOString(),rebase=kind==='presets'||kind==='worldbook';
+        if(targeted&&expected){
+          if(expected.size!==selected.size)throw Error('E_BULK_DELETE_BASELINE_INVALID');
+          for(const id of ids){
+            const current=kind==='presets'?(data.get('preset:'+id)||base.presets.find(row=>row.id===id)):base.regexPacks.find(row=>row.id===id);
+            if(!current||!expected.has(id)||JSON.stringify(current)!==JSON.stringify(expected.get(id)))
+              throw Error('E_BULK_DELETE_RECORD_CONFLICT: 所选资源已被其他窗口修改，未删除');
+          }
+        }
+        const stamp=new Date().toISOString(),rebase=kind==='presets'||kind==='worldbook'||kind==='regexPacks';
         const newBaseRev=oldBaseRev+(rebase?1:0);
         if(newBaseRev>=Number.MAX_SAFE_INTEGER)throw Error('E_BULK_DELETE_REVISION_OVERFLOW');
         const unlinkIds=values=>Array.isArray(values)?values.filter(id=>!selected.has(id)):values;
         const detachPreset=binding=>{const old=data.get('preset:'+binding.presetId)||base.presets.find(p=>p.id===binding.presetId);return {...binding,presetId:'',...(binding.version!==3&&binding.numbered&&!binding.numberedSample&&old?.content?{numberedSample:old.content}:{})};};
-        let changedSessions=0;
+        let changedSessions=0;const sessionRecords=[];
         const newRows=head.directory.map((meta,i)=>{
           const deleting=kind==='sessions'&&selected.has(meta.id);
           if(deleting){const row=data.get('session:'+meta.id);
@@ -1227,21 +1241,29 @@
             kv.delete(SESSION_PREFIX+meta.id);changedSessions++;return null;
           }
           let next=null;
-          const uses=kind==='css'?selected.has(meta.customCssId):
-            kind==='presets'?Array.isArray(meta.presetIds)&&meta.presetIds.some(id=>selected.has(id)):
-            kind==='worldbook'?Array.isArray(meta.worldbookIds)&&meta.worldbookIds.some(id=>selected.has(id)):false;
+          const uses=usesRow(meta);
           if(uses){const row=data.get('session:'+meta.id);
             if(!row||row.id!==meta.id||Number(row.recordRevision||0)!==meta.recordRevision)
               throw Error('E_BULK_DELETE_SESSION_CONFLICT: 引用剧情被更改，整批取消');
-            // Resource unlinking during a live reply can invalidate the reply's
-            // canonical owner; block the whole transaction rather than racing it.
-            if(sessionGenerationUnsettled(row))
-              throw Error('E_BULK_DELETE_GENERATING: 有剧情正在使用选中资源生成，整批取消');
+            const frozen=migrated.get(row.id);
+            if(frozen&&frozen.recordRevision!==row.recordRevision)throw Error('E_LEGACY_DELETE_CONFLICT');
+            // Prepared requests own frozen inputs. Settlement rebases generated
+            // messages onto the latest settings, so a mount-only unlink is safe.
+            // History annotation is different: never mutate a pending source.
+            if(sessionGenerationUnsettled(row)&&(!targeted||frozen))
+              throw Error('E_BULK_DELETE_GENERATING: 剧情「'+(row.title||row.id)+'」有未结算的生成任务；请先结算或在任务记录中释放未知任务，再删除资源。原数据未变更');
             if(kind==='css')next={...row,customCssId:null,customCssEnabled:false};
-            else if(kind==='presets'){const frozen=migrated.get(row.id);if(frozen&&frozen.recordRevision!==row.recordRevision)throw Error('E_LEGACY_DELETE_CONFLICT');next={...(frozen||row),presetIds:unlinkIds(row.presetIds)};const binding=next.promptSettings?.displayContract;if(binding&&selected.has(binding.presetId)){next.promptSettings={...next.promptSettings,displayContract:detachPreset(binding)};}}
-            else next={...row,worldbookIds:unlinkIds(row.worldbookIds)};
+            else {
+              next={...(frozen||row),[refKey]:unlinkIds(row[refKey])};
+              const binding=next.promptSettings?.displayContract;
+              const summary=next.manualMemory?.settings?.summaryContext;
+              if(kind==='presets'&&Array.isArray(summary?.presetIds)&&summary.presetIds.some(id=>selected.has(id)))next.manualMemory={...next.manualMemory,settings:{...next.manualMemory.settings,summaryContext:{...summary,presetIds:unlinkIds(summary.presetIds)}}};
+              if(kind==='presets'&&binding&&selected.has(binding.presetId))next.promptSettings={...next.promptSettings,displayContract:detachPreset(binding)};
+              if(kind==='regexPacks'&&binding&&selected.has(binding.packId)){next.promptSettings={...next.promptSettings};delete next.promptSettings.displayContract;}
+            }
             next.recordRevision=meta.recordRevision+1;next.updatedAt=stamp;
             kv.put(next,SESSION_PREFIX+meta.id);changedSessions++;
+            if(targeted)sessionRecords.push(app.deletedCssIds.includes(next.customCssId)?{...next,customCssId:null,customCssEnabled:false,recordRevision:next.recordRevision+1}:next);
           }
           return next?sessionDirectoryRow(next):meta;
         }).filter(Boolean);
@@ -1279,7 +1301,8 @@
           const nextBase={...base,storeRevision:newBaseRev};
           if(kind==='presets')nextBase.presets=base.presets.filter(x=>!selected.has(x.id));
           if(kind==='worldbook')nextBase.worldbooks=base.worldbooks.filter(x=>!selected.has(x.id));
-          nextBase.novelProjects=(base.novelProjects||[]).map(p=>{
+          if(kind==='regexPacks')nextBase.regexPacks=base.regexPacks.filter(x=>!selected.has(x.id));
+          if(kind!=='regexPacks')nextBase.novelProjects=(base.novelProjects||[]).map(p=>{
             const key=kind==='presets'?'presetIds':'worldbookIds';
             if(!Array.isArray(p[key])||!p[key].some(id=>selected.has(id)))return p;
             return {...p,[key]:unlinkIds(p[key]),recordRevision:(Number(p.recordRevision)||0)+1,updatedAt:stamp};
@@ -1301,13 +1324,18 @@
         const originals=oldTemplate?oldTemplate.templates:base.settingTemplates;
         let updatedTemplates=0;
         const updated=originals.map(template=>{
-          const config=template.config||{},key=kind==='css'?'customCssId':kind==='presets'?'presetIds':'worldbookIds';
+          const config=template.config||{},key=kind==='css'?'customCssId':refKey;
+          const binding=config.promptSettings?.displayContract;
           const linked=kind==='sessions'?false:
             kind==='css'?selected.has(config.customCssId):
-            Array.isArray(config[key])&&config[key].some(id=>selected.has(id));
+            (Array.isArray(config[key])&&config[key].some(id=>selected.has(id)))||
+            (kind==='presets'&&selected.has(binding?.presetId))||(kind==='regexPacks'&&selected.has(binding?.packId));
           if(!linked)return template;
           updatedTemplates++;
-          const nextConfig=kind==='css'?{...config,customCssId:null,customCssEnabled:false}:{...config,[key]:unlinkIds(config[key])};const binding=nextConfig.promptSettings?.displayContract;if(kind==='presets'&&binding&&selected.has(binding.presetId)){nextConfig.promptSettings={...nextConfig.promptSettings,displayContract:detachPreset(binding)};}return {...template,config:nextConfig,revision:(Number(template.revision)||0)+1,updatedAt:stamp};
+          const nextConfig=kind==='css'?{...config,customCssId:null,customCssEnabled:false}:{...config,...(Array.isArray(config[key])?{[key]:unlinkIds(config[key])}:{})};
+          if(kind==='presets'&&binding&&selected.has(binding.presetId))nextConfig.promptSettings={...nextConfig.promptSettings,displayContract:detachPreset(binding)};
+          if(kind==='regexPacks'&&binding&&selected.has(binding.packId)){nextConfig.promptSettings={...nextConfig.promptSettings};delete nextConfig.promptSettings.displayContract;}
+          return {...template,config:nextConfig,revision:(Number(template.revision)||0)+1,updatedAt:stamp};
         });
         if(updatedTemplates||rebase){
           const nextTemplateRev=(oldTemplate?.storeRevision??oldBaseRev)+(rebase?1:0)+(updatedTemplates?1:0);
@@ -1318,7 +1346,8 @@
         const bumpedBase=oldBaseRev+(rebase?1:0);
         const newRev=rev+(rebase?1:0)+(kind==='css'?1:0)+(changedSessions?1:0)+(updatedTemplates?1:0);
         receipt={kind,deleted:ids.length,ids:ids.slice(),affectedSessions:changedSessions,
-          affectedTemplates:updatedTemplates,storeRevision:newRev,baseRevision:bumpedBase};
+          affectedTemplates:updatedTemplates,storeRevision:newRev,baseRevision:bumpedBase,
+          ...(targeted?{sessionRecords,affectedSessionIds:sessionRecords.map(row=>row.id),legacySessionIds:[...migrated.keys()]}:{})};
       }catch(e){fail(e)}}
       tx.oncomplete=()=>{db.close();resolve(receipt)};
       tx.onabort=()=>{db.close();reject(issue||tx.error||Error('E_BULK_DELETE_TX_ABORT'))};
@@ -1835,6 +1864,7 @@
         if(s.manualMemory.core)mustString(s.manualMemory.core.content,`${at}.manualMemory.core.content`,version>=4);
         mustRecord(s.manualMemory.settings, `${at}.manualMemory.settings`,version>=4);
       }
+      if(s.storyMemoryV2!==undefined){window.MimaStoryMemory.validate(s.storyMemoryV2);window.MimaStoryMemory.view(s);}
       mustRecord(s.storyState, `${at}.storyState`,version>=4);
       mustRecord(s.promptSettings, `${at}.promptSettings`,version>=4);
     }});
@@ -2488,6 +2518,7 @@
     if(expectedReferenceContract!==null&&referenceContract!==expectedReferenceContract)throw new Error('E_MEMORY_REFERENCE_CHANGED_BEFORE_REQUEST');
     return memoryJobTransaction(sessionId,kind,(old,kv,tx)=>{
       const live=old?.status==='running'&&Number(old.leaseUntilEpoch||0)>Date.now();
+      if(kind==='story_layers'&&!options?.retryUnknown&&old&&old.status!=='committed'&&(old.checkpoints||[]).some(c=>c.stage?.endsWith('_request')&&!(old.checkpoints||[]).some(d=>d.stage===c.stage.replace(/_request$/,'_received')||d.stage===c.stage.replace(/_request$/,'_reused_durable'))))throw new Error('E_MEMORY_LAYER_OUTCOME_UNKNOWN: 原付费阶段未确认，必须人工核对后明确重试');
       if(live)throw new Error('E_MEMORY_JOB_PENDING: 另一个尚有租约的 attempt 正在运行；不能竞争结算');
       if(old?.status==='running'&&Number(old.recoveryCount||0)>=3)throw new Error('E_MEMORY_RECOVERY_LIMIT: 连续恢复已达到上限，请检查后台任务错误记录并人工操作');
       const sameSource=old?.sourceHash===sourceHash&&old?.configSignature===configSignature&&JSON.stringify(old?.options)===JSON.stringify(options);
@@ -2520,6 +2551,8 @@
         try{
           if(memoryReferenceContract(sr.result,sessionId,referenceSelection)!==referenceContract){tx.abort();return;}
           const liveSession=sr.result.sessions.find(x=>x?.id===sessionId);
+          if(kind==='story_layers'&&(liveSession?.promptSettings?.storyMemoryPolicy?.mode==='legacy'||JSON.stringify(window.MimaStoryMemory.graph(liveSession))!==targetBaseline||(options?.preSend&&(liveSession.contextIntent?.status!=='running'||liveSession.contextIntent?.id!==options.intentId)))){tx.abort();return;}
+          if(kind==='rolling'&&liveSession?.promptSettings?.storyMemoryPolicy?.mode&&liveSession.promptSettings.storyMemoryPolicy.mode!=='legacy'){tx.abort();return;}
           if(!Array.isArray(liveSession?.messages)||liveSession.messages.length<sourceCount||
              window.MimaStandalone?.memorySourceFingerprint?.(liveSession.messages,sourceCount)!==sourceFingerprint){tx.abort();return;}
           kv.put(job,jobKey(sessionId,kind));
@@ -2581,6 +2614,25 @@
           const baselineMemory=contract.normalizeManualMemory(snapshot.manualMemory||{});
           if(job.kind==='facts'&&JSON.stringify(currentMemory.facts)!==JSON.stringify(baselineMemory.facts)){fail('E_MEMORY_FACTS_CONFLICT');return;}
           if(job.kind==='core'&&(JSON.stringify(currentMemory.core)!==JSON.stringify(baselineMemory.core)||(job.options?.source==='facts'&&JSON.stringify(currentMemory.facts)!==JSON.stringify(baselineMemory.facts)))){fail('E_MEMORY_CORE_CONFLICT');return;}
+          if(job.kind==='story_layers'){
+            try{
+              const graph=window.MimaStoryMemory.graph(latest);
+              if(latest.promptSettings?.storyMemoryPolicy?.mode==='legacy'||JSON.stringify(graph)!==active.targetBaseline||(active.options?.preSend&&(latest.contextIntent?.status!=='running'||latest.contextIntent?.id!==active.options.intentId))||
+                 JSON.stringify(latest.promptSettings?.storyMemoryPolicy)!==JSON.stringify(snapshot.promptSettings?.storyMemoryPolicy)||
+                 latest.promptSettings?.historyHtmlMode!==snapshot.promptSettings?.historyHtmlMode||
+                 latest.promptSettings?.contextTrimBatchRounds!==snapshot.promptSettings?.contextTrimBatchRounds||
+                 latest.promptSettings?.contextMinRecentRounds!==snapshot.promptSettings?.contextMinRecentRounds)throw new Error('E_STORY_MEMORY_GRAPH_CONFLICT');
+              if(active.options?.operations?.some(op=>op.type==='replace')&&
+                 (latest.recordRevision!==snapshot.recordRevision||!(active.checkpoints||[]).some(c=>c.stage==='replacement_budget_checked')))
+                throw new Error('E_STORY_MEMORY_REPLACE_CONFLICT');
+              const proposed=window.MimaStoryMemory.validate(patch.storyMemoryV2);
+              const receipt=proposed.operationReceipts.at(-1);
+              if(proposed.graphRevision!==graph.graphRevision+1||receipt?.jobId!==job.id||receipt?.attemptId!==job.attemptId||receipt?.planDigest!==active.options?.approvedPlanDigest||
+                 !(active.checkpoints||[]).some(c=>c.stage==='layer_candidate_validated'))throw new Error('E_STORY_MEMORY_GRAPH_CANDIDATE');
+              window.MimaStoryMemory.view(latest,proposed);
+            }catch(e){fail(e.message||'E_STORY_MEMORY_GRAPH_CONFLICT');return;}
+          }
+          if(job.kind==='rolling'&&latest.promptSettings?.storyMemoryPolicy?.mode&&latest.promptSettings.storyMemoryPolicy.mode!=='legacy'){fail('E_STORY_MEMORY_LEGACY_DISABLED');return;}
           if(job.kind==='rolling'&&(latest.rollingSummary!==snapshot.rollingSummary||latest.lastSummarizedIndex!==snapshot.lastSummarizedIndex)){fail('E_MEMORY_ROLLING_CONFLICT');return;}
           let currentPatch=patch;
           if(job.kind==='facts'||job.kind==='core'){
@@ -2647,6 +2699,7 @@
           const review={stage:reviewStageId,time:stamp,sourceCount:fullCount,
             sourceStartIndex,sourceEndExclusive,sourceCoverageHash,startRound:candidate.startRound??null,endRound:candidate.endRound??null,
             messageIds:slice.map(x=>x.id),reason:candidate.reason,editChars:text.length,...(decision==='accept'?{output:text}:{})};
+          if(kind==='rolling'&&session.promptSettings?.storyMemoryPolicy?.mode&&session.promptSettings.storyMemoryPolicy.mode!=='legacy'){fail('E_STORY_MEMORY_LEGACY_DISABLED');return;}
           const isRollingFinal=kind==='rolling'&&(reviewStage==='rolling_summary'||reviewStage==='rolling_merge');
           const plan=[...(job.checkpoints||[])].reverse().find(x=>x.stage==='rolling_source_plan');
           let canCommitRolling=false;

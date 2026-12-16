@@ -152,7 +152,7 @@
 #assistant-modal .assistant-msg-actions{display:flex;flex-wrap:wrap;gap:calc(5px * var(--mima-component-unit,1)) !important;align-items:center;}
 #assistant-modal .assistant-msg-actions>button{min-width:0 !important;min-height:0 !important;margin:0 !important;padding:calc(4px * var(--mima-component-unit,1)) calc(7px * var(--mima-component-unit,1)) !important;font:inherit;font-size:.9em !important;line-height:1.3 !important;}
 .composer-shell>.composer-status{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.15em 1em;min-width:0;padding:calc(3px * var(--mima-component-unit,1)) calc(2px * var(--mima-component-unit,1)) 0;color:var(--muted);font:inherit;font-size:.78em;line-height:1.35;}
-#r33-token-estimate{min-width:0;overflow-wrap:anywhere;}
+#r33-token-estimate{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
 
 /* Bound the input and type artwork independently of generic theme controls. */
 #assistant-modal #assistant-input{min-width:0 !important;min-height:calc(36px * var(--mima-component-unit,1)) !important;max-height:22dvh !important;padding:calc(6px * var(--mima-component-unit,1)) calc(9px * var(--mima-component-unit,1)) !important;line-height:1.4 !important;}
